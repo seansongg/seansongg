@@ -1,0 +1,58 @@
+"""Settings for the studio. Everything a deployment changes lives here or in env vars.
+
+White-label: the brand block is the only place the product name and colours are set,
+so the same code can run under any company's name without edits elsewhere.
+"""
+import os
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = Path(os.getenv("STUDIO_DATA_DIR", ROOT / "data"))
+INPUTS = DATA / "inputs"
+OUTPUTS = DATA / "outputs"
+DB_PATH = DATA / "studio.db"
+for d in (INPUTS, OUTPUTS):
+    d.mkdir(parents=True, exist_ok=True)
+
+BRAND = {
+    "name": os.getenv("STUDIO_BRAND_NAME", "Studio Desk"),
+    "tagline": os.getenv("STUDIO_BRAND_TAGLINE", "AI video studio"),
+    "primary": os.getenv("STUDIO_BRAND_PRIMARY", "#0b1f4b"),
+    "accent": os.getenv("STUDIO_BRAND_ACCENT", "#e0115f"),
+}
+
+# Task types the studio offers. A provider declares which of these it can run.
+TASKS = {
+    "performance": {
+        "label": "Dance / motion transfer",
+        "hint": "A photo of a person plus a reference dance video. The person performs the reference moves.",
+    },
+    "text_to_video": {"label": "Text to video", "hint": "Prompt only."},
+    "image_to_video": {"label": "Image to video", "hint": "Animate a still image."},
+}
+
+# Which provider "Auto" picks for each task, in order of preference.
+# A company deployment changes this list, not the UI.
+ROUTING = {
+    "performance": ["runway", "mock"],
+    "text_to_video": ["mock"],
+    "image_to_video": ["mock"],
+}
+
+# Runway Dev API. Facts from https://docs.dev.runwayml.com (read 2026-12-05):
+# base URL, X-Runway-Version 2024-11-06, act_two = 5 credits per second,
+# credits $0.01 each (https://docs.dev.runwayml.com/guides/pricing).
+RUNWAY = {
+    "base_url": os.getenv("RUNWAY_BASE_URL", "https://api.dev.runwayml.com"),
+    "version": "2024-11-06",
+    # Either a real key in RUNWAYML_API_SECRET, or RUNWAY_KEY_FROM_PROXY=1 when a network
+    # proxy injects the Authorization header (as in a Claude Code cloud environment).
+    "api_key": os.getenv("RUNWAYML_API_SECRET", ""),
+    "key_from_proxy": os.getenv("RUNWAY_KEY_FROM_PROXY", "") == "1",
+    "credits_per_second": {"act_two": 5},
+    "usd_per_credit": 0.01,
+    "ratios": ["720:1280", "1280:720", "960:960", "832:1104", "1104:832", "1584:672"],
+}
+
+POLL_SECONDS = 5  # Runway: "should not expect updates more frequent than once every five seconds"
+MAX_UPLOAD_MB = 200

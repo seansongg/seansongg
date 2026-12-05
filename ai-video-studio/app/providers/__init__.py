@@ -1,0 +1,24 @@
+"""Provider registry. Add a vendor: write providers/<vendor>.py and list it here."""
+from ..config import ROUTING
+from .base import Provider
+from .mock import MockProvider
+from .runway import RunwayProvider
+
+PROVIDERS: dict[str, Provider] = {p.id: p for p in (RunwayProvider(), MockProvider())}
+
+
+def pick(task_type: str, requested: str = "auto") -> Provider:
+    """Explicit choice if usable, else the first usable provider in the routing list."""
+    if requested and requested != "auto":
+        p = PROVIDERS.get(requested)
+        if not p or task_type not in p.tasks:
+            raise ValueError(f"{requested} cannot run {task_type}.")
+        ok, why = p.available()
+        if not ok:
+            raise ValueError(why)
+        return p
+    for pid in ROUTING.get(task_type, []):
+        p = PROVIDERS[pid]
+        if task_type in p.tasks and p.available()[0]:
+            return p
+    raise ValueError(f"No provider is set up for {task_type}.")

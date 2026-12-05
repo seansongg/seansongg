@@ -1,0 +1,10 @@
+# Uploaded inputs, generated outputs and the local database never go into git
+# (they can contain people's photos and client material).
+data/
+*.mov
+*.mp4
+*.jpg
+*.jpeg
+*.png
+.env
+__pycache__/

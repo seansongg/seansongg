@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Studio Desk</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700&family=Red+Hat+Text:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-in">
+    <div class="brand"><b id="brandName">Studio Desk</b><span id="brandTag">AI video studio</span></div>
+    <nav class="tasks" id="taskTabs" aria-label="Task type"></nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="compose panel" aria-labelledby="composeTitle">
+    <h2 id="composeTitle">New dance video</h2>
+    <p class="hint" id="taskHint">A photo of a person plus a reference dance video. The person performs the reference moves.</p>
+    <form id="form">
+      <div class="drops">
+        <label class="drop" id="dropChar">
+          <input type="file" id="character" name="character" accept="image/jpeg,image/png,image/webp,video/*" required>
+          <span class="drop-media" id="charPreview"></span>
+          <span class="drop-text"><b>Person</b><small>Photo, face and full body visible</small></span>
+        </label>
+        <label class="drop" id="dropRef">
+          <input type="file" id="reference" name="reference" accept="video/*" required>
+          <span class="drop-media" id="refPreview"></span>
+          <span class="drop-text"><b>Reference dance</b><small>Video, 3 to 30 seconds, one dancer</small></span>
+        </label>
+      </div>
+
+      <div class="row">
+        <label class="switch"><input type="checkbox" id="body_control" checked><span>Copy full-body movement</span></label>
+      </div>
+      <div class="row two">
+        <label>Expression intensity <output id="exprOut">3</output>
+          <input type="range" id="expression_intensity" min="1" max="5" value="3">
+        </label>
+        <label>Output frame
+          <select id="ratio"></select>
+        </label>
+      </div>
+      <div class="row two">
+        <label>Model
+          <select id="provider"><option value="auto">Auto</option></select>
+        </label>
+        <label>Project code
+          <input id="project_code" placeholder="Optional" autocomplete="off">
+        </label>
+      </div>
+
+      <div class="estimate" id="estimate">Add a reference video to see the cost.</div>
+      <p class="err" id="formErr" hidden></p>
+      <button class="go" id="go" type="submit">Generate</button>
+    </form>
+  </section>
+
+  <section class="monitor panel" aria-labelledby="monTitle">
+    <div class="mon-head">
+      <h2 id="monTitle">Monitor</h2>
+      <span class="status" id="monStatus"></span>
+    </div>
+    <div class="screens" id="screens">
+      <figure><div class="screen" id="scrRef"><span class="empty">Reference</span></div><figcaption>Reference</figcaption></figure>
+      <figure><div class="screen" id="scrOut"><span class="empty">Result appears here</span></div><figcaption>Result</figcaption></figure>
+    </div>
+    <div class="bar" id="monBar" hidden><i id="monBarFill"></i></div>
+    <p class="meta" id="monMeta"></p>
+  </section>
+
+  <section class="history panel" aria-labelledby="histTitle">
+    <div class="mon-head"><h2 id="histTitle">Generations</h2><a class="csv" href="/api/usage.csv">Usage CSV</a></div>
+    <ul class="jobs" id="jobs"><li class="none">Nothing generated yet.</li></ul>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>
