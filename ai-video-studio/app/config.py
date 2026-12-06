@@ -17,8 +17,8 @@ for d in (INPUTS, OUTPUTS):
 BRAND = {
     "name": os.getenv("STUDIO_BRAND_NAME", "Studio Desk"),
     "tagline": os.getenv("STUDIO_BRAND_TAGLINE", "AI video studio"),
-    "primary": os.getenv("STUDIO_BRAND_PRIMARY", "#0b1f4b"),
-    "accent": os.getenv("STUDIO_BRAND_ACCENT", "#e0115f"),
+    "primary": os.getenv("STUDIO_BRAND_PRIMARY", "#ededf0"),
+    "accent": os.getenv("STUDIO_BRAND_ACCENT", "#8f7bff"),
 }
 
 # Task types the studio offers. A provider declares which of these it can run.
@@ -26,7 +26,7 @@ TASKS = {
     "templates": {"label": "Templates", "hint": "Finished multi-step flows."},
     "photo_edit": {"label": "Photo clean-up", "hint": "Remove clutter or objects from a photo.", "hidden": True},
     "performance": {
-        "label": "Dance / motion transfer",
+        "label": "Dance & motion",
         "hint": "A photo of a person plus a reference dance video. The person performs the reference moves.",
     },
     "image_gen": {"label": "Images", "hint": "Generate images from a prompt and references."},
@@ -40,7 +40,7 @@ TASKS = {
     "mix": {"label": "Mix", "hint": "", "hidden": True},
     "video_upscale": {"label": "Upscale video", "hint": "", "hidden": True},
     "frame_rate": {"label": "Frame rate", "hint": "", "hidden": True},
-    "text_to_video": {"label": "Text / image to video", "hint": "A prompt, optionally with a first frame."},
+    "text_to_video": {"label": "Video", "hint": "A prompt, optionally with a first frame."},
     "image_to_video": {"label": "Image to video", "hint": "Animate a still image.", "hidden": True},
     "video_edit": {"label": "Edit a video", "hint": "Change an existing clip with a written instruction."},
 }

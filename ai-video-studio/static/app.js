@@ -12,6 +12,19 @@ async function api(path, opts) {
 }
 const post = (path, data) => api(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
 
+const ICONS = (() => {
+  const svg = d => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  return {
+    templates: svg('<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/>'),
+    performance: svg('<circle cx="12" cy="4.5" r="2"/><path d="M12 7v6l-3 7M12 13l3 7M7 10l5-2 5 2"/>'),
+    image_gen: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-8 9"/>'),
+    audio: svg('<path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/>'),
+    text_to_video: svg('<rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/>'),
+    video_edit: svg('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>'),
+    default: svg('<circle cx="12" cy="12" r="8"/>'),
+  };
+})();
+
 async function boot() {
   S.cfg = await api('/api/config');
   const b = S.cfg.brand;
@@ -19,7 +32,7 @@ async function boot() {
   document.documentElement.style.setProperty('--brand', b.primary);
   document.documentElement.style.setProperty('--accent', b.accent);
   $('taskTabs').innerHTML = Object.entries(S.cfg.tasks).filter(([, t]) => !t.hidden).map(([id, t]) =>
-    `<button type="button" data-mode="${esc(id)}" aria-pressed="false">${esc(t.label)}</button>`).join('');
+    `<button type="button" data-mode="${esc(id)}" aria-pressed="false"><i class="ico" aria-hidden="true">${ICONS[id] || ICONS.default}</i><span>${esc(t.label)}</span></button>`).join('');
   $('taskTabs').addEventListener('click', e => { const b = e.target.closest('button[data-mode]'); if (b) setMode(b.dataset.mode); });
   fillProviders('genProvider', 'text_to_video'); fillProviders('editProvider', 'video_edit'); fillProviders('imgProvider', 'image_gen');
   imgOptions();
@@ -53,6 +66,7 @@ function setMode(mode) {
   const m = MODES[mode]; if (!m) return;
   for (const [k, v] of Object.entries(MODES)) $(v.form).hidden = k !== mode;
   $('composeTitle').textContent = m.title; $('composeHint').textContent = m.hint;
+  document.body.dataset.mode = mode;
   for (const b of $('taskTabs').querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.mode === mode);
   try { history.replaceState(null, '', '#' + m.hash); } catch {}
 }

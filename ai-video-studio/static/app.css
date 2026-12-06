@@ -247,3 +247,116 @@ h3{font:600 15px/1.2 "Red Hat Display",sans-serif;margin:0 0 10px}
 .bt i{display:block;height:100%;background:var(--accent)}
 .bv{font-variant-numeric:tabular-nums;white-space:nowrap}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}
+
+/* ===== Studio theme (v2): dark, canvas-first, left rail =====
+   Overrides the v1 rules above; brand kit still sets --brand / --accent. */
+:root{color-scheme:dark;
+  --bg:#0b0b0d;--panel:#131316;--panel-2:#19191d;--line:#26262c;--line-2:#34343c;
+  --ink:#ececef;--muted:#8d8d98;--screen:#050506;
+  --font:"Geist","Red Hat Text",system-ui,sans-serif;--display:"Geist","Red Hat Display",system-ui,sans-serif;
+  --r:12px;--rail:228px}
+:root[data-theme=light]{color-scheme:light;--bg:#f6f6f4;--panel:#ffffff;--panel-2:#f1f1ee;--line:#e4e4df;--line-2:#d4d4ce;--ink:#18181b;--muted:#6b6b74;--screen:#111113}
+@media(prefers-color-scheme:light){:root:not([data-theme=dark]){}}
+body{background:var(--bg);color:var(--ink);font:15px/1.55 var(--font);-webkit-font-smoothing:antialiased;padding-left:var(--rail)}
+h2{font:600 19px/1.25 var(--display);letter-spacing:-.015em}
+h3,legend,.tpl-cards b,.go,.kpi b,.drop-media::before{font-family:var(--display)}
+::selection{background:color-mix(in srgb,var(--accent) 45%,transparent)}
+*:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* rail */
+.top{position:fixed;inset:0 auto 0 0;width:var(--rail);background:#08080a;border-right:1px solid var(--line);color:var(--ink);z-index:30;padding:0}
+.top-in{height:100%;max-width:none;margin:0;padding:22px 14px;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:26px;flex-wrap:nowrap}
+.brand{display:flex;align-items:center;gap:10px;padding:0 8px;flex-wrap:wrap}
+.brand b{font:600 17px/1 var(--display);letter-spacing:-.02em}
+.brand span{margin:0;width:100%;padding-left:34px;margin-top:-6px;font-size:12px;color:var(--muted);opacity:1}
+.mark{width:24px;height:24px;border-radius:7px;background:conic-gradient(from 210deg,var(--accent),#46d4ff,#ffb36b,var(--accent));box-shadow:0 0 18px color-mix(in srgb,var(--accent) 40%,transparent)}
+.tasks{flex-direction:column;gap:2px;flex-wrap:nowrap}
+.tasks button{display:flex;align-items:center;gap:11px;width:100%;text-align:left;font:500 14px/1 var(--font);color:var(--muted);background:transparent;border:0;border-radius:9px;padding:10px 10px;transition:background .15s,color .15s}
+.tasks button:hover{background:var(--panel-2);color:var(--ink)}
+.tasks button[aria-pressed=true]{background:var(--panel-2);color:var(--ink);font-weight:600;box-shadow:inset 2px 0 0 var(--accent)}
+.ico{display:grid;place-items:center;width:20px;flex:none}
+.rail-foot{margin-top:auto;display:grid;gap:8px}
+.kit-btn{width:100%;font:500 13px var(--font);color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:9px 12px;text-align:left}
+.kit-btn:hover{color:var(--ink);border-color:var(--line-2)}
+/* canvas */
+.wrap{max-width:1480px;padding:28px 32px 64px;gap:22px;grid-template-columns:minmax(0,380px) minmax(0,1fr)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px}
+.compose{align-self:start;position:sticky;top:20px;max-height:calc(100vh - 40px);overflow:auto;scrollbar-width:thin}
+.monitor{background:transparent;border:0;padding:0}
+.monitor > .mon-head h2{font-size:15px;color:var(--muted);font-weight:500;letter-spacing:0}
+.hint{font-size:14px;color:var(--muted)}
+.screens{gap:16px}
+.screen{border-radius:14px;max-height:72vh;background:radial-gradient(120% 80% at 50% 0%,#151519,#060607);border:1px solid var(--line);box-shadow:0 30px 60px -30px rgba(0,0,0,.8)}
+.empty{color:#5e5e68}
+figcaption{font-size:12px;letter-spacing:.02em;text-transform:uppercase;color:#6d6d77}
+/* form controls */
+label{font-size:13px;font-weight:500;color:#c9c9d0}
+:root[data-theme=light] label{color:var(--ink)}
+select,input:not([type]),input[type=text],textarea{background:var(--panel-2);border:1px solid var(--line);border-radius:10px;color:var(--ink);font-size:15px;transition:border-color .15s,box-shadow .15s}
+select:hover,input:not([type]):hover,input[type=text]:hover,textarea:hover{border-color:var(--line-2)}
+select:focus,input:not([type]):focus,input[type=text]:focus,textarea:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
+textarea{min-height:96px;line-height:1.5}
+.drop{background:var(--panel-2);border:1px dashed var(--line-2);border-radius:var(--r)}
+.drop-media{background:#1d1d22}
+.drop-media::before{color:#6d6d77;font-weight:400}
+.step{border-bottom-color:var(--line)}
+legend{font-size:14px;font-weight:600}
+.n{background:var(--panel-2);border:1px solid var(--line-2);color:var(--ink);font-size:12px;width:22px;height:22px}
+.go{background:var(--accent);color:#fff;border-radius:12px;font:600 15px/1 var(--display);padding:15px;letter-spacing:-.005em;box-shadow:0 10px 30px -12px var(--accent);transition:transform .12s,filter .15s}
+.go:hover{filter:brightness(1.1)}.go:active{transform:translateY(1px)}
+.btn{background:var(--brand);color:#0b0b0d;border-color:var(--brand);border-radius:10px;font:600 14px/1 var(--font)}
+.btn.ghost{background:transparent;color:var(--ink);border-color:var(--line-2)}
+.btn.ghost:hover{background:var(--panel-2)}
+.chip{background:var(--panel-2);border-color:var(--line);color:#c9c9d0}
+.chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.seg{border-color:var(--line);background:var(--panel-2)}
+.seg button{background:transparent;border-right-color:var(--line)}
+.seg button[aria-checked=true]{background:var(--ink);color:var(--bg)}
+.star{background:var(--panel-2);border-color:var(--line)}
+.estimate{border-top-color:var(--line)}
+.status{background:var(--panel);border-color:var(--line)}
+.st-running{color:#f5b94a}.st-succeeded{color:#4ad991}.st-failed,.st-cancelled{color:#ff6b81}
+.err,.c-block{color:#ff6b81}
+.bar{background:var(--line)}
+.subpanel,.run,.kpi,.tpl-cards button,.jobs li,.layers li,.bd-list li button{background:var(--panel-2);border-color:var(--line)}
+.tpl-cards button:hover{border-color:var(--line-2)}
+.tpl-cards small{color:var(--accent)}
+/* library: image-first grid */
+.history.panel{background:transparent;border:0;padding:0}
+.gallery{grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+.gallery li{border:0;background:transparent;border-radius:12px;transition:transform .15s}
+.gallery li:hover{transform:translateY(-2px)}
+.gallery li.sel{box-shadow:0 0 0 2px var(--accent)}
+.g-media{border-radius:12px;aspect-ratio:4/5}
+.g-text{padding:8px 2px}
+.g-text b{font-weight:500}
+.badge{backdrop-filter:blur(6px);background:rgba(10,10,12,.6)}
+/* tray + dialogs */
+.tray{left:var(--rail);background:rgba(14,14,17,.92);backdrop-filter:blur(12px);border-top:1px solid var(--line)}
+dialog{background:var(--panel);border-color:var(--line);border-radius:16px;box-shadow:0 40px 80px -20px rgba(0,0,0,.7)}
+dialog::backdrop{background:rgba(0,0,0,.6);backdrop-filter:blur(3px)}
+/* small screens: rail becomes a top bar */
+@media(max-width:860px){
+  body{padding-left:0}
+  .top{position:sticky;top:0;width:auto;inset:auto;border-right:0;border-bottom:1px solid var(--line)}
+  .top-in{flex-direction:row;flex-wrap:wrap;padding:12px 16px;gap:10px;height:auto}
+  .brand span,.rail-foot{display:none}
+  .tasks{flex-direction:row;overflow-x:auto;width:100%;gap:4px}
+  .tasks button{width:auto;white-space:nowrap;padding:8px 10px}
+  .wrap{padding:16px}
+  .compose{position:static;max-height:none}
+  .tray{left:0}
+}
+/* monitor: the "reference" pane only earns half the stage in dance and edit; elsewhere it is a slim
+   brief column (prompt + refs) and disappears until there is something to show */
+body:not([data-mode=performance]):not([data-mode=video_edit]) .screens{grid-template-columns:minmax(0,260px) minmax(0,1fr)}
+body:not([data-mode=performance]):not([data-mode=video_edit]) #scrRef{aspect-ratio:auto;min-height:0;max-height:none;align-items:start;place-items:start;background:var(--panel);box-shadow:none}
+body:not([data-mode=performance]):not([data-mode=video_edit]) .screens:has(#scrRef > .empty:only-child){grid-template-columns:minmax(0,1fr)}
+body:not([data-mode=performance]):not([data-mode=video_edit]) .screens:has(#scrRef > .empty:only-child) figure:first-child{display:none}
+body:not([data-mode=performance]):not([data-mode=video_edit]) #scrOut{max-width:min(100%,560px);width:100%}
+body:not([data-mode=performance]):not([data-mode=video_edit]) .screens figure:last-child figcaption{text-align:center}
+.prompt{color:#c9c9d0}
+.seg button{white-space:nowrap}
+@media(max-width:860px){
+  .tasks button{flex:none}
+  body:not([data-mode=performance]):not([data-mode=video_edit]) .screens{grid-template-columns:minmax(0,1fr)}
+}
