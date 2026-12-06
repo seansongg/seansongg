@@ -51,6 +51,12 @@ Browser UI (static/)  →  FastAPI (app/main.py)  →  Provider adapters (app/pr
 
 ## Run
 
+**Easiest:** double-click `start-mac.command` (macOS) or `start-windows.bat` (Windows). The first
+run installs ffmpeg and the Python packages, asks once for the Runway key (or press Enter for the
+offline demo) and opens the studio at http://localhost:8000.
+
+By hand:
+
 ```bash
 pip install -r requirements.txt          # needs ffmpeg/ffprobe on the PATH
 uvicorn app.main:app --port 8000         # open http://localhost:8000

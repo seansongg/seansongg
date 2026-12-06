@@ -11,7 +11,7 @@ from pathlib import Path
 
 import httpx
 
-from . import assets, media, store
+from . import assets, finishing, media, store
 from .config import OUTPUTS, POLL_SECONDS, RUNWAY
 from .providers import PROVIDERS
 from .providers.image_edit import output_suffix
@@ -61,6 +61,9 @@ async def _finish(job: dict, src: str) -> tuple[str, dict]:
     raw = OUTPUTS / f"{job['id']}.mp4"
     await _download(src, raw)
     extra, name = {"raw": raw.name}, raw.name
+    thumb = OUTPUTS / f"{job['id']}_thumb.jpg"
+    if await asyncio.to_thread(finishing.poster, raw, thumb):
+        extra["thumb"] = thumb.name
     if job["task_type"] not in ("performance", "video_edit"):
         return name, extra  # generated clips come back finished (Veo adds its own sound)
     audio = job["inputs"].get("audio")
@@ -102,7 +105,18 @@ async def poll(job: dict) -> None:
     store.add_usage(job, credits, usd, res.status)
 
 
+async def backfill_posters() -> None:
+    """Older finished clips get a gallery poster once (added after the first release)."""
+    for j in store.list_jobs(500):
+        if j["status"] == "succeeded" and j["task_type"] != "photo_edit" and j.get("output_path") \
+                and not j["inputs"].get("thumb") and (OUTPUTS / j["output_path"]).exists():
+            thumb = OUTPUTS / f"{j['id']}_thumb.jpg"
+            if await asyncio.to_thread(finishing.poster, OUTPUTS / j["output_path"], thumb):
+                store.update_job(j["id"], inputs=json.dumps({**j["inputs"], "thumb": thumb.name}))
+
+
 async def run() -> None:
+    asyncio.create_task(backfill_posters())
     for j in store.jobs_in(("queued",)):
         asyncio.create_task(submit(j))
     while True:

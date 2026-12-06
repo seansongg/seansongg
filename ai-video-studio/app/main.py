@@ -10,6 +10,7 @@ Flow (what the first real job taught us to do, now one screen):
 import asyncio
 import csv
 import io
+import json
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -19,8 +20,8 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import assets, checks, media, store, worker
-from .config import BRAND, DATA, INPUTS, ROOT, RUNWAY, TASKS
+from . import assets, checks, finishing, media, store, worker
+from .config import BRAND, DATA, INPUTS, OUTPUTS, ROOT, RUNWAY, TASKS
 from .providers import PROVIDERS, pick
 
 
@@ -65,6 +66,7 @@ class GenReq(BaseModel):
     ratio: str = "720:1280"
     audio: bool = True
     project_code: str = ""
+    takes: int = Field(1, ge=1, le=4)
 
 
 class EditReq(BaseModel):
@@ -74,6 +76,49 @@ class EditReq(BaseModel):
     end: float
     prompt: str = Field(min_length=3, max_length=1000)
     project_code: str = ""
+    takes: int = Field(1, ge=1, le=4)
+
+
+class ReviewReq(BaseModel):
+    review_status: str | None = Field(None, pattern="^(draft|review|approved|rejected)$")
+    starred: bool | None = None
+    note: str | None = Field(None, max_length=2000)
+
+
+class DeliverReq(BaseModel):
+    formats: list[str] = ["9:16", "1:1", "16:9"]
+    fit: str = Field("blur", pattern="^(blur|crop)$")
+    label: bool = True
+    end_card: bool = True
+    card_seconds: float = Field(2.0, ge=0.5, le=6)
+
+
+class ContinueReq(BaseModel):
+    prompt: str = Field(min_length=3, max_length=1000)
+    provider: str = "auto"
+    duration: int = 5
+    ratio: str | None = None
+    audio: bool = True
+    takes: int = Field(1, ge=1, le=4)
+
+
+class SequenceReq(BaseModel):
+    clips: list[str] = Field(min_length=1, max_length=20)
+    format: str = "9:16"
+    crossfade: float = Field(0.4, ge=0, le=2)
+    music: str | None = None          # asset id of an audio or video file
+    keep_sound: bool = True
+    project_code: str = ""
+
+
+class BrandReq(BaseModel):
+    name: str | None = Field(None, max_length=60)
+    tagline: str | None = Field(None, max_length=80)
+    primary: str | None = Field(None, pattern="^#[0-9a-fA-F]{6}$")
+    accent: str | None = Field(None, pattern="^#[0-9a-fA-F]{6}$")
+    end_card_text: str | None = Field(None, max_length=80)
+    disclosure_text: str | None = Field(None, max_length=40)
+    logo: str | None = None           # asset id; "" removes it
 
 
 class JobReq(BaseModel):
@@ -104,7 +149,8 @@ def config():
         ok, why = p.available()
         provs.append({"id": p.id, "name": p.name, "model": p.model, "tasks": sorted(p.tasks),
                       "available": ok, "reason": why, "options": p.options()})
-    return {"brand": BRAND, "tasks": TASKS, "providers": provs, "ratios": RUNWAY["ratios"]}
+    return {"brand": get_brand(), "tasks": TASKS, "providers": provs, "ratios": RUNWAY["ratios"],
+            "formats": list(finishing.FORMATS)}
 
 
 @app.post("/api/assets")
@@ -231,11 +277,20 @@ async def generate(req: GenReq):
             raise HTTPException(400, "The first frame must be a photo.")
         inputs = {"image": a["path"], "character_url": a["url"], "character_type": "image"}
     est = prov.estimate(task, params, inputs)
-    job = store.create_job(task_type=task, provider=prov.id, model=prov.model, params=params, inputs=inputs,
-                           est_seconds=est.seconds, est_credits=est.credits, est_usd=est.usd,
-                           project_code=req.project_code or None)
-    asyncio.create_task(worker.submit(job))
-    return job
+    return _launch(req.takes, task_type=task, provider=prov.id, model=prov.model, params=params, inputs=inputs,
+                   est_seconds=est.seconds, est_credits=est.credits, est_usd=est.usd,
+                   project_code=req.project_code or None)
+
+
+def _launch(takes: int, **fields) -> dict:
+    """Create one job per take (same inputs, the model varies each run) and start them."""
+    group = "grp_" + uuid.uuid4().hex[:8] if takes > 1 else None
+    first = None
+    for i in range(takes):
+        job = store.create_job(**fields, group_id=group, take=(i + 1) if group else None)
+        asyncio.create_task(worker.submit(job))
+        first = first or job
+    return first
 
 
 @app.post("/api/edit")
@@ -261,11 +316,9 @@ async def edit(req: EditReq):
               "audio": str(song) if has_song else None, "source_reference": a["id"], "segment": [req.start, end]}
     params = {"prompt": req.prompt}
     est = prov.estimate("video_edit", params, inputs)
-    job = store.create_job(task_type="video_edit", provider=prov.id, model=prov.model, params=params,
-                           inputs=inputs, est_seconds=est.seconds, est_credits=est.credits, est_usd=est.usd,
-                           project_code=req.project_code or None)
-    asyncio.create_task(worker.submit(job))
-    return job
+    return _launch(req.takes, task_type="video_edit", provider=prov.id, model=prov.model, params=params,
+                   inputs=inputs, est_seconds=est.seconds, est_credits=est.credits, est_usd=est.usd,
+                   project_code=req.project_code or None)
 
 
 @app.get("/api/jobs")
@@ -340,3 +393,129 @@ def spend():
         "by_task": group(lambda r: r["task_type"]),
         "by_project": group(lambda r: r["project_code"]),
     }
+
+
+
+# ---------- brand kit ----------
+BRAND_FILE = DATA / "brand.json"
+
+
+def brand() -> dict:
+    b = {**BRAND, "end_card_text": BRAND["name"], "disclosure_text": "AI-generated", "logo": None}
+    if BRAND_FILE.exists():
+        b.update({k: v for k, v in json.loads(BRAND_FILE.read_text()).items() if v is not None})
+    return b
+
+
+@app.get("/api/brand")
+def get_brand():
+    b = brand()
+    if b.get("logo"):
+        try:
+            b["logo_url"] = assets.get(b["logo"])["url"]
+        except HTTPException:
+            b["logo"] = None
+    return b
+
+
+@app.put("/api/brand")
+def put_brand(req: BrandReq):
+    cur = json.loads(BRAND_FILE.read_text()) if BRAND_FILE.exists() else {}
+    upd = req.model_dump(exclude_none=True)
+    if upd.get("logo"):
+        if assets.get(upd["logo"])["kind"] != "image":
+            raise HTTPException(400, "The logo must be an image (PNG with transparency works best).")
+    elif "logo" in upd:
+        upd["logo"] = None
+    BRAND_FILE.write_text(json.dumps({**cur, **upd}))
+    return get_brand()
+
+
+# ---------- review ----------
+@app.patch("/api/jobs/{jid}/review")
+def review(jid: str, req: ReviewReq):
+    if not store.get_job(jid):
+        raise HTTPException(404, "No such job.")
+    upd = req.model_dump(exclude_none=True)
+    if "starred" in upd:
+        upd["starred"] = int(upd["starred"])
+    store.update_job(jid, **upd)
+    return store.get_job(jid)
+
+
+def _video_of(jid: str) -> tuple[dict, Path]:
+    j = store.get_job(jid)
+    if not j or j["status"] != "succeeded" or j["task_type"] == "photo_edit":
+        raise HTTPException(400, "Pick a finished video.")
+    return j, OUTPUTS / j["output_path"]
+
+
+# ---------- delivery ----------
+@app.post("/api/jobs/{jid}/deliver")
+async def deliver(jid: str, req: DeliverReq):
+    j, src = _video_of(jid)
+    bad = [f for f in req.formats if f not in finishing.FORMATS]
+    if bad or not req.formats:
+        raise HTTPException(400, f"Formats must be from {', '.join(finishing.FORMATS)}.")
+    b = brand()
+    logo = Path(assets.get(b["logo"])["path"]) if b.get("logo") else None
+    out_dir = OUTPUTS / "deliver" / jid
+    files = await asyncio.to_thread(finishing.deliver, src, j, b, req.formats, req.fit, req.label,
+                                    req.card_seconds if req.end_card else 0, logo, out_dir)
+    for f in files:
+        f["url"] = f"/files/outputs/deliver/{jid}/{f['file']}"
+    store.update_job(jid, inputs=json.dumps({**j["inputs"], "deliveries": files}))
+    return {"files": files}
+
+
+# ---------- continue a shot from its last frame ----------
+@app.post("/api/jobs/{jid}/continue")
+async def continue_shot(jid: str, req: ContinueReq):
+    j, src = _video_of(jid)
+    tmp = OUTPUTS / f"{jid}_last.jpg"
+    await asyncio.to_thread(finishing.last_frame, src, tmp)
+    frame = assets.get(assets.register(tmp, origin=jid)["id"])
+    try:
+        prov = pick("image_to_video", req.provider)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    ratio = req.ratio or j["params"].get("ratio") or "720:1280"
+    opts = prov.options().get("image_to_video", {})
+    if opts.get("ratios") and ratio not in opts["ratios"]:
+        ratio = opts["ratios"][0]
+    params = {"prompt": req.prompt, "duration": req.duration, "ratio": ratio, "audio": req.audio}
+    try:
+        prov.check("image_to_video", params)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    inputs = {"image": frame["path"], "character_url": frame["url"], "character_type": "image", "continues": jid}
+    est = prov.estimate("image_to_video", params, inputs)
+    return _launch(req.takes, task_type="image_to_video", provider=prov.id, model=prov.model, params=params,
+                   inputs=inputs, est_seconds=est.seconds, est_credits=est.credits, est_usd=est.usd,
+                   project_code=j.get("project_code"), parent_id=jid)
+
+
+# ---------- sequence (edit several clips into one) ----------
+@app.post("/api/sequence")
+async def make_sequence(req: SequenceReq):
+    if req.format not in finishing.FORMATS:
+        raise HTTPException(400, "Unknown format.")
+    clips = [_video_of(c)[1] for c in req.clips]
+    music = Path(assets.get(req.music)["path"]) if req.music else None
+    job = store.create_job(task_type="sequence", provider="local", model="ffmpeg",
+                           params={"clips": req.clips, "format": req.format, "crossfade": req.crossfade,
+                                   "prompt": f"Edit of {len(clips)} clips"},
+                           inputs={"music": req.music}, project_code=req.project_code or None)
+    store.update_job(job["id"], status="running", progress=0.5)
+    out = OUTPUTS / f"{job['id']}.mp4"
+    try:
+        secs = await asyncio.to_thread(finishing.sequence, clips, out, finishing.FORMATS[req.format],
+                                       req.crossfade, music, req.keep_sound)
+    except RuntimeError as e:
+        store.update_job(job["id"], status="failed", error=str(e)[:500])
+        raise HTTPException(500, str(e)) from e
+    thumb = OUTPUTS / f"{job['id']}_thumb.jpg"
+    extra = {"music": req.music, "thumb": thumb.name} if await asyncio.to_thread(finishing.poster, out, thumb) else {"music": req.music}
+    store.update_job(job["id"], status="succeeded", progress=1, output_path=out.name, est_seconds=secs,
+                     inputs=json.dumps(extra))
+    return store.get_job(job["id"])

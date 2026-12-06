@@ -13,6 +13,7 @@
   <div class="top-in">
     <div class="brand"><b id="brandName">Studio Desk</b><span id="brandTag">AI video studio</span></div>
     <nav class="tasks" id="taskTabs" aria-label="Task type"></nav>
+    <button type="button" class="kit-btn" id="kitBtn">Brand kit</button>
   </div>
 </header>
 
@@ -91,7 +92,17 @@
     <form id="genForm" hidden>
       <fieldset class="step">
         <legend><span class="n">1</span> Describe the shot</legend>
-        <label for="genPrompt" class="sr">Prompt</label>
+        <div class="chips" id="presetChips" aria-label="Shot presets"></div>
+        <div class="builder" id="builder">
+          <label>Subject <input id="bSubject" placeholder="a frosted glass perfume bottle"></label>
+          <label>Action <input id="bAction" placeholder="water drops slide down the glass"></label>
+          <label>Setting <input id="bSetting" placeholder="on wet black slate"></label>
+          <label>Camera <select id="bCamera"></select></label>
+          <label>Light <select id="bLight"></select></label>
+          <label>Lens / look <select id="bLens"></select></label>
+          <label>Style <select id="bStyle"></select></label>
+        </div>
+        <label for="genPrompt" class="sub">Prompt sent to the model (edit freely)</label>
         <textarea id="genPrompt" rows="5" placeholder="e.g. Slow push-in on a glass perfume bottle on wet black stone, soft rim light, drops of water, macro, 35mm film look"></textarea>
         <p class="sub">Write what the camera sees: subject, action, setting, light, camera move.</p>
       </fieldset>
@@ -111,6 +122,7 @@
           <label>Length <select id="genDuration"></select></label>
           <label>Frame <select id="genRatio"></select></label>
           <label>Project code <input id="genProject" placeholder="Optional" autocomplete="off"></label>
+          <label>Takes <select id="genTakes"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
         </div>
         <label class="switch" id="genAudioRow" hidden><input type="checkbox" id="genAudio" checked><span>Generate sound (Veo doubles the price)</span></label>
         <div class="estimate" id="genEstimate"></div>
@@ -145,6 +157,7 @@
         <div class="row two">
           <label>Model <select id="editProvider"></select></label>
           <label>Project code <input id="editProject" placeholder="Optional" autocomplete="off"></label>
+          <label>Takes <select id="editTakes"><option selected>1</option><option>2</option><option>3</option></select></label>
         </div>
         <div class="estimate" id="editEstimate"></div>
         <p class="err" id="editErr" hidden></p>
@@ -165,11 +178,52 @@
     <div class="bar" id="monBar" hidden><i id="monBarFill"></i></div>
     <p class="meta" id="monMeta"></p>
     <p class="links" id="monLinks"></p>
+
+    <div class="review" id="review" hidden>
+      <div class="seg" id="reviewSeg" role="radiogroup" aria-label="Review status">
+        <button type="button" data-v="draft">Draft</button><button type="button" data-v="review">In review</button><button type="button" data-v="approved">Approved</button><button type="button" data-v="rejected">Rejected</button>
+      </div>
+      <button type="button" class="star" id="starBtn" aria-pressed="false" title="Star">★</button>
+      <input id="noteInput" placeholder="Note for the team (saved automatically)" maxlength="2000">
+    </div>
+
+    <div class="actions" id="actions" hidden>
+      <button type="button" class="btn ghost" data-panel="continuePanel">Continue this shot</button>
+      <button type="button" class="btn ghost" data-panel="deliverPanel">Deliver</button>
+      <button type="button" class="btn ghost" id="addToEdit">Add to edit</button>
+      <a class="btn ghost" id="dlLink" download>Download</a>
+    </div>
+    <div class="subpanel" id="continuePanel" hidden>
+      <p class="sub">Starts the next shot from this clip's last frame, so the scene carries on.</p>
+      <textarea id="contPrompt" rows="3" placeholder="What happens next, e.g. the camera rises to reveal the city skyline"></textarea>
+      <div class="inline gap"><select id="contDuration"></select><select id="contTakes"><option value="1">1 take</option><option value="2">2 takes</option></select><button type="button" class="btn" id="contGo">Make next shot</button></div>
+      <p class="err" id="contErr" hidden></p>
+    </div>
+    <div class="subpanel" id="deliverPanel" hidden>
+      <p class="sub">Platform versions with your brand end card and an AI label. A provenance file comes with them.</p>
+      <div class="chips" id="fmtChips"></div>
+      <div class="inline gap">
+        <label class="switch"><input type="radio" name="fit" value="blur" checked><span>Fit (blurred fill)</span></label>
+        <label class="switch"><input type="radio" name="fit" value="crop"><span>Crop to fill</span></label>
+      </div>
+      <div class="inline gap">
+        <label class="switch"><input type="checkbox" id="dLabel" checked><span>"AI-generated" label</span></label>
+        <label class="switch"><input type="checkbox" id="dCard" checked><span>Brand end card</span></label>
+      </div>
+      <button type="button" class="btn" id="dGo">Make versions</button>
+      <ul class="files" id="dFiles"></ul>
+    </div>
   </section>
 
   <section class="history panel" aria-labelledby="histTitle">
-    <div class="mon-head"><h2 id="histTitle">Generations</h2><a class="csv" href="/api/usage.csv">Usage CSV</a></div>
-    <ul class="jobs" id="jobs"><li class="none">Nothing generated yet.</li></ul>
+    <div class="mon-head"><h2 id="histTitle">Library</h2><a class="csv" href="/api/usage.csv">Usage CSV</a></div>
+    <div class="filters">
+      <select id="fProject" aria-label="Project"><option value="">All projects</option></select>
+      <select id="fStatus" aria-label="Review status"><option value="">Any status</option><option value="draft">Draft</option><option value="review">In review</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select>
+      <select id="fKind" aria-label="Type"><option value="">All types</option><option value="performance">Dance</option><option value="gen">Text / image to video</option><option value="video_edit">Video edit</option><option value="sequence">Edits</option><option value="photo_edit">Photo clean-ups</option></select>
+      <label class="switch"><input type="checkbox" id="fStar"><span>Starred only</span></label>
+    </div>
+    <ul class="gallery" id="jobs"><li class="none">Nothing generated yet.</li></ul>
   </section>
 
   <section class="spend panel" aria-labelledby="spendTitle">
@@ -182,6 +236,38 @@
     </div>
   </section>
 </main>
+
+<aside class="tray" id="tray" hidden aria-label="Edit">
+  <div class="tray-in">
+    <b>Edit</b>
+    <ol class="tray-clips" id="trayClips"></ol>
+    <div class="inline">
+      <select id="seqFormat" aria-label="Format"></select>
+      <label class="tiny">Crossfade <select id="seqXf"><option value="0">Cut</option><option value="0.3">0.3 s</option><option value="0.5" selected>0.5 s</option><option value="1">1 s</option></select></label>
+      <label class="btn ghost tiny filebtn">Music<input type="file" id="seqMusic" accept="audio/*,video/*"></label>
+      <span class="sub" id="seqMusicName"></span>
+      <button type="button" class="btn" id="seqGo">Build edit</button>
+      <button type="button" class="linkbtn" id="seqClear">Clear</button>
+    </div>
+    <p class="err" id="seqErr" hidden></p>
+  </div>
+</aside>
+
+<dialog id="kit">
+  <form method="dialog" id="kitForm">
+    <h2>Brand kit</h2>
+    <p class="sub">Used for the studio's look, end cards and AI labels on delivered files.</p>
+    <label>Name <input id="kName" maxlength="60"></label>
+    <label>End card line <input id="kCard" maxlength="80"></label>
+    <label>AI label text <input id="kLabel" maxlength="40"></label>
+    <div class="row two">
+      <label>Main colour <input type="color" id="kPrimary"></label>
+      <label>Accent <input type="color" id="kAccent"></label>
+    </div>
+    <label class="drop wide"><input type="file" id="kLogo" accept="image/png,image/jpeg,image/webp"><span class="drop-text"><b id="kLogoName">Logo (PNG with transparency)</b><small>Shown on end cards</small></span></label>
+    <div class="inline gap"><button type="button" class="btn" id="kSave">Save</button><button class="btn ghost">Close</button></div>
+  </form>
+</dialog>
 <script src="/static/app.js"></script>
 </body>
 </html>

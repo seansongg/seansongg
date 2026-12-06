@@ -148,6 +148,14 @@ def deliver(src: Path, job: dict, brand: dict, formats: list[str], fit: str, lab
     return files
 
 
+def poster(src: Path, out: Path) -> bool:
+    """A still for galleries (0.5 s in, 480 px tall). Galleries shouldn't rely on the browser
+    decoding every video just to show a thumbnail."""
+    r = subprocess.run(FF + ["-ss", "0.5", "-i", str(src), "-frames:v", "1", "-vf", "scale=-2:480",
+                             "-q:v", "4", str(out)], capture_output=True, text=True, timeout=60)
+    return r.returncode == 0 and out.exists()
+
+
 def last_frame(src: Path, out: Path) -> None:
     _run(FF + ["-sseof", "-0.15", "-i", str(src), "-frames:v", "1", "-q:v", "2", str(out)], "Last frame")
 

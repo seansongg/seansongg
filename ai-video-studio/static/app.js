@@ -97,7 +97,7 @@ $('genForm').addEventListener('submit', async e => {
   $('genGo').disabled = true; $('genGo').textContent = 'Starting…';
   try {
     const j = await post('/api/generate', { provider: $('genProvider').value, prompt, image: S.genImg?.id || null,
-      duration: Number($('genDuration').value), ratio: $('genRatio').value, audio: $('genAudio').checked, project_code: $('genProject').value.trim() });
+      duration: Number($('genDuration').value), ratio: $('genRatio').value, audio: $('genAudio').checked, project_code: $('genProject').value.trim(), takes: Number($('genTakes').value) });
     S.sel = j.id; S.shown = ''; await refresh();
   } catch (x) { $('genErr').textContent = x.message; $('genErr').hidden = false; }
   $('genGo').disabled = false; $('genGo').textContent = 'Generate';
@@ -142,7 +142,7 @@ $('editForm').addEventListener('submit', async e => {
   $('editGo').disabled = true; $('editGo').textContent = 'Preparing…';
   try {
     const j = await post('/api/edit', { provider: $('editProvider').value, video: S.editVid.id, start: s, end: en,
-      prompt: $('editPrompt').value.trim(), project_code: $('editProject').value.trim() });
+      prompt: $('editPrompt').value.trim(), project_code: $('editProject').value.trim(), takes: Number($('editTakes').value) });
     S.sel = j.id; S.shown = ''; await refresh();
   } catch (x) { $('editErr').textContent = x.message; $('editErr').hidden = false; }
   $('editGo').textContent = 'Edit video'; editReady();
@@ -340,31 +340,95 @@ $('form').addEventListener('submit', async e => {
   estimate();
 });
 
-/* ---------- history + monitor ---------- */
+/* ---------- prompt builder (shot language) ---------- */
+const CAMERA = ['Static, locked-off', 'Slow push-in', 'Slow pull-out', 'Orbit around the subject', 'Dolly left to right', 'Crane up, rising reveal', 'Handheld, natural sway', 'Top-down overhead', 'Low angle, looking up', 'Tracking alongside'];
+const LIGHT = ['Soft studio light', 'Rim light, dark background', 'Golden hour sun', 'Overcast daylight', 'Neon night, coloured reflections', 'High-key, bright and clean', 'Low-key, dramatic shadows', 'Window light, soft and warm'];
+const LENS = ['35mm, natural perspective', '24mm wide', '50mm', '85mm portrait, creamy background', '100mm macro, extreme detail', 'Anamorphic, cinematic flares'];
+const STYLE = ['Premium commercial, clean', 'Cinematic, 35mm film grain', 'Editorial fashion', 'Documentary, authentic', 'Pastel and airy', 'Moody and dark', 'Vibrant social, punchy colour'];
+const PRESETS = {
+  'Product hero': { s: 'a premium product on a pedestal', a: 'slowly turning, light gliding across the surface', set: 'seamless dark backdrop', c: 1, l: 1, n: 4, st: 0 },
+  'Beauty': { s: 'a cosmetic bottle', a: 'water drops slide down the glass', set: 'on wet black slate', c: 1, l: 1, n: 4, st: 0 },
+  'Food': { s: 'a freshly plated dish', a: 'steam rises, sauce drizzles on top', set: 'rustic wooden table', c: 7, l: 7, n: 4, st: 0 },
+  'Fashion': { s: 'a model in a tailored coat', a: 'walks towards camera, coat moving in the wind', set: 'empty city street at dawn', c: 9, l: 2, n: 3, st: 2 },
+  'Automotive': { s: 'a sleek electric car', a: 'drives through a curve', set: 'coastal mountain road', c: 9, l: 2, n: 5, st: 1 },
+  'Lifestyle social': { s: 'friends laughing together', a: 'sharing a drink, candid moment', set: 'sunny rooftop terrace', c: 6, l: 2, n: 0, st: 6 },
+  'Architecture': { s: 'a modern glass building', a: 'clouds drift across the facade', set: 'clear blue sky', c: 5, l: 3, n: 1, st: 0 },
+};
+const fillSel = (id, arr) => { $(id).innerHTML = arr.map((v, i) => `<option value="${i}">${esc(v)}</option>`).join(''); };
+fillSel('bCamera', CAMERA); fillSel('bLight', LIGHT); fillSel('bLens', LENS); fillSel('bStyle', STYLE);
+$('presetChips').innerHTML = Object.keys(PRESETS).map(k => `<button type="button" class="chip">${esc(k)}</button>`).join('');
+function compose() {
+  const subj = $('bSubject').value.trim(); if (!subj) return;
+  const parts = [`${subj}${$('bAction').value.trim() ? ', ' + $('bAction').value.trim() : ''}`,
+    $('bSetting').value.trim(), `Camera: ${CAMERA[$('bCamera').value].toLowerCase()}`,
+    `Light: ${LIGHT[$('bLight').value].toLowerCase()}`, `Lens: ${LENS[$('bLens').value]}`, `Style: ${STYLE[$('bStyle').value].toLowerCase()}`];
+  const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
+  $('genPrompt').value = parts.filter(Boolean).map(cap).join('. ') + '.';
+}
+$('presetChips').addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  const p = PRESETS[b.textContent];
+  $('bSubject').value = p.s; $('bAction').value = p.a; $('bSetting').value = p.set;
+  $('bCamera').value = p.c; $('bLight').value = p.l; $('bLens').value = p.n; $('bStyle').value = p.st;
+  for (const c of $('presetChips').children) c.classList.toggle('on', c === b);
+  compose();
+});
+for (const id of ['bSubject', 'bAction', 'bSetting']) $(id).addEventListener('input', compose);
+for (const id of ['bCamera', 'bLight', 'bLens', 'bStyle']) $(id).addEventListener('change', compose);
+
+/* ---------- library + monitor ---------- */
 const label = s => ({ queued: 'Queued', running: 'Generating', succeeded: 'Done', failed: 'Failed', cancelled: 'Cancelled' }[s] || s);
 const when = iso => new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const outUrl = j => j.task_type === 'photo_edit' ? j.inputs.result_asset?.url : `/files/outputs/${j.output_path}`;
-const KIND = { photo_edit: 'Photo clean-up', performance: 'Dance video', text_to_video: 'Text to video', image_to_video: 'Image to video', video_edit: 'Video edit' };
+const KIND = { photo_edit: 'Photo clean-up', performance: 'Dance', text_to_video: 'Text to video', image_to_video: 'Image to video', video_edit: 'Video edit', sequence: 'Edit' };
+const REVIEW = { draft: 'Draft', review: 'In review', approved: 'Approved', rejected: 'Rejected' };
+const isVideo = j => j.status === 'succeeded' && j.task_type !== 'photo_edit';
 
+function filtered() {
+  const p = $('fProject').value, st = $('fStatus').value, k = $('fKind').value, star = $('fStar').checked;
+  return S.jobs.filter(j => (!p || (j.project_code || '') === p) && (!st || (j.review_status || 'draft') === st)
+    && (!k || (k === 'gen' ? ['text_to_video', 'image_to_video'].includes(j.task_type) : j.task_type === k)) && (!star || j.starred));
+}
+let libKey = '';
 async function refresh() {
   try { S.jobs = await api('/api/jobs'); } catch { return; }
   checkEdit();
-  const vids = S.jobs.filter(j => j.task_type !== 'photo_edit');
-  if (!S.sel && vids[0]) S.sel = vids[0].id;
-  $('jobs').innerHTML = S.jobs.length ? S.jobs.map(j => {
-    const pct = j.status === 'running' ? ` ${Math.round((j.progress || 0) * 100)}%` : '';
-    const done = j.status === 'succeeded';
-    const thumb = done && j.task_type === 'photo_edit' ? `<img src="${esc(outUrl(j))}" alt="">`
-      : done ? `<video src="${esc(outUrl(j))}" muted preload="metadata"></video>`
-      : (j.inputs.character_url ? `<img src="${esc(j.inputs.character_url)}" alt="">` : '');
-    const kind = j.inputs.test ? '3 s test' : (KIND[j.task_type] || j.task_type);
-    const cost = j.est_usd != null ? ` · $${Number(j.est_usd).toFixed(2)}` : '';
-    return `<li data-id="${esc(j.id)}" class="${j.id === S.sel ? 'sel' : ''}"><span class="thumb">${thumb}</span>
-      <span><b class="st-${esc(j.status)}">${label(j.status)}${pct}</b><small>${kind} · ${esc(j.model)}${cost}</small><small>${when(j.created_at)}</small></span></li>`;
-  }).join('') : '<li class="none">Nothing generated yet.</li>';
+  if (!S.sel && S.jobs[0]) S.sel = S.jobs[0].id;
+  const projects = [...new Set(S.jobs.map(j => j.project_code).filter(Boolean))].sort();
+  const curP = $('fProject').value;
+  $('fProject').innerHTML = '<option value="">All projects</option>' + projects.map(p => `<option ${p === curP ? 'selected' : ''}>${esc(p)}</option>`).join('');
+  const groups = {}; for (const j of S.jobs) if (j.group_id) groups[j.group_id] = (groups[j.group_id] || 0) + 1;
+  const list = filtered();
+  const key = JSON.stringify(list.map(j => [j.id, j.status, Math.round((j.progress || 0) * 20), j.review_status, j.starred, j.id === S.sel]));
+  if (key !== libKey) {   // rebuild only when something changed, so hover-play isn't interrupted
+    libKey = key;
+    $('jobs').innerHTML = list.length ? list.map(j => {
+      const done = j.status === 'succeeded';
+      const media = done && j.task_type === 'photo_edit' ? `<img src="${esc(outUrl(j))}" alt="">`
+        : done ? `<video src="${esc(outUrl(j))}" ${j.inputs.thumb ? `poster="/files/outputs/${esc(j.inputs.thumb)}"` : ''} muted loop playsinline preload="none"></video>`
+        : (j.inputs.character_url ? `<img src="${esc(j.inputs.character_url)}" alt="">` : `<span class="ph">${label(j.status)}</span>`);
+      const pct = j.status === 'running' ? `<i class="prog" style="width:${Math.round((j.progress || 0) * 100)}%"></i>` : '';
+      const take = j.group_id ? `<span class="badge">Take ${j.take}/${groups[j.group_id]}</span>` : '';
+      const rv = j.review_status && j.review_status !== 'draft' ? `<span class="badge rv-${esc(j.review_status)}">${REVIEW[j.review_status]}</span>` : '';
+      const kind = j.inputs.test ? '3 s test' : (KIND[j.task_type] || j.task_type);
+      const title = j.params.prompt || j.params.instruction || kind;
+      return `<li data-id="${esc(j.id)}" class="${j.id === S.sel ? 'sel' : ''}">
+        <span class="g-media">${media}${pct}<span class="g-badges">${take}${rv}${j.starred ? '<span class="badge star-b">★</span>' : ''}</span></span>
+        <span class="g-text"><b class="st-${esc(j.status)}">${esc(kind)}${j.status !== 'succeeded' ? ' · ' + label(j.status) : ''}</b>
+        <small title="${esc(title)}">${esc(title)}</small><small>${when(j.created_at)}${j.project_code ? ' · ' + esc(j.project_code) : ''}</small></span></li>`;
+    }).join('') : '<li class="none">Nothing here yet.</li>';
+  }
   showMonitor();
   spend();
 }
+for (const id of ['fProject', 'fStatus', 'fKind', 'fStar']) $(id).addEventListener('change', () => { libKey = ''; refresh(); });
+// hover to play, like a contact sheet
+$('jobs').addEventListener('mouseover', e => { const v = e.target.closest('li')?.querySelector('video'); if (v) v.play().catch(() => {}); });
+$('jobs').addEventListener('mouseout', e => { const v = e.target.closest('li')?.querySelector('video'); if (v && !e.relatedTarget?.closest?.('li')?.contains(v)) v.pause(); });
+$('jobs').addEventListener('click', e => {
+  const li = e.target.closest('li[data-id]'); if (!li) return;
+  S.sel = li.dataset.id; S.shown = ''; libKey = ''; refresh();
+});
 
 function showMonitor() {
   const j = S.jobs.find(x => x.id === S.sel); if (!j) return;
@@ -374,32 +438,147 @@ function showMonitor() {
   $('monBar').hidden = j.status !== 'running';
   $('monBarFill').style.width = `${Math.round((j.progress || 0) * 100)}%`;
   const cost = j.est_usd != null ? ` · est. $${Number(j.est_usd).toFixed(2)}` : '';
-  $('monMeta').textContent = `${j.provider} / ${j.model}${cost}${j.project_code ? ' · ' + j.project_code : ''}${j.error ? ' · ' + j.error : ''}`;
+  $('monMeta').textContent = `${j.provider} / ${j.model}${cost}${j.project_code ? ' · ' + j.project_code : ''}${j.group_id ? ` · take ${j.take}` : ''}${j.error ? ' · ' + j.error : ''}`;
   const key = j.id + j.status; if (key === S.shown) return; S.shown = key;
-  const photo = j.task_type === 'photo_edit';
+  const photo = j.task_type === 'photo_edit', seq = j.task_type === 'sequence';
   const gen = j.task_type === 'text_to_video' || j.task_type === 'image_to_video';
-  $('scrRef').innerHTML = photo ? `<img src="${esc(j.inputs.character_url)}" alt="Original">`
+  const refFig = $('scrRef').closest('figure'); refFig.hidden = seq;
+  $('scrRef').innerHTML = seq ? '' : photo ? `<img src="${esc(j.inputs.character_url)}" alt="Original">`
     : gen ? (j.inputs.character_url ? `<img src="${esc(j.inputs.character_url)}" alt="First frame">` : `<p class="prompt">${esc(j.params.prompt)}</p>`)
     : `<video src="${esc(j.inputs.reference_url)}" muted loop autoplay playsinline></video>`;
-  $('scrRef').closest('figure').querySelector('figcaption').textContent = photo ? 'Original' : gen ? (j.inputs.character_url ? 'First frame' : 'Prompt') : j.task_type === 'video_edit' ? 'Original clip' : 'Reference (what the model saw)';
-  $('outCap').textContent = photo ? 'Cleaned photo' : j.task_type === 'video_edit' ? `Edited: ${j.params.prompt}` : (j.inputs.audio ? 'Result, with the song' : 'Result');
+  refFig.querySelector('figcaption').textContent = photo ? 'Original' : gen ? (j.inputs.continues ? 'Continues from the last frame' : j.inputs.character_url ? 'First frame' : 'Prompt') : j.task_type === 'video_edit' ? 'Original clip' : 'Reference (what the model saw)';
+  $('outCap').textContent = photo ? 'Cleaned photo' : seq ? j.params.prompt : j.task_type === 'video_edit' ? `Edited: ${j.params.prompt}` : (j.inputs.audio ? 'Result, with the song' : 'Result');
   $('scrOut').innerHTML = j.status === 'succeeded'
     ? (photo ? `<img src="${esc(outUrl(j))}" alt="Cleaned">` : `<video src="${esc(outUrl(j))}" controls loop autoplay playsinline></video>`)
     : `<span class="empty">${['failed', 'cancelled'].includes(j.status) ? label(j.status) : 'Generating…'}</span>`;
   const links = [];
-  if (j.status === 'succeeded' && !photo) {
-    links.push(`<a href="${esc(outUrl(j))}" download>Download</a>`);
-    if (j.inputs.compare) links.push(`<a href="/files/outputs/${esc(j.inputs.compare)}" target="_blank" rel="noopener">Side-by-side with the ${j.task_type === 'video_edit' ? 'original' : 'reference'}</a>`);
-    if (j.inputs.test) links.push('Test passed. Press Generate to make the full length.');
-  }
+  if (isVideo(j) && j.inputs.compare) links.push(`<a href="/files/outputs/${esc(j.inputs.compare)}" target="_blank" rel="noopener">Side-by-side with the ${j.task_type === 'video_edit' ? 'original' : 'reference'}</a>`);
+  if (isVideo(j) && j.inputs.test) links.push('Test passed. Press Generate to make the full length.');
   if (j.inputs.finish_error) links.push('Finishing step failed: ' + esc(j.inputs.finish_error));
   $('monLinks').innerHTML = links.join(' · ');
+  // review + actions
+  $('review').hidden = j.status !== 'succeeded';
+  for (const b of $('reviewSeg').children) b.setAttribute('aria-checked', b.dataset.v === (j.review_status || 'draft'));
+  $('starBtn').setAttribute('aria-pressed', !!j.starred);
+  $('noteInput').value = j.note || '';
+  $('actions').hidden = !isVideo(j);
+  $('dlLink').href = isVideo(j) ? outUrl(j) : '#';
+  for (const id of ['continuePanel', 'deliverPanel']) $(id).hidden = true;
+  $('dFiles').innerHTML = (j.inputs.deliveries || []).map(fileLi).join('');
+  if (j.inputs.deliveries?.length) $('deliverPanel').hidden = false;
 }
 
-$('jobs').addEventListener('click', e => {
-  const li = e.target.closest('li[data-id]'); if (!li) return;
-  S.sel = li.dataset.id; S.shown = ''; refresh();
-});
+/* review */
+async function saveReview(data) {
+  const j = S.jobs.find(x => x.id === S.sel); if (!j) return;
+  try { Object.assign(j, await api(`/api/jobs/${j.id}/review`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) })); } catch { return; }
+  S.shown = ''; libKey = ''; showMonitor(); refresh();
+}
+$('reviewSeg').addEventListener('click', e => { const b = e.target.closest('button[data-v]'); if (b) saveReview({ review_status: b.dataset.v }); });
+$('starBtn').onclick = () => saveReview({ starred: $('starBtn').getAttribute('aria-pressed') !== 'true' });
+$('noteInput').addEventListener('change', () => saveReview({ note: $('noteInput').value }));
 
-boot().catch(e => { $('estimate').textContent = 'Could not reach the server: ' + e.message; });
+/* action panels */
+$('actions').addEventListener('click', e => {
+  const b = e.target.closest('button[data-panel]'); if (!b) return;
+  for (const id of ['continuePanel', 'deliverPanel']) $(id).hidden = id !== b.dataset.panel || !$(id).hidden;
+  if (b.dataset.panel === 'continuePanel') {
+    const p = chosen('genProvider', 'image_to_video'), d = p?.options?.image_to_video?.durations || [5];
+    $('contDuration').innerHTML = d.map(v => `<option value="${v}" ${v === 5 ? 'selected' : ''}>${v} s</option>`).join('');
+  }
+});
+$('contGo').onclick = async () => {
+  const j = S.jobs.find(x => x.id === S.sel); $('contErr').hidden = true;
+  const prompt = $('contPrompt').value.trim();
+  if (prompt.length < 3) { $('contErr').textContent = 'Say what happens next.'; $('contErr').hidden = false; return; }
+  $('contGo').disabled = true;
+  try {
+    const n = await post(`/api/jobs/${j.id}/continue`, { prompt, provider: $('genProvider').value, duration: Number($('contDuration').value), takes: Number($('contTakes').value) });
+    S.sel = n.id; S.shown = ''; $('contPrompt').value = ''; await refresh();
+  } catch (x) { $('contErr').textContent = x.message; $('contErr').hidden = false; }
+  $('contGo').disabled = false;
+};
+const fileLi = f => `<li><a href="${esc(f.url)}" ${f.format === 'provenance' ? 'target="_blank" rel="noopener"' : 'download'}>${f.format === 'provenance' ? 'Provenance (JSON)' : `${esc(f.format)} · ${f.width}×${f.height}`}</a></li>`;
+$('dGo').onclick = async () => {
+  const j = S.jobs.find(x => x.id === S.sel);
+  const formats = [...$('fmtChips').querySelectorAll('.chip.on')].map(c => c.dataset.f);
+  if (!formats.length) { $('dFiles').innerHTML = '<li class="err">Pick at least one format.</li>'; return; }
+  $('dGo').disabled = true; $('dGo').textContent = 'Rendering…'; $('dFiles').innerHTML = '';
+  try {
+    const r = await post(`/api/jobs/${j.id}/deliver`, { formats, fit: document.querySelector('input[name=fit]:checked').value,
+      label: $('dLabel').checked, end_card: $('dCard').checked });
+    $('dFiles').innerHTML = r.files.map(fileLi).join('');
+    j.inputs.deliveries = r.files;
+  } catch (x) { $('dFiles').innerHTML = `<li class="err">${esc(x.message)}</li>`; }
+  $('dGo').disabled = false; $('dGo').textContent = 'Make versions';
+};
+
+/* edit tray (sequence) */
+S.tray = []; S.music = null;
+function drawTray() {
+  $('tray').hidden = !S.tray.length;
+  document.body.classList.toggle('has-tray', S.tray.length > 0);
+  $('trayClips').innerHTML = S.tray.map((id, i) => {
+    const j = S.jobs.find(x => x.id === id);
+    return `<li data-i="${i}">${j?.inputs.thumb ? `<img src="/files/outputs/${esc(j.inputs.thumb)}" alt="">` : ''}
+      <span class="tc-btns"><button type="button" data-a="l" aria-label="Move earlier">‹</button><button type="button" data-a="x" aria-label="Remove">✕</button><button type="button" data-a="r" aria-label="Move later">›</button></span></li>`;
+  }).join('');
+}
+$('addToEdit').onclick = () => { if (!S.tray.includes(S.sel)) S.tray.push(S.sel); drawTray(); };
+$('trayClips').addEventListener('click', e => {
+  const b = e.target.closest('button[data-a]'); if (!b) return;
+  const i = Number(b.closest('li').dataset.i), t = S.tray;
+  if (b.dataset.a === 'x') t.splice(i, 1);
+  if (b.dataset.a === 'l' && i > 0) [t[i - 1], t[i]] = [t[i], t[i - 1]];
+  if (b.dataset.a === 'r' && i < t.length - 1) [t[i + 1], t[i]] = [t[i], t[i + 1]];
+  drawTray();
+});
+$('seqClear').onclick = () => { S.tray = []; S.music = null; $('seqMusicName').textContent = ''; drawTray(); };
+$('seqMusic').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  $('seqMusicName').textContent = 'Uploading…';
+  try { S.music = await uploadFile(f); $('seqMusicName').textContent = f.name; } catch (x) { $('seqMusicName').textContent = x.message; }
+});
+$('seqGo').onclick = async () => {
+  $('seqErr').hidden = true; $('seqGo').disabled = true; $('seqGo').textContent = 'Rendering…';
+  try {
+    const j = await post('/api/sequence', { clips: S.tray, format: $('seqFormat').value, crossfade: Number($('seqXf').value), music: S.music?.id || null, keep_sound: true });
+    S.sel = j.id; S.shown = ''; libKey = ''; await refresh();
+  } catch (x) { $('seqErr').textContent = x.message; $('seqErr').hidden = false; }
+  $('seqGo').disabled = false; $('seqGo').textContent = 'Build edit';
+};
+
+/* brand kit */
+async function loadKit() {
+  const b = await api('/api/brand');
+  $('kName').value = b.name || ''; $('kCard').value = b.end_card_text || ''; $('kLabel').value = b.disclosure_text || '';
+  $('kPrimary').value = b.primary || '#0b1f4b'; $('kAccent').value = b.accent || '#e0115f';
+  $('kLogoName').textContent = b.logo ? 'Logo set (choose a file to replace)' : 'Logo (PNG with transparency)';
+  S.kitLogo = b.logo || null;
+}
+$('kitBtn').onclick = async () => { await loadKit(); $('kit').showModal(); };
+$('kLogo').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  $('kLogoName').textContent = 'Uploading…';
+  try { S.kitLogo = (await uploadFile(f)).id; $('kLogoName').textContent = f.name; } catch (x) { $('kLogoName').textContent = x.message; }
+});
+$('kSave').onclick = async () => {
+  try {
+    const b = await api('/api/brand', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+      name: $('kName').value.trim() || null, end_card_text: $('kCard').value.trim() || null, disclosure_text: $('kLabel').value.trim() || null,
+      primary: $('kPrimary').value, accent: $('kAccent').value, logo: S.kitLogo || '' }) });
+    $('brandName').textContent = b.name; document.title = b.name;
+    document.documentElement.style.setProperty('--brand', b.primary); document.documentElement.style.setProperty('--accent', b.accent);
+    $('kit').close();
+  } catch (x) { $('kLogoName').textContent = x.message; }
+};
+
+function setupFormats() {
+  const f = S.cfg.formats || ['9:16', '4:5', '1:1', '16:9'];
+  $('fmtChips').innerHTML = f.map(v => `<button type="button" class="chip ${['9:16', '1:1', '16:9'].includes(v) ? 'on' : ''}" data-f="${esc(v)}">${esc(v)}</button>`).join('');
+  $('fmtChips').addEventListener('click', e => { const c = e.target.closest('.chip'); if (c) c.classList.toggle('on'); });
+  $('seqFormat').innerHTML = f.map(v => `<option>${esc(v)}</option>`).join('');
+}
+
+boot().then(setupFormats).catch(e => { $('estimate').textContent = 'Could not reach the server: ' + e.message; });
 }
