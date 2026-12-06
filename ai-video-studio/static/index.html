@@ -446,6 +446,27 @@
   <form method="dialog" class="inline gap"><button class="btn ghost">Close</button></form>
 </dialog>
 
+<dialog id="lkDlg" class="full" aria-labelledby="lkTitle">
+  <div class="lk">
+    <header class="lk-head">
+      <div><h2 id="lkTitle">Listing review</h2><p class="sub" id="lkSub"></p></div>
+      <div class="inline"><a class="btn" id="lkZip" download>Download all (ZIP)</a><button type="button" class="btn ghost" id="lkClose">Close</button></div>
+    </header>
+    <div class="lk-body">
+      <ol class="lk-thumbs" id="lkThumbs" aria-label="Images in upload order"></ol>
+      <figure class="lk-stage"><img id="lkImg" alt=""><figcaption id="lkCap"></figcaption></figure>
+      <aside class="lk-side">
+        <h3>Checks</h3>
+        <ul class="notes" id="lkChecks"></ul>
+        <div id="lkEdit"></div>
+        <div id="lkScenes"></div>
+        <p class="err" id="lkErr" hidden></p>
+        <a class="linkbtn" id="lkOne" download>Download this image</a>
+      </aside>
+    </div>
+  </div>
+</dialog>
+
 <dialog id="kit" class="wide">
   <form method="dialog" id="kitForm">
     <h2>Brand kit</h2>

@@ -779,11 +779,88 @@ async function refreshRuns() {
     <div class="run-head"><b>${esc(title(r.recipe))}</b><span class="status st-${r.status === 'done' ? 'succeeded' : r.status === 'failed' ? 'failed' : 'running'}">${RUN_ST[r.status] || esc(r.status)}</span><small>${when(r.created_at)}${r.project_code ? ' · ' + esc(r.project_code) : ''}</small></div>
     <ol class="steps">${r.steps.map(s => `<li class="s-${esc(s.status)}"><i></i>${esc(s.title)}${s.note ? noteHtml(s.note) : ''}${s.jobs.length ? ` ${s.jobs.map(j => `<button type="button" class="linkbtn openjob" data-id="${esc(j)}">view</button>`).join(' ')}` : ''}</li>`).join('')}</ol>
     ${r.error ? `<p class="err">${esc(r.error)}</p>` : ''}
+    ${r.recipe === 'amazon_listing' && r.outputs.some(o => o.slot) ? `<button type="button" class="btn lk-open" data-id="${esc(r.id)}">Review listing</button>` : ''}
     ${r.outputs.length ? `<div class="files">${r.outputs.map(o => /\.(jpe?g|png|webp)$/i.test(o.url)
       ? `<a class="outimg" href="${esc(o.url)}" target="_blank" rel="noopener"><img src="${esc(o.url)}" alt="" loading="lazy"><span>${esc(o.label)}</span></a>`
       : `<a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.label)}</a>`).join('')}</div>` : ''}</li>`).join('');
 }
 $('runList').addEventListener('click', e => { const b = e.target.closest('.openjob'); if (b) { document.body.classList.add('tpl-view'); S.sel = b.dataset.id; S.shown = ''; libKey = ''; refresh(); document.querySelector('.monitor').scrollIntoView({ behavior: 'smooth' }); } });
+
+/* ---------- listing review ---------- */
+S.lk = null; S.lkSlot = null; let lkTimer;
+const LK_FIELDS = { main: [], benefits: ['feat_headline', 'features', 'feat_footer'], lifestyle: ['life_headline', 'life_line'],
+  steps: ['steps_headline', 'steps_sub', 'steps', 'steps_closing', 'steps_footnote'], size: ['size', 'size_headline'] };
+const LK_SCENES = { lifestyle: ['life'], steps: ['step0', 'step1', 'step2'] };
+const LK_LEVEL = { ok: 'OK', warn: 'Check', block: 'Fix', info: 'Note' };
+$('runList').addEventListener('click', e => { const b = e.target.closest('.lk-open'); if (b) openListing(b.dataset.id); });
+async function openListing(id) {
+  S.lk = await api('/api/runs/' + id); S.lkSlot = S.lk.outputs.find(o => o.slot)?.slot;
+  renderListing(); $('lkDlg').showModal();
+}
+function renderListing() {
+  const r = S.lk, outs = r.outputs.filter(o => o.slot), o = outs.find(x => x.slot === S.lkSlot) || outs[0];
+  if (!o) return;
+  S.lkSlot = o.slot;
+  const f = r.fields, busy = f._busy || {};
+  $('lkSub').textContent = `${f.product_name || ''} · ${outs.length} images · drag to change the upload order`;
+  $('lkZip').href = `/api/runs/${encodeURIComponent(r.id)}/zip`;
+  const worst = list => (list || []).some(c => c.level === 'block') ? 'block' : (list || []).some(c => c.level === 'warn') ? 'warn' : 'ok';
+  $('lkThumbs').innerHTML = outs.map((x, i) => `<li draggable="true" data-slot="${esc(x.slot)}" class="${x.slot === o.slot ? 'on' : ''}">
+    <button type="button" class="lk-t" data-slot="${esc(x.slot)}"><img src="${esc(x.url)}" alt=""><span><b>${i + 1}</b> ${esc(x.label.replace(/^\d+ /, ''))}</span><i class="dot d-${worst(x.checks)}"></i></button>
+    <span class="lk-mv"><button type="button" data-mv="-1" aria-label="Move up">↑</button><button type="button" data-mv="1" aria-label="Move down">↓</button></span></li>`).join('');
+  $('lkImg').src = o.url; $('lkCap').textContent = o.label; $('lkOne').href = o.url;
+  $('lkChecks').innerHTML = (o.checks || []).length ? o.checks.map(c => `<li class="n-${esc((LK_LEVEL[c.level] || 'Note').toLowerCase())}"><b>${esc(LK_LEVEL[c.level] || 'Note')}</b>${esc(c.text)}</li>`).join('')
+    : '<li class="n-ok"><b>OK</b>No problems found in the wording.</li>';
+  const defs = Object.fromEntries((S.tpls.find(t => t.id === 'amazon_listing')?.fields || []).map(x => [x.id, x]));
+  const flds = LK_FIELDS[o.slot] || [];
+  $('lkEdit').innerHTML = flds.length ? `<h3>Text</h3>${flds.map(id => {
+      const d = defs[id] || { label: id, type: 'text' }, v = f[id] || '';
+      return d.type === 'textarea' ? `<label>${esc(d.label)}<textarea rows="3" data-k="${esc(id)}">${esc(v)}</textarea></label>`
+        : `<label>${esc(d.label)}<input data-k="${esc(id)}" value="${esc(v)}"></label>`;
+    }).join('')}<button type="button" class="btn" id="lkApply">Update this image · free</button>` : '<p class="sub">The main image is your photo on pure white; change the photo to change it.</p>';
+  const keys = (LK_SCENES[o.slot] || []).filter(k => k === 'life' || Number(k.slice(-1)) < (f.steps || '').split('\n').filter(x => x.trim()).length);
+  $('lkScenes').innerHTML = keys.length ? `<h3>Pictures</h3><div class="lk-scenes">${keys.map(k => {
+      const a = (r.scene_urls || {})[k]; const label = k === 'life' ? 'Scene' : 'Step ' + (Number(k.slice(-1)) + 1);
+      return `<div class="lk-sc">${a ? `<img src="${esc(a)}" alt="">` : '<span class="ph">none</span>'}
+        <span>${esc(label)}</span>${busy[k] ? '<em>Making…</em>' : `<button type="button" class="btn ghost lk-new" data-k="${esc(k)}">New picture · ~7 cr</button>`}</div>`;
+    }).join('')}</div>` : '';
+  clearTimeout(lkTimer);
+  if (Object.keys(busy).length && $('lkDlg').open) lkTimer = setTimeout(async () => { try { S.lk = await api('/api/runs/' + S.lk.id); renderListing(); refreshRuns(); } catch {} }, 3000);
+}
+function lkErr(m) { $('lkErr').textContent = m || ''; $('lkErr').hidden = !m; }
+$('lkClose').onclick = () => { clearTimeout(lkTimer); $('lkDlg').close(); refreshRuns(); };
+$('lkThumbs').addEventListener('click', async e => {
+  const mv = e.target.closest('[data-mv]');
+  if (mv) {
+    const order = [...$('lkThumbs').children].map(li => li.dataset.slot), slot = mv.closest('li').dataset.slot, i = order.indexOf(slot), j = i + Number(mv.dataset.mv);
+    if (j < 0 || j >= order.length) return;
+    [order[i], order[j]] = [order[j], order[i]];
+    return lkOrder(order);
+  }
+  const t = e.target.closest('.lk-t'); if (t) { S.lkSlot = t.dataset.slot; lkErr(''); renderListing(); }
+});
+let lkDrag = null;
+$('lkThumbs').addEventListener('dragstart', e => { lkDrag = e.target.closest('li')?.dataset.slot; });
+$('lkThumbs').addEventListener('dragover', e => e.preventDefault());
+$('lkThumbs').addEventListener('drop', e => {
+  e.preventDefault(); const to = e.target.closest('li')?.dataset.slot; if (!lkDrag || !to || to === lkDrag) return;
+  const order = [...$('lkThumbs').children].map(li => li.dataset.slot).filter(x => x !== lkDrag);
+  order.splice(order.indexOf(to), 0, lkDrag); lkOrder(order);
+});
+async function lkOrder(order) {
+  try { S.lk = await post(`/api/runs/${S.lk.id}/order`, { order }); renderListing(); } catch (x) { lkErr(x.message); }
+}
+$('lkEdit').addEventListener('click', async e => {
+  if (e.target.id !== 'lkApply') return;
+  const changes = {}; for (const el of $('lkEdit').querySelectorAll('[data-k]')) changes[el.dataset.k] = el.value;
+  e.target.disabled = true; e.target.textContent = 'Updating…'; lkErr('');
+  try { S.lk = await post(`/api/runs/${S.lk.id}/slots/${S.lkSlot}`, { changes }); renderListing(); } catch (x) { lkErr(x.message); e.target.disabled = false; e.target.textContent = 'Update this image · free'; }
+});
+$('lkScenes').addEventListener('click', async e => {
+  const b = e.target.closest('.lk-new'); if (!b) return;
+  b.disabled = true; lkErr('');
+  try { S.lk = await post(`/api/runs/${S.lk.id}/scenes/${b.dataset.k}`, {}); renderListing(); } catch (x) { lkErr(x.message); b.disabled = false; }
+});
 
 /* ---------- moodboards ---------- */
 S.boards = []; S.bd = null;

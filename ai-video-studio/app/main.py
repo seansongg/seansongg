@@ -1017,3 +1017,69 @@ async def template_run(rid: str, req: RunReq):
 @app.get("/api/runs")
 def runs():
     return recipes.list_runs()
+
+
+# ---------- listing review ----------
+class SlotReq(BaseModel):
+    changes: dict = Field(default_factory=dict)
+
+
+class OrderReq(BaseModel):
+    order: list[str]
+
+
+def _run_or_404(rid: str) -> dict:
+    try:
+        return recipes.get_run(rid)
+    except KeyError:
+        raise HTTPException(404, "No such run.")
+
+
+@app.get("/api/runs/{rid}")
+def run_get(rid: str):
+    return _run_or_404(rid)
+
+
+@app.post("/api/runs/{rid}/slots/{slot}")
+async def run_recompose(rid: str, slot: str, req: SlotReq):
+    _run_or_404(rid)
+    try:
+        return await asyncio.to_thread(recipes.recompose, rid, slot, req.changes)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/runs/{rid}/scenes/{key}")
+async def run_new_scene(rid: str, key: str):
+    _run_or_404(rid)
+    try:
+        return await recipes.regenerate_scene(rid, key)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/runs/{rid}/order")
+def run_order(rid: str, req: OrderReq):
+    _run_or_404(rid)
+    try:
+        return recipes.reorder(rid, req.order)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/runs/{rid}/zip")
+def run_zip(rid: str):
+    """Every slot image in the chosen order, named 01_main.jpg, 02_benefits.jpg ..."""
+    import zipfile
+    run = _run_or_404(rid)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
+        n = 0
+        for o in run["outputs"]:
+            if o.get("slot") and o.get("asset"):
+                n += 1
+                z.write(assets.get(o["asset"])["path"], f"{n:02d}_{o['slot']}.jpg")
+    buf.seek(0)
+    name = (run.get("project_code") or "listing").replace(" ", "_")
+    return StreamingResponse(buf, media_type="application/zip",
+                             headers={"Content-Disposition": f'attachment; filename="{name}_{rid}.zip"'})

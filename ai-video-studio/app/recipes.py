@@ -313,15 +313,6 @@ def _size(text: str) -> list[str]:
     return [f"{n} {unit}".strip() for n in nums[:3]]
 
 
-def _save_img(ctx: Ctx, img, label: str, origin: str) -> dict:
-    fd, tmp = tempfile.mkstemp(suffix=".jpg")
-    os.close(fd)
-    img.save(tmp, quality=93, subsampling=0)
-    a = assets.register(Path(tmp), origin=origin)
-    ctx.output(label, a["url"])
-    return a
-
-
 def _report(lines: list[dict]) -> str:
     mark = {"ok": "OK", "warn": "Check", "block": "Fix", "info": "Note"}
     return " | ".join(f"{mark.get(c['level'], c['level'])}: {c['text']}" for c in lines)
@@ -332,10 +323,20 @@ LISTING_LOOK = ("Premium brand photography for an online store: styled, calm and
                 "neat, well-kept hands, no clutter, dust, scratches or wear. Soft natural light, restrained neutral "
                 "colours, shallow depth of field")
 
+# One listing = up to five slots. Each slot can be recomposed on its own (text changes, free) and the
+# generated scenes behind it can be redone one at a time.
+SLOTS = {"main": "Main image", "benefits": "Benefits", "lifestyle": "Lifestyle", "steps": "How to use", "size": "Size"}
+SLOT_FIELDS = {
+    "main": [],
+    "benefits": ["features", "feat_headline", "feat_sub", "feat_footer"],
+    "lifestyle": ["life_headline", "life_line"],
+    "steps": ["steps_headline", "steps_sub", "steps", "steps_closing", "steps_footnote"],
+    "size": ["size", "size_headline", "size_note"],
+}
+SCENE_SLOT = {"life": "lifestyle", "step0": "steps", "step1": "steps", "step2": "steps"}
 
-async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
-    name, project = f["product_name"].strip(), f.get("project_code", "")
-    brand, logo = ctx.act["brand"]()
+
+def _style(brand: dict, logo) -> listing.Style:
     fonts = {}
     for k in ("display", "text"):
         aid = brand.get(f"font_{k}")
@@ -344,95 +345,240 @@ async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
                 fonts[k] = assets.get(aid)["path"]
             except Exception:  # noqa: BLE001 - a deleted font falls back to the bundled one
                 pass
-    st = listing.Style(brand, logo, fonts)
+    return listing.Style(brand, logo, fonts)
+
+
+def _scene_prompt(key: str, f: dict, brand: dict) -> str:
+    name = f["product_name"].strip()
     people = listing.people_prompt(brand) if not f.get("people") else f["people"].strip().rstrip(".") + "."
+    # Art direction: without it the model defaults to "realistic", i.e. dusty cars and worn tables.
+    look = ((f.get("look") or LISTING_LOOK).strip().rstrip(".") + ". " + people + " The product exactly as in the "
+            "reference image: same shape, colour, materials and hardware. No text, no logos, no watermarks")
+    if key == "life":
+        return f"{name} in a calm, well-styled home setting where it would really be used, seen whole, {look}"
+    c = _lines(f.get("steps"))[int(key[-1])]
+    return (f"One single photograph, not a collage or split screen, with no captions, labels or any text. It shows "
+            f"this step, with only hands in view: {c} If the step is about the {name}, it is exactly the product in "
+            f"the reference. If the step is about something else (a car door, a phone), show that thing and leave the "
+            f"product out. Natural light, {look}")
+
+
+def _slot_texts(slot: str, f: dict) -> list[str]:
+    if slot == "benefits":
+        return [f.get("feat_headline", ""), f.get("feat_sub", ""), f.get("feat_footer", "")] + \
+               [x["title"] + " " + x["body"] for x in _features(f.get("features"))]
+    if slot == "lifestyle":
+        return [f.get("life_headline", ""), f.get("life_line", "")]
+    if slot == "steps":
+        return [f.get("steps_headline", ""), f.get("steps_sub", ""), f.get("steps_closing", "")] + _lines(f.get("steps"))
+    return []
+
+
+def compose(slot: str, f: dict, scenes: dict, st: listing.Style):
+    """Build one slot's image. Returns (PIL image, checks). Raises ValueError when it can't."""
+    name = f["product_name"].strip()
     photo = assets.get(f["product_photo"])
-    origin = f"run:{ctx.run['id']}"
+    checks = listing.text_checks(_slot_texts(slot, f))
+    if slot == "main":
+        img, notes = listing.main_image(Path(photo["path"]))
+        return img, listing.main_checks(img, notes, bool((photo.get("origin") or "").startswith("job_")))
+    if slot == "benefits":
+        feats = _features(f.get("features"))
+        if not feats:
+            raise ValueError("Add at least one benefit.")
+        img = listing.features(Path(photo["path"]), st, f.get("feat_headline") or name, f.get("feat_sub", ""),
+                               feats, f.get("feat_footer", ""))
+        return img, checks
+    if slot == "lifestyle":
+        if not scenes.get("life"):
+            raise ValueError("No lifestyle picture yet: add one or generate a scene.")
+        img = listing.lifestyle(Path(assets.get(scenes["life"])["path"]), st, f.get("life_headline") or name,
+                                f.get("life_line", ""))
+        return img, checks
+    if slot == "steps":
+        caps = _lines(f.get("steps"))[:3]
+        pics = [scenes.get(f"step{i}") for i in range(len(caps))]
+        if not caps or not all(pics):
+            raise ValueError("Each step needs a picture: add photos or generate the scenes.")
+        img = listing.steps([Path(assets.get(a)["path"]) for a in pics], st, f.get("steps_headline") or "How it works",
+                            f.get("steps_sub", ""), caps, f.get("steps_closing", ""), f.get("steps_footnote", ""))
+        return img, checks
+    if slot == "size":
+        size = _size(f.get("size", ""))
+        if len(size) < 2:
+            raise ValueError("Write the size as W x D x H, e.g. 19 x 12 x 7 cm.")
+        src = assets.get(f.get("size_photo") or f["product_photo"])
+        img = listing.dimensions(Path(src["path"]), st, size[0], size[2] if len(size) > 2 else size[1],
+                                 size[1] if len(size) > 2 else "", f.get("size_headline", ""), f.get("size_note", ""))
+        return img, checks + [{"level": "info", "text": "Width, height and depth are read in the order written: W x D x H."}]
+    raise ValueError("Unknown slot.")
+
+
+def _store_slot(run: dict, slot: str, img, checks: list[dict]) -> dict:
+    """Save the image as an asset and put it in the run's outputs, replacing that slot's previous image."""
+    fd, tmp = tempfile.mkstemp(suffix=".jpg")
+    os.close(fd)
+    img.save(tmp, quality=93, subsampling=0)
+    a = assets.register(Path(tmp), origin=f"run:{run['id']}")
+    entry = {"label": SLOTS[slot], "url": a["url"], "job": None, "slot": slot, "asset": a["id"], "checks": checks}
+    outs = [o for o in run["outputs"] if o.get("slot") != slot]
+    outs.append(entry)
+    order = run["fields"].setdefault("_order", [])
+    if slot not in order:
+        order.append(slot)
+    run["outputs"] = sorted(outs, key=lambda o: order.index(o["slot"]) if o.get("slot") in order else 99)
+    for n, o in enumerate(run["outputs"], 1):
+        if o.get("slot"):
+            o["label"] = f"{n} {SLOTS[o['slot']]}"
+    _save(run)
+    return entry
+
+
+async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
+    project = f.get("project_code", "")
+    brand, logo = ctx.act["brand"]()
+    st = _style(brand, logo)
     on = lambda k: f.get(k, True) is not False
-    feats = _features(f.get("features")) if on("make_benefits") else []
-    caps = _lines(f.get("steps"))[:3] if on("make_steps") else []
-    make_life = on("make_lifestyle")
-    texts = [f.get(k, "") for k in ("life_headline", "life_line", "feat_headline", "feat_sub", "feat_footer",
-                                    "steps_headline", "steps_closing")] + [x["title"] + " " + x["body"] for x in feats] + caps
+    want = ["main"] + [k for k, t in (("benefits", "make_benefits"), ("lifestyle", "make_lifestyle"),
+                                      ("steps", "make_steps"), ("size", "make_size")) if on(t)]
+    caps = _lines(f.get("steps"))[:3] if "steps" in want else []
 
     s = ctx.step("Check the wording")
-    words = listing.text_checks(texts)
+    words = listing.text_checks(sum((_slot_texts(k, f) for k in want), []))
     ctx.done(s, _report(words) if words else "No risky claims found.")
 
-    s = ctx.step("Main image: product on pure white")
-    try:
-        img, notes = await asyncio.to_thread(listing.main_image, Path(photo["path"]))
-        _save_img(ctx, img, "1 Main image", origin)
-        ctx.done(s, _report(listing.main_checks(img, notes, bool((photo.get("origin") or "").startswith("job_")))))
-    except ValueError as e:
-        ctx.done(s, f"Fix: {e}")
-
-    scene = {"life": f.get("lifestyle_photo"), "steps": [f.get("step1_photo"), f.get("step2_photo"), f.get("step3_photo")]}
+    scenes = {"life": f.get("lifestyle_photo") if "lifestyle" in want else None}
+    for i in range(3):
+        scenes[f"step{i}"] = f.get(f"step{i + 1}_photo")
+    f["_scenes"] = scenes
     if f.get("generate_scenes"):
-        refs = [{"asset": f["product_photo"], "tag": "product", "person": False}]
-        # Art direction: without it the model defaults to "realistic", i.e. dusty cars and worn tables.
-        look = ((f.get("look") or LISTING_LOOK).strip().rstrip(".") + ". " + people + " The product exactly as in the "
-                "reference image: same shape, colour, materials and hardware. No text, no logos, no watermarks")
-        prompts = []
-        if make_life and not scene["life"]:
-            prompts.append(("life", f"{name} in a calm, well-styled home setting where it would really be used, "
-                                     f"seen whole, {look}"))
-        for i, c in enumerate(caps):
-            if not scene["steps"][i]:
-                prompts.append((f"step{i}", f"One single photograph, not a collage or split screen, with no captions, "
-                                            f"labels or any text. It shows this step, with only hands in view: {c} "
-                                            f"If the step is about the {name}, it is exactly the product in the reference. "
-                                            f"If the step is about something else (a car door, a phone), show that thing "
-                                            f"and leave the product out. Natural light, {look}"))
-        if prompts:
-            s = ctx.step(f"{len(prompts)} scene(s) with the product as reference")
-            jobs = [ctx.add_job(s, await ctx.act["images"](p, refs=refs, aspect="1:1", project_code=project,
-                                                            board=f.get("board") or None))
-                    for _, p in prompts]
+        keys = (["life"] if "lifestyle" in want and not scenes["life"] else []) + \
+               [f"step{i}" for i in range(len(caps)) if not scenes[f"step{i}"]]
+        if keys:
+            s = ctx.step(f"{len(keys)} scene(s) with the product as reference")
+            refs = [{"asset": f["product_photo"], "tag": "product", "person": False}]
+            jobs = [ctx.add_job(s, await ctx.act["images"](_scene_prompt(k, f, brand), refs=refs, aspect="1:1",
+                                                            project_code=project, board=f.get("board") or None))
+                    for k in keys]
             done = await ctx.wait([j["id"] for j in jobs])
-            for (k, _), j in zip(prompts, done):
-                aid = j["inputs"]["result_asset"]["id"]
-                if k == "life":
-                    scene["life"] = aid
-                else:
-                    scene["steps"][int(k[-1])] = aid
+            for k, j in zip(keys, done):
+                scenes[k] = j["inputs"]["result_asset"]["id"]
+            _save(ctx.run)
             ctx.done(s)
 
-    if feats:
-        s = ctx.step("Benefits image")
-        img = await asyncio.to_thread(listing.features, Path(photo["path"]), st, f.get("feat_headline") or name,
-                                      f.get("feat_sub", ""), feats, f.get("feat_footer", ""))
-        _save_img(ctx, img, "2 Benefits", origin)
-        ctx.done(s)
-
-    if make_life and scene["life"]:
-        s = ctx.step("Lifestyle image")
-        img = await asyncio.to_thread(listing.lifestyle, Path(assets.get(scene["life"])["path"]), st,
-                                      f.get("life_headline") or name, f.get("life_line", ""))
-        _save_img(ctx, img, "3 Lifestyle", origin)
-        ctx.done(s)
-
-    step_imgs = [x for x in scene["steps"][:len(caps)] if x]
-    if caps and len(step_imgs) == len(caps):
-        s = ctx.step("How-to steps image")
-        img = await asyncio.to_thread(listing.steps, [Path(assets.get(a)["path"]) for a in step_imgs], st,
-                                      f.get("steps_headline") or "How it works", f.get("steps_sub", ""), caps,
-                                      f.get("steps_closing", ""), f.get("steps_footnote", ""))
-        _save_img(ctx, img, "4 How to use", origin)
-        ctx.done(s)
-
-    size = _size(f.get("size", "")) if on("make_size") else []
-    if len(size) >= 2:
-        s = ctx.step("Size image")
-        src = assets.get(f.get("size_photo") or f["product_photo"])
+    titles = {"main": "Main image: product on pure white", "benefits": "Benefits image", "lifestyle": "Lifestyle image",
+              "steps": "How-to steps image", "size": "Size image"}
+    for slot in want:
+        if slot == "lifestyle" and not scenes["life"]:
+            continue
+        if slot == "steps" and not (caps and all(scenes[f"step{i}"] for i in range(len(caps)))):
+            continue
+        if slot == "size" and not f.get("size"):
+            continue
+        s = ctx.step(titles[slot])
         try:
-            img = await asyncio.to_thread(listing.dimensions, Path(src["path"]), st, size[0],
-                                          size[2] if len(size) > 2 else size[1], size[1] if len(size) > 2 else "",
-                                          f.get("size_headline", ""), f.get("size_note", ""))
-            _save_img(ctx, img, "5 Size", origin)
-            ctx.done(s, "Note: Width, height and depth are read in the order written: W x D x H.")
+            img, checks = await asyncio.to_thread(compose, slot, f, scenes, st)
+            _store_slot(ctx.run, slot, img, checks)
+            ctx.done(s, _report(checks) if checks else "")
         except ValueError as e:
             ctx.done(s, f"Fix: {e}")
+
+
+# ---------------------------------------------------------------- listing review actions
+
+def get_run(rid: str) -> dict:
+    with store.conn() as c:
+        r = c.execute("select * from runs where id = ?", (rid,)).fetchone()
+    if not r:
+        raise KeyError(rid)
+    d = dict(r)
+    for k in ("fields", "steps", "outputs"):
+        d[k] = json.loads(d[k] or "null")
+    urls = {}
+    for k, aid in ((d["fields"] or {}).get("_scenes") or {}).items():
+        if aid:
+            try:
+                urls[k] = assets.get(aid)["url"]
+            except Exception:  # noqa: BLE001 - a deleted picture just shows as missing
+                pass
+    d["scene_urls"] = urls
+    return d
+
+
+def recompose(rid: str, slot: str, changes: dict) -> dict:
+    """Apply text changes for one slot and rebuild only that image. Local, no credits."""
+    run = get_run(rid)
+    if run["recipe"] != "amazon_listing" or slot not in SLOTS:
+        raise ValueError("This run has no such image.")
+    f = run["fields"]
+    for k, v in (changes or {}).items():
+        if k in SLOT_FIELDS[slot]:
+            f[k] = str(v)[:2000]
+    brand, logo = ACT["brand"]()
+    img, checks = compose(slot, f, f.get("_scenes") or {}, _style(brand, logo))
+    _store_slot(run, slot, img, checks)
+    return run
+
+
+async def _regen(rid: str, key: str, job_id: str) -> None:
+    waited = 0
+    while waited < 1800:
+        j = store.get_job(job_id)
+        if j["status"] in ("succeeded", "failed", "cancelled"):
+            break
+        await asyncio.sleep(POLL)
+        waited += POLL
+    run = get_run(rid)
+    busy = run["fields"].setdefault("_busy", {})
+    busy.pop(key, None)
+    if j["status"] == "succeeded":
+        run["fields"].setdefault("_scenes", {})[key] = j["inputs"]["result_asset"]["id"]
+        _save(run)
+        try:
+            await asyncio.to_thread(recompose, rid, SCENE_SLOT[key], {})
+        except ValueError as e:
+            run = get_run(rid)
+            run["error"] = str(e)
+            _save(run)
+    else:
+        run["error"] = f"New scene failed: {j.get('error') or j['status']}"
+        _save(run)
+
+
+async def regenerate_scene(rid: str, key: str) -> dict:
+    """Make one new scene picture (about 7 credits) and rebuild the image that uses it."""
+    run = get_run(rid)
+    f = run["fields"]
+    if run["recipe"] != "amazon_listing" or key not in SCENE_SLOT:
+        raise ValueError("This run has no such scene.")
+    if key.startswith("step") and int(key[-1]) >= len(_lines(f.get("steps"))):
+        raise ValueError("There is no such step.")
+    brand, _ = ACT["brand"]()
+    refs = [{"asset": f["product_photo"], "tag": "product", "person": False}]
+    j = await ACT["images"](_scene_prompt(key, f, brand), refs=refs, aspect="1:1",
+                            project_code=f.get("project_code", ""), board=f.get("board") or None)
+    f.setdefault("_busy", {})[key] = j["id"]
+    run["error"] = None
+    _save(run)
+    t = asyncio.create_task(_regen(rid, key, j["id"]))
+    _tasks.add(t)
+    t.add_done_callback(_tasks.discard)
+    return run
+
+
+def reorder(rid: str, order: list[str]) -> dict:
+    run = get_run(rid)
+    have = [o["slot"] for o in run["outputs"] if o.get("slot")]
+    if sorted(order) != sorted(have):
+        raise ValueError("The order must list every image once.")
+    run["fields"]["_order"] = order
+    run["outputs"] = sorted(run["outputs"], key=lambda o: order.index(o["slot"]) if o.get("slot") in order else 99)
+    for n, o in enumerate(run["outputs"], 1):
+        if o.get("slot"):
+            o["label"] = f"{n} {SLOTS[o['slot']]}"
+    _save(run)
+    return run
+
 
 RECIPES = {
     "amazon_listing": {
