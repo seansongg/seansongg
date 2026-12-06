@@ -2,7 +2,24 @@
 
 A white-label web studio that puts several AI video models behind one interface.
 The first connected feature is **dance / motion transfer**: upload a photo of a person and a
-reference dance video, and the person performs the moves.
+reference dance video, and the person performs the moves, with the song.
+
+## The flow (one screen)
+
+1. **Person:** upload a photo. Optional clean-up: type what to remove (laundry, toys, the thing
+   in their hands) and a Gemini image edit returns a cleaned copy (about 11 credits).
+2. **Reference dance:** upload a video. Screen recordings are fine: the studio suggests a crop
+   that drops the phone's status bar and buttons, or detects black bars. Pick start and end; the
+   pink box shows what the model will see.
+3. **Checks before any spend:** face found and big enough, one person in the photo, one dancer
+   in the reference, recording not silent, 3-30 s segment.
+4. **Generate:** "Test 3 s first" runs a cheap clip so a vendor rejection (moderation) costs
+   ~57 credits instead of hundreds. Then the full length.
+5. **Finishing:** the song from the same segment is put back on the result, and a side-by-side
+   with the reference is built.
+
+Every one of these steps was done by hand on the first real job; each check maps to a failure
+we hit (see `app/checks.py`).
 
 This is a personal prototype with no company data in it. A company build belongs in the
 company's own repository, cloud and vendor contracts.
@@ -11,9 +28,14 @@ company's own repository, cloud and vendor contracts.
 
 ```
 Browser UI (static/)  →  FastAPI (app/main.py)  →  Provider adapters (app/providers/)
-                              │                        ├─ runway.py  Runway Act-Two (real API)
-                              │                        └─ mock.py    offline demo, no cost
-                              ├─ worker.py   submits jobs, polls every 5 s, downloads results
+                              │                        ├─ kling.py       Kling 4 via Runway (default for dance)
+                              │                        ├─ runway.py      Runway Act-Two (face / upper body)
+                              │                        ├─ image_edit.py  Gemini photo clean-up via Runway
+                              │                        └─ mock.py        offline demo, no cost
+                              ├─ assets.py   uploads + generated photos, with size/sound/crop info
+                              ├─ media.py    ffmpeg: probe, crop suggestion, cut, song, side-by-side
+                              ├─ checks.py   pre-flight checks (OpenCV face detection)
+                              ├─ worker.py   submits jobs, polls every 5 s, saves + finishes results
                               └─ store.py    SQLite: jobs + usage_events (cost log, CSV export)
 ```
 
@@ -30,7 +52,7 @@ Browser UI (static/)  →  FastAPI (app/main.py)  →  Provider adapters (app/pr
 ## Run
 
 ```bash
-pip install -r requirements.txt          # ffmpeg/ffprobe recommended for input checks
+pip install -r requirements.txt          # needs ffmpeg/ffprobe on the PATH
 uvicorn app.main:app --port 8000         # open http://localhost:8000
 ```
 
@@ -53,8 +75,17 @@ From https://docs.dev.runwayml.com (read 2026-12-05):
 - The API docs don't say whether inputs are used for training. Check Runway's terms before
   uploading client material.
 
+## What we learned on the first real job (2026-12-05/06)
+
+| Try | Model | Result |
+|---|---|---|
+| 1 | Act-Two | Face drifted to a different person, body melted mid-clip. Act-Two is for face and upper-body acting. |
+| 2 | Kling 4, 8 s | Good: face, room and moves kept. |
+| 3 | Kling 4, 20 s | Rejected by moderation (`SAFETY.INPUT.MULTIMODAL`) and still charged 376 credits. |
+| 4 | Kling 4, 20 s, new reference | Good, with the song. |
+
 ## Next
 
-- Text-to-video and image-to-video adapters (candidates to compare: Veo on Vertex AI,
-  Firefly Services, Runway Gen-4.5).
+- Text-to-video and image-to-video adapters (the same Runway key reaches Veo 3.1, Gen-4.5,
+  Seedance, Wan), and video editing with Aleph 2.
 - Sign-in, per-team budgets, and pushing `usage_events` to the cost dashboard database.

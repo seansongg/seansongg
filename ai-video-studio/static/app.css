@@ -6,6 +6,7 @@
    LAYOUT laptop: form left, monitors right, history full width; phone: monitors, form, history */
 :root{color-scheme:light dark;--brand:#0b1f4b;--accent:#e0115f;--bg:light-dark(#ffffff,#070f26);--ink:light-dark(#0e1630,#e9edf8);--muted:light-dark(#56607a,#9aa6c4);--panel:light-dark(#f4f6fb,#0d1838);--line:light-dark(#d8deea,#22305a);--screen:#05070d}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
 h2{font:700 20px/1.2 "Red Hat Display",system-ui,sans-serif;letter-spacing:-.01em;margin:0}
 .top{background:var(--brand);color:#fff;padding-top:env(safe-area-inset-top,0px)}
@@ -20,7 +21,6 @@ h2{font:700 20px/1.2 "Red Hat Display",system-ui,sans-serif;letter-spacing:-.01e
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px}
 .compose{grid-area:compose}.monitor{grid-area:monitor}.history{grid-area:history}
 .hint{color:var(--muted);margin:6px 0 16px;font-size:15px}
-.drops{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px}
 .drop{position:relative;display:flex;flex-direction:column;border:1.5px dashed var(--line);border-radius:12px;background:var(--bg);cursor:pointer;overflow:hidden;transition:border-color .15s}
 .drop:hover,.drop.over{border-color:var(--accent)}
 .drop input{position:absolute;inset:0;opacity:0;cursor:pointer}
@@ -66,5 +66,35 @@ figcaption{font-size:13px;color:var(--muted);margin-top:6px}
 .thumb img,.thumb video{width:100%;height:100%;object-fit:cover}
 .jobs b{font-size:14px;display:block}
 .jobs small{font-size:13px;color:var(--muted);display:block}
+.step{border:0;margin:0 0 18px;padding:0 0 18px;border-bottom:1px solid var(--line)}
+.step:last-child{border-bottom:0;padding-bottom:0;margin-bottom:0}
+legend{font:700 16px/1.2 "Red Hat Display",sans-serif;padding:0;margin-bottom:10px;display:flex;align-items:center;gap:8px}
+.n{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--brand);color:#fff;font-size:13px}
+#dropChar{flex-direction:row;align-items:center}
+#dropChar .drop-media{width:96px;flex:none;aspect-ratio:3/4}
+.drop.wide{padding:14px 12px}
+.drop.wide .drop-text{padding:0}
+.clean{margin-top:12px}
+.inline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.inline input{flex:1;min-width:180px}
+.inline.gap{margin:6px 0 10px}
+.btn{font:600 15px/1 "Red Hat Text",sans-serif;padding:11px 14px;border-radius:8px;border:1px solid var(--brand);background:var(--brand);color:#fff;cursor:pointer;white-space:nowrap}
+.btn:disabled{opacity:.5;cursor:wait}
+.btn.ghost{background:transparent;color:var(--ink);border-color:var(--line);padding:8px 12px;font-size:14px}
+.linkbtn{font:inherit;color:var(--accent);background:none;border:0;padding:0;text-decoration:underline;cursor:pointer}
+.sub{font-size:14px;color:var(--muted);margin:6px 0 0}
+.checks{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}
+.checks:empty{display:none}
+.checks li{font-size:14px;display:grid;grid-template-columns:20px 1fr;gap:8px;align-items:start;line-height:1.4}
+.checks b{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;font-size:12px;color:#fff;background:var(--muted)}
+.c-warn b{background:#c77700}.c-block b{background:#c4113f}.c-block{color:#c4113f}
+.refedit{margin-top:12px}
+.stage{position:relative;width:min(100%,calc(420px * var(--ar,0.5625)));margin:0 auto;background:var(--screen);border-radius:10px;overflow:hidden;max-width:100%}
+.stage video{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}
+.cropbox{position:absolute;border:2px solid var(--accent);box-shadow:0 0 0 9999px rgba(0,0,0,.45);pointer-events:none}
+.cropctl{margin-top:8px;font-size:14px}
+.cropctl summary{cursor:pointer;margin-bottom:8px}
+.links{font-size:14px;margin:6px 0 0}
+.links a{color:var(--ink)}
 @media(max-width:860px){.wrap{grid-template-columns:minmax(0,1fr);grid-template-areas:"monitor" "compose" "history"}.screen{max-height:52vh}}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}

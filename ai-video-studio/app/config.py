@@ -23,6 +23,7 @@ BRAND = {
 
 # Task types the studio offers. A provider declares which of these it can run.
 TASKS = {
+    "photo_edit": {"label": "Photo clean-up", "hint": "Remove clutter or objects from a photo.", "hidden": True},
     "performance": {
         "label": "Dance / motion transfer",
         "hint": "A photo of a person plus a reference dance video. The person performs the reference moves.",
@@ -37,6 +38,7 @@ ROUTING = {
     # Kling first: in a side-by-side test it kept face and body far better than Act-Two,
     # which is built for facial and upper-body performance.
     "performance": ["kling", "runway", "mock"],
+    "photo_edit": ["gemini_edit", "mock"],
     "text_to_video": ["mock"],
     "image_to_video": ["mock"],
 }

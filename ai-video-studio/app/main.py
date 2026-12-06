@@ -1,24 +1,27 @@
-"""HTTP API and static UI.  Run:  uvicorn app.main:app --port 8000"""
+"""HTTP API and static UI.  Run:  uvicorn app.main:app --port 8000
+
+Flow (what the first real job taught us to do, now one screen):
+  1. upload a photo and a reference video  -> /api/assets (sizes, sound, suggested crop)
+  2. optional photo clean-up                -> /api/photo-edit (returns a new photo asset)
+  3. pick segment + crop, read the checks   -> /api/checks
+  4. generate (optionally a 3 s test first) -> /api/jobs; the worker adds the song and a
+     side-by-side when the video comes back
+"""
 import asyncio
 import csv
 import io
-import json
-import shutil
-import subprocess
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
-from . import store, worker
-from .config import BRAND, DATA, INPUTS, MAX_UPLOAD_MB, ROOT, RUNWAY, TASKS
+from . import assets, checks, media, store, worker
+from .config import BRAND, DATA, INPUTS, ROOT, RUNWAY, TASKS
 from .providers import PROVIDERS, pick
-
-IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp"}
-VIDEO_EXT = {".mp4", ".mov", ".webm", ".mkv"}
 
 
 @asynccontextmanager
@@ -34,42 +37,40 @@ app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 app.mount("/files", StaticFiles(directory=DATA), name="files")
 
 
-def probe(path: Path) -> dict:
-    """Duration and size via ffprobe, if installed. Empty dict when unknown."""
-    if not shutil.which("ffprobe"):
-        return {}
-    out = subprocess.run(
-        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-         "stream=width,height:stream_side_data=rotation:format=duration", "-of", "json", str(path)],
-        capture_output=True, text=True, timeout=30)
-    try:
-        j = json.loads(out.stdout)
-        s = (j.get("streams") or [{}])[0]
-        w, h = s.get("width"), s.get("height")
-        rot = next((abs(int(d.get("rotation", 0))) for d in s.get("side_data_list", []) if "rotation" in d), 0)
-        if rot == 90 and w and h:
-            w, h = h, w
-        dur = j.get("format", {}).get("duration")
-        return {"width": w, "height": h, "seconds": round(float(dur), 2) if dur else None}
-    except (ValueError, KeyError):
-        return {}
+class Crop(BaseModel):
+    x: float = Field(0, ge=0, le=1)
+    y: float = Field(0, ge=0, le=1)
+    w: float = Field(1, gt=0, le=1)
+    h: float = Field(1, gt=0, le=1)
 
 
-async def save_upload(f: UploadFile, allowed: set[str]) -> Path:
-    ext = Path(f.filename or "").suffix.lower()
-    if ext not in allowed:
-        raise HTTPException(400, f"{f.filename}: file type {ext or '?'} not supported.")
-    dest = INPUTS / f"{uuid.uuid4().hex[:12]}{ext}"
-    size = 0
-    with dest.open("wb") as fh:
-        while chunk := await f.read(1 << 20):
-            size += len(chunk)
-            if size > MAX_UPLOAD_MB << 20:
-                fh.close()
-                dest.unlink(missing_ok=True)
-                raise HTTPException(400, f"{f.filename} is over {MAX_UPLOAD_MB} MB.")
-            fh.write(chunk)
-    return dest
+class CheckReq(BaseModel):
+    character: str | None = None
+    reference: str | None = None
+    start: float = 0
+    end: float | None = None
+
+
+class PhotoEditReq(BaseModel):
+    asset: str
+    instruction: str = Field(min_length=3, max_length=1000)
+    provider: str = "auto"
+
+
+class JobReq(BaseModel):
+    task_type: str = "performance"
+    provider: str = "auto"
+    character: str
+    reference: str
+    start: float = Field(0, ge=0)
+    end: float
+    crop: Crop = Crop()
+    test_seconds: float | None = Field(None, ge=3, le=10)
+    body_control: bool = True
+    expression_intensity: int = Field(3, ge=1, le=5)
+    ratio: str = "720:1280"
+    project_code: str = ""
+    user_name: str = ""
 
 
 @app.get("/")
@@ -87,6 +88,33 @@ def config():
     return {"brand": BRAND, "tasks": TASKS, "providers": provs, "ratios": RUNWAY["ratios"]}
 
 
+@app.post("/api/assets")
+async def upload(file: UploadFile = File(...)):
+    a = await assets.save_upload(file)
+    return {k: v for k, v in a.items() if k != "path"}
+
+
+@app.get("/api/assets/{aid}")
+def asset(aid: str):
+    return {k: v for k, v in assets.get(aid).items() if k != "path"}
+
+
+@app.post("/api/checks")
+async def run_checks(req: CheckReq):
+    out = {"character": [], "reference": []}
+    if req.character:
+        a = assets.get(req.character)
+        if a["kind"] != "image":
+            out["character"].append({"level": "warn", "code": "not_photo", "text": "Use a photo of the person."})
+        else:
+            out["character"] = await asyncio.to_thread(checks.photo_checks, Path(a["path"]), a)
+    if req.reference:
+        a = assets.get(req.reference)
+        end = req.end if req.end is not None else (a.get("seconds") or 0)
+        out["reference"] = await asyncio.to_thread(checks.reference_checks, Path(a["path"]), a, req.start, end)
+    return out
+
+
 @app.get("/api/estimate")
 def estimate(task_type: str = "performance", provider: str = "auto", seconds: float | None = None):
     try:
@@ -97,61 +125,69 @@ def estimate(task_type: str = "performance", provider: str = "auto", seconds: fl
     return {"provider": p.id, "provider_name": p.name, **e.__dict__}
 
 
-@app.post("/api/jobs")
-async def create_job(
-    task_type: str = Form("performance"),
-    provider: str = Form("auto"),
-    character: UploadFile = File(...),
-    reference: UploadFile = File(...),
-    body_control: bool = Form(True),
-    expression_intensity: int = Form(3),
-    ratio: str = Form("720:1280"),
-    seed: str = Form(""),
-    user_name: str = Form(""),
-    project_code: str = Form(""),
-):
-    if task_type != "performance":
-        raise HTTPException(400, "Only dance / motion transfer is connected so far.")
-    if not 1 <= expression_intensity <= 5:
-        raise HTTPException(400, "Expression intensity is 1 to 5.")
-    if ratio not in RUNWAY["ratios"]:
-        raise HTTPException(400, "Unsupported output ratio.")
+@app.post("/api/photo-edit")
+async def photo_edit(req: PhotoEditReq):
+    a = assets.get(req.asset)
+    if a["kind"] != "image":
+        raise HTTPException(400, "Only photos can be cleaned up.")
     try:
-        prov = pick(task_type, provider)
+        prov = pick("photo_edit", req.provider)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
+    inputs = {"asset": a["id"], "image": a["path"], "width": a.get("width"), "height": a.get("height"),
+              "character_url": a["url"], "character_type": "image"}
+    params = {"instruction": req.instruction}
+    est = prov.estimate("photo_edit", params, inputs)
+    job = store.create_job(task_type="photo_edit", provider=prov.id, model=prov.model, params=params,
+                           inputs=inputs, est_credits=est.credits, est_usd=est.usd)
+    asyncio.create_task(worker.submit(job))
+    return job
 
-    char_path = await save_upload(character, IMAGE_EXT | VIDEO_EXT)
+
+@app.post("/api/jobs")
+async def create_job(req: JobReq):
+    if req.task_type != "performance":
+        raise HTTPException(400, "Only dance / motion transfer is connected so far.")
+    if req.ratio not in RUNWAY["ratios"]:
+        raise HTTPException(400, "Unsupported output ratio.")
+    char, ref = assets.get(req.character), assets.get(req.reference)
+    if ref["kind"] != "video":
+        raise HTTPException(400, "The reference must be a video.")
+    end = min(req.end, ref.get("seconds") or req.end)
+    if req.test_seconds:
+        end = min(end, req.start + req.test_seconds)
+    if not 3 <= end - req.start <= 30:
+        raise HTTPException(400, f"Segment is {end - req.start:.1f}s; it must be 3 to 30 seconds.")
     try:
-        ref_path = await save_upload(reference, VIDEO_EXT)
-    except HTTPException:
-        char_path.unlink(missing_ok=True)
-        raise
-    ref = probe(ref_path)
-    char = probe(char_path)
-    secs = ref.get("seconds")
-    problem = None
-    if secs is not None and not 3 <= secs <= 30:
-        problem = f"Reference video is {secs:.1f} s; it must be 3 to 30 s."
-    for label, m in (("Photo", char), ("Reference video", ref)):
-        if m.get("width") and m.get("height") and not 0.5 <= m["width"] / m["height"] <= 2.358:
-            problem = f"{label} aspect ratio must be between 1:2 and about 2.36:1."
-    if problem:  # don't keep people's photos around for a rejected request
-        char_path.unlink(missing_ok=True)
-        ref_path.unlink(missing_ok=True)
-        raise HTTPException(400, problem)
+        prov = pick(req.task_type, req.provider)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    if prov.id == "kling" and char["kind"] != "image":
+        raise HTTPException(400, "Kling needs a photo of the person, not a video.")
 
-    inputs = {"character": str(char_path), "reference": str(ref_path), "reference_seconds": secs,
-              "character_type": "video" if char_path.suffix in VIDEO_EXT else "image",
-              "character_url": f"/files/inputs/{char_path.name}",
-              "reference_url": f"/files/inputs/{ref_path.name}"}
-    params = {"body_control": body_control, "expression_intensity": expression_intensity,
-              "ratio": ratio, "seed": seed}
-    est = prov.estimate(task_type, params, inputs)
-    job = store.create_job(task_type=task_type, provider=prov.id, model=prov.model, params=params,
+    # the motion reference the vendor sees: cut, cropped, no sound; the song is kept aside
+    stem = "clip_" + uuid.uuid4().hex[:10]
+    clip, song = INPUTS / f"{stem}.mp4", INPUTS / f"{stem}.m4a"
+    await asyncio.to_thread(media.make_clip, Path(ref["path"]), req.start, end, req.crop.model_dump(), ref, clip)
+    db = ref.get("audio_db")
+    has_song = False
+    if ref.get("has_audio") and db is not None and db > -60:  # skip recordings made on mute
+        has_song = await asyncio.to_thread(media.extract_audio, Path(ref["path"]), req.start, end, song)
+    clip_meta = media.probe(clip)
+
+    inputs = {"character": char["path"], "character_type": char["kind"], "character_url": char["url"],
+              "reference": str(clip), "reference_url": f"/files/inputs/{clip.name}",
+              "reference_seconds": clip_meta.get("seconds") or round(end - req.start, 2),
+              "audio": str(song) if has_song else None,
+              "source_reference": ref["id"], "segment": [req.start, end], "crop": req.crop.model_dump(),
+              "test": bool(req.test_seconds)}
+    params = {"body_control": req.body_control, "expression_intensity": req.expression_intensity,
+              "ratio": req.ratio}
+    est = prov.estimate(req.task_type, params, inputs)
+    job = store.create_job(task_type=req.task_type, provider=prov.id, model=prov.model, params=params,
                            inputs=inputs, est_seconds=est.seconds, est_credits=est.credits,
-                           est_usd=est.usd, user_name=user_name or None,
-                           project_code=project_code or None)
+                           est_usd=est.usd, user_name=req.user_name or None,
+                           project_code=req.project_code or None)
     asyncio.create_task(worker.submit(job))
     return job
 

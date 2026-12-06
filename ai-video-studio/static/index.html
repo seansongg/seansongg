@@ -19,44 +19,73 @@
 <main class="wrap">
   <section class="compose panel" aria-labelledby="composeTitle">
     <h2 id="composeTitle">New dance video</h2>
-    <p class="hint" id="taskHint">A photo of a person plus a reference dance video. The person performs the reference moves.</p>
+    <p class="hint">A photo of a person plus a reference dance video. The person performs the reference moves, with the song.</p>
+
     <form id="form">
-      <div class="drops">
+      <fieldset class="step">
+        <legend><span class="n">1</span> Person</legend>
         <label class="drop" id="dropChar">
-          <input type="file" id="character" name="character" accept="image/jpeg,image/png,image/webp,video/*" required>
+          <input type="file" id="character" accept="image/jpeg,image/png,image/webp">
           <span class="drop-media" id="charPreview"></span>
-          <span class="drop-text"><b>Person</b><small>Photo, face and full body visible</small></span>
+          <span class="drop-text"><b id="charLabel">Add a photo</b><small>Camera original, full body, face clear, hands empty</small></span>
         </label>
-        <label class="drop" id="dropRef">
-          <input type="file" id="reference" name="reference" accept="video/*" required>
-          <span class="drop-media" id="refPreview"></span>
-          <span class="drop-text"><b>Reference dance</b><small>Video, 3 to 30 seconds, one dancer</small></span>
-        </label>
-      </div>
+        <div class="clean" id="cleanRow" hidden>
+          <label for="cleanText">Clean up the photo <small>(about $0.11)</small></label>
+          <div class="inline">
+            <input id="cleanText" placeholder="e.g. remove the laundry rack and toys, empty hands">
+            <button type="button" class="btn" id="cleanBtn">Clean up</button>
+          </div>
+          <p class="sub" id="cleanStatus"></p>
+        </div>
+        <ul class="checks" id="charChecks"></ul>
+      </fieldset>
 
-      <div class="row">
-        <label class="switch"><input type="checkbox" id="body_control" checked><span>Copy full-body movement</span></label>
-      </div>
-      <div class="row two">
-        <label>Expression intensity <output id="exprOut">3</output>
-          <input type="range" id="expression_intensity" min="1" max="5" value="3">
+      <fieldset class="step">
+        <legend><span class="n">2</span> Reference dance</legend>
+        <label class="drop wide" id="dropRef">
+          <input type="file" id="reference" accept="video/*">
+          <span class="drop-text"><b>Add a dance video</b><small>One dancer, front-on, full body. Screen recordings are fine: the phone's buttons are cropped off.</small></span>
         </label>
-        <label>Output frame
-          <select id="ratio"></select>
-        </label>
-      </div>
-      <div class="row two">
-        <label>Model
-          <select id="provider"><option value="auto">Auto</option></select>
-        </label>
-        <label>Project code
-          <input id="project_code" placeholder="Optional" autocomplete="off">
-        </label>
-      </div>
+        <div class="refedit" id="refEdit" hidden>
+          <div class="stage" id="stage"><video id="refVideo" muted playsinline controls></video><i class="cropbox" id="cropBox"></i></div>
+          <p class="sub" id="refInfo"></p>
+          <div class="row two">
+            <label>Start <output id="startOut">0.0 s</output><input type="range" id="start" min="0" step="0.1" value="0"></label>
+            <label>End <output id="endOut">0.0 s</output><input type="range" id="end" min="0" step="0.1" value="0"></label>
+          </div>
+          <div class="inline gap">
+            <button type="button" class="btn ghost" id="setStart">Start here</button>
+            <button type="button" class="btn ghost" id="setEnd">End here</button>
+            <button type="button" class="btn ghost" id="cropReset">Reset crop</button>
+          </div>
+          <details class="cropctl">
+            <summary>Crop (the pink box is what the model sees)</summary>
+            <div class="row two">
+              <label>Left <input type="range" id="cx" min="0" max="0.9" step="0.005"></label>
+              <label>Top <input type="range" id="cy" min="0" max="0.9" step="0.005"></label>
+              <label>Width <input type="range" id="cw" min="0.1" max="1" step="0.005"></label>
+              <label>Height <input type="range" id="ch" min="0.1" max="1" step="0.005"></label>
+            </div>
+          </details>
+        </div>
+        <ul class="checks" id="refChecks"></ul>
+      </fieldset>
 
-      <div class="estimate" id="estimate">Add a reference video to see the cost.</div>
-      <p class="err" id="formErr" hidden></p>
-      <button class="go" id="go" type="submit">Generate</button>
+      <fieldset class="step">
+        <legend><span class="n">3</span> Generate</legend>
+        <div class="row two">
+          <label>Model <select id="provider"><option value="auto">Auto</option></select></label>
+          <label>Project code <input id="project_code" placeholder="Optional" autocomplete="off"></label>
+        </div>
+        <div class="row two" id="actTwoOpts" hidden>
+          <label class="switch"><input type="checkbox" id="body_control" checked><span>Copy full-body movement</span></label>
+          <label>Expression intensity <output id="exprOut">3</output><input type="range" id="expression_intensity" min="1" max="5" value="3"></label>
+        </div>
+        <label class="switch"><input type="checkbox" id="testFirst" checked><span>Test 3 s first (a cheap check that the vendor accepts this reference)</span></label>
+        <div class="estimate" id="estimate">Add a photo and a dance video to see the cost.</div>
+        <p class="err" id="formErr" hidden></p>
+        <button class="go" id="go" type="submit" disabled>Generate</button>
+      </fieldset>
     </form>
   </section>
 
@@ -65,12 +94,13 @@
       <h2 id="monTitle">Monitor</h2>
       <span class="status" id="monStatus"></span>
     </div>
-    <div class="screens" id="screens">
-      <figure><div class="screen" id="scrRef"><span class="empty">Reference</span></div><figcaption>Reference</figcaption></figure>
-      <figure><div class="screen" id="scrOut"><span class="empty">Result appears here</span></div><figcaption>Result</figcaption></figure>
+    <div class="screens">
+      <figure><div class="screen" id="scrRef"><span class="empty">Reference</span></div><figcaption>Reference (what the model saw)</figcaption></figure>
+      <figure><div class="screen" id="scrOut"><span class="empty">Result appears here</span></div><figcaption id="outCap">Result</figcaption></figure>
     </div>
     <div class="bar" id="monBar" hidden><i id="monBarFill"></i></div>
     <p class="meta" id="monMeta"></p>
+    <p class="links" id="monLinks"></p>
   </section>
 
   <section class="history panel" aria-labelledby="histTitle">

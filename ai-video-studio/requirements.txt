@@ -2,3 +2,6 @@ fastapi==0.165.2
 uvicorn==0.54.0
 httpx==0.29.0
 python-multipart==0.0.32
+pillow==13.0.0.post1
+# 4.x bundles the face cascade used by the pre-flight checks (5.x dropped it)
+opencv-python-headless==4.14.0.94

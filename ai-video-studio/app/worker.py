@@ -1,17 +1,24 @@
-"""Background loop: submit queued jobs, poll running ones, save finished videos locally."""
+"""Background loop: submit queued jobs, poll running ones, save and finish results.
+
+Finishing a dance video = put the song back on and build a side-by-side with the reference,
+the two steps that were done by hand on the first real job.
+"""
 import asyncio
+import json
 import logging
 import shutil
 from pathlib import Path
 
 import httpx
 
-from . import store
+from . import assets, media, store
 from .config import OUTPUTS, POLL_SECONDS, RUNWAY
 from .providers import PROVIDERS
+from .providers.image_edit import output_suffix
 
 log = logging.getLogger("studio.worker")
 _busy: set[str] = set()
+BILLED_BY_RUNWAY = {"runway", "kling", "gemini_edit"}
 
 
 async def submit(job: dict) -> None:
@@ -30,8 +37,7 @@ async def submit(job: dict) -> None:
         _busy.discard(job["id"])
 
 
-async def _save_output(job: dict, src: str) -> str:
-    dest = OUTPUTS / f"{job['id']}.mp4"
+async def _download(src: str, dest: Path) -> None:
     if src.startswith("http"):
         async with httpx.AsyncClient(timeout=300, follow_redirects=True) as c:
             async with c.stream("GET", src) as r:
@@ -41,7 +47,37 @@ async def _save_output(job: dict, src: str) -> str:
                         fh.write(chunk)
     else:
         shutil.copy(Path(src), dest)
-    return dest.name
+
+
+async def _finish(job: dict, src: str) -> tuple[str, dict]:
+    """Save the result; returns (output name, extra fields for job.inputs)."""
+    if job["task_type"] == "photo_edit":
+        # a cleaned photo becomes a new asset, ready to use as the dancer
+        tmp = OUTPUTS / f"{job['id']}{output_suffix('photo_edit')}"
+        await _download(src, tmp)
+        a = assets.register(tmp, origin=job["inputs"].get("asset"))
+        return a["id"], {"result_asset": a}
+
+    raw = OUTPUTS / f"{job['id']}.mp4"
+    await _download(src, raw)
+    extra, name = {}, raw.name
+    audio = job["inputs"].get("audio")
+    ref = job["inputs"].get("reference")
+    try:
+        if audio and Path(audio).exists():
+            song = OUTPUTS / f"{job['id']}_song.mp4"
+            await asyncio.to_thread(media.merge_audio, raw, Path(audio), song)
+            name = song.name
+        if ref and Path(ref).exists():
+            cmp_ = OUTPUTS / f"{job['id']}_compare.mp4"
+            await asyncio.to_thread(media.side_by_side, Path(ref), raw,
+                                    Path(audio) if audio and Path(audio).exists() else None, cmp_)
+            extra["compare"] = cmp_.name
+    except Exception as e:  # noqa: BLE001 - the raw video is still good; note what went wrong
+        log.exception("finishing failed")
+        extra["finish_error"] = str(e)[:300]
+    extra["raw"] = raw.name
+    return name, extra
 
 
 async def poll(job: dict) -> None:
@@ -50,20 +86,20 @@ async def poll(job: dict) -> None:
     res = await PROVIDERS[job["provider"]].poll(job["provider_task_id"])
     if res.status == "running":
         store.update_job(job["id"], progress=res.progress)
-    elif res.status == "succeeded":
-        name = await _save_output(job, res.output)
-        credits = res.credits if res.credits is not None else job.get("est_credits")
-        billed_by_runway = job["provider"] in ("runway", "kling")
-        usd = round(credits * RUNWAY["usd_per_credit"], 2) if billed_by_runway and credits else 0
-        store.update_job(job["id"], status="succeeded", progress=1, output_path=name)
-        store.add_usage(job, credits, usd, "succeeded")
+        return
+    credits = res.credits if res.credits is not None else (job.get("est_credits") if res.status == "succeeded" else 0)
+    usd = round(credits * RUNWAY["usd_per_credit"], 2) if job["provider"] in BILLED_BY_RUNWAY and credits else 0
+    if res.status == "succeeded":
+        name, extra = await _finish(job, res.output)
+        inputs = {**job["inputs"], **extra}
+        store.update_job(job["id"], status="succeeded", progress=1, output_path=name, inputs=json.dumps(inputs))
     else:
+        # vendors can charge for rejected jobs (moderation): log what they report, not zero
         store.update_job(job["id"], status=res.status, error=res.error)
-        store.add_usage(job, res.credits or 0, 0, res.status)
+    store.add_usage(job, credits, usd, res.status)
 
 
 async def run() -> None:
-    # Jobs left "running" with no vendor task id were cut off by a restart: retry them.
     for j in store.jobs_in(("queued",)):
         asyncio.create_task(submit(j))
     while True:

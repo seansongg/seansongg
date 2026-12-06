@@ -15,15 +15,16 @@ class MockProvider(Provider):
     id = "mock"
     name = "Mock (offline demo)"
     model = "mock-1"
-    tasks = {"performance", "text_to_video", "image_to_video"}
+    tasks = {"performance", "photo_edit", "text_to_video", "image_to_video"}
 
     def estimate(self, task_type, params, inputs):
         return Estimate(seconds=inputs.get("reference_seconds") or 5, credits=0, usd=0,
-                        note="Demo only: returns the reference video.")
+                        note="Demo only: returns the input unchanged.")
 
     async def submit(self, job):
         tid = "mock_" + job["id"]
-        out = job["inputs"].get("reference") or job["inputs"].get("character")
+        inp = job["inputs"]
+        out = inp.get("image") or inp.get("reference") or inp.get("character")
         _tasks[tid] = {"start": time.time(), "output": out}
         return tid
 
