@@ -961,7 +961,7 @@ def _quote(rid: str, f: dict) -> dict:
         if f.get("generate_scenes"):
             life = f.get("make_lifestyle", True) is not False and not f.get("lifestyle_photo")
             steps = [x for x in (f.get("steps") or "").splitlines() if x.strip()][:3] if f.get("make_steps", True) is not False else []
-            n = int(life) + len(steps)
+            n = int(life) + len([i for i in range(len(steps)) if not f.get(f"step{i + 1}_photo")])
             if n:
                 lines.append((f"{n} scenes", n * est("image_gen", {"refs": [{}]}).credits))
         lines.append(("Layouts and checks (local)", 0))
