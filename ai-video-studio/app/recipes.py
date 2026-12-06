@@ -343,9 +343,12 @@ async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
     ctx.done(s, _report(words) if words else "No risky claims found.")
 
     s = ctx.step("Main image: product on pure white")
-    img, notes = await asyncio.to_thread(listing.main_image, Path(photo["path"]))
-    _save_img(ctx, img, "1 Main image", origin)
-    ctx.done(s, _report(listing.main_checks(img, notes, bool((photo.get("origin") or "").startswith("job_")))))
+    try:
+        img, notes = await asyncio.to_thread(listing.main_image, Path(photo["path"]))
+        _save_img(ctx, img, "1 Main image", origin)
+        ctx.done(s, _report(listing.main_checks(img, notes, bool((photo.get("origin") or "").startswith("job_")))))
+    except ValueError as e:
+        ctx.done(s, f"Fix: {e}")
 
     scene = {"life": f.get("lifestyle_photo"), "steps": [f.get("step1_photo"), f.get("step2_photo"), f.get("step3_photo")]}
     if f.get("generate_scenes"):
@@ -358,8 +361,11 @@ async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
                                      f"seen whole, {look}"))
         for i, c in enumerate(caps):
             if not scene["steps"][i]:
-                prompts.append((f"step{i}", f"Close-up photo of hands doing this with the {name}: {c}. "
-                                            f"Only the hands show, home setting, {look}"))
+                prompts.append((f"step{i}", f"One single photograph, not a collage or split screen, with no captions, "
+                                            f"labels or any text. It shows this step, with only hands in view: {c} "
+                                            f"If the step is about the {name}, it is exactly the product in the reference. "
+                                            f"If the step is about something else (a car door, a phone), show that thing "
+                                            f"and leave the product out. Natural light, {look}"))
         if prompts:
             s = ctx.step(f"{len(prompts)} scene(s) with the product as reference")
             jobs = [ctx.add_job(s, await ctx.act["images"](p, refs=refs, aspect="1:1", project_code=project))
@@ -400,11 +406,14 @@ async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
     if len(size) >= 2:
         s = ctx.step("Size image")
         src = assets.get(f.get("size_photo") or f["product_photo"])
-        img = await asyncio.to_thread(listing.dimensions, Path(src["path"]), st, size[0],
-                                      size[2] if len(size) > 2 else size[1], size[1] if len(size) > 2 else "",
-                                      f.get("size_headline", ""), f.get("size_note", ""))
-        _save_img(ctx, img, "5 Size", origin)
-        ctx.done(s, "Width, height and depth are read in the order written: W x D x H.")
+        try:
+            img = await asyncio.to_thread(listing.dimensions, Path(src["path"]), st, size[0],
+                                          size[2] if len(size) > 2 else size[1], size[1] if len(size) > 2 else "",
+                                          f.get("size_headline", ""), f.get("size_note", ""))
+            _save_img(ctx, img, "5 Size", origin)
+            ctx.done(s, "Note: Width, height and depth are read in the order written: W x D x H.")
+        except ValueError as e:
+            ctx.done(s, f"Fix: {e}")
 
 RECIPES = {
     "amazon_listing": {
@@ -420,6 +429,7 @@ RECIPES = {
             {"id": "life_line", "type": "text", "label": "Lifestyle line (optional)", "placeholder": "Seamless vegan suede · Keys, phones & cards"},
             {"id": "lifestyle_photo", "type": "image", "label": "Lifestyle photo (optional: generated if empty)"},
             {"id": "steps_headline", "type": "text", "label": "How-to headline", "placeholder": "Test it in 30 seconds."},
+            {"id": "steps_sub", "type": "text", "label": "How-to line under the headline (optional)", "placeholder": "No app, no gadgets. Just your car key and your car."},
             {"id": "steps", "type": "textarea", "label": "How-to steps, one per line (3)", "placeholder": "Put your car key inside.\nClose the lid and fasten the latch.\nTry the car door. It stays locked."},
             {"id": "steps_closing", "type": "text", "label": "How-to closing line (optional)", "placeholder": "Take the key out and it works again."},
             {"id": "steps_footnote", "type": "text", "label": "Small print under the steps (optional)", "placeholder": "Results can vary by key type and vehicle."},

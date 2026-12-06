@@ -172,6 +172,12 @@ def cutout(photo: Path) -> tuple[Image.Image, np.ndarray, dict]:
     if sc < 1:
         mask = cv2.resize(mask, im.size, interpolation=cv2.INTER_LINEAR)
     notes["coverage"] = float((mask > 127).mean())
+    # A product cropped by the frame makes the "background" sample half product: the cut-out then keeps
+    # only a detail (a latch, a label). Say so rather than lay out a wrong shape.
+    edge_hits = sum(float((e > 127).mean()) > 0.5 for e in (mask[0], mask[-1], mask[:, 0], mask[:, -1]))
+    if notes["coverage"] < 0.08 or edge_hits >= 2:
+        raise ValueError("Couldn't separate the product from the background. Use a photo with the whole product "
+                         "in frame and plain space on every side.")
     return im, mask, notes
 
 
