@@ -828,6 +828,7 @@ function renderListing() {
   if (Object.keys(busy).length && $('lkDlg').open) lkTimer = setTimeout(async () => { try { S.lk = await api('/api/runs/' + S.lk.id); renderListing(); refreshRuns(); } catch {} }, 3000);
 }
 function lkErr(m) { $('lkErr').textContent = m || ''; $('lkErr').hidden = !m; }
+$('lkPhone').onclick = () => { const on = !$('lkDlg').classList.toggle('phone') ? false : true; $('lkPhone').setAttribute('aria-pressed', on); $('lkPhone').textContent = on ? 'Full size' : 'Phone size'; };
 $('lkClose').onclick = () => { clearTimeout(lkTimer); $('lkDlg').close(); refreshRuns(); };
 $('lkThumbs').addEventListener('click', async e => {
   const mv = e.target.closest('[data-mv]');

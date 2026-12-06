@@ -100,6 +100,7 @@
     'Lifestyle': '라이프스타일',
     'How to use': '사용법',
     'Size': '사이즈',
+    'Phone size': '폰 크기로 보기', 'Full size': '원래 크기로 보기',
     'Done': '완료', 'Running': '진행 중', 'Failed': '실패', 'OK': '통과', 'Check': '확인', 'Fix': '수정', 'Note': '참고', 'view': '보기', 'Template runs': '템플릿 실행 기록',
     // dance
     'New dance video': '새 댄스 영상',

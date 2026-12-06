@@ -388,13 +388,15 @@ def compose(slot: str, f: dict, scenes: dict, st: listing.Style):
             raise ValueError("Add at least one benefit.")
         img = listing.features(Path(photo["path"]), st, f.get("feat_headline") or name, f.get("feat_sub", ""),
                                feats, f.get("feat_footer", ""))
-        return img, checks
+        if len(feats) > 3:
+            checks.append({"level": "warn", "text": f"{len(feats)} benefits: three read better on a phone; move the rest to the bullet points."})
+        return img, checks + listing.phone_check(st)
     if slot == "lifestyle":
         if not scenes.get("life"):
             raise ValueError("No lifestyle picture yet: add one or generate a scene.")
         img = listing.lifestyle(Path(assets.get(scenes["life"])["path"]), st, f.get("life_headline") or name,
                                 f.get("life_line", ""))
-        return img, checks
+        return img, checks + listing.phone_check(st)
     if slot == "steps":
         caps = _lines(f.get("steps"))[:3]
         pics = [scenes.get(f"step{i}") for i in range(len(caps))]
@@ -402,7 +404,7 @@ def compose(slot: str, f: dict, scenes: dict, st: listing.Style):
             raise ValueError("Each step needs a picture: add photos or generate the scenes.")
         img = listing.steps([Path(assets.get(a)["path"]) for a in pics], st, f.get("steps_headline") or "How it works",
                             f.get("steps_sub", ""), caps, f.get("steps_closing", ""), f.get("steps_footnote", ""))
-        return img, checks
+        return img, checks + listing.phone_check(st)
     if slot == "size":
         size = _size(f.get("size", ""))
         if len(size) < 2:

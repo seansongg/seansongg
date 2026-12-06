@@ -30,6 +30,8 @@ FACES = {
     "serif": FONTS / "CormorantGaramond-Medium.ttf",
     "light": FONTS / "Jost-Light.ttf",
     "text": FONTS / "Jost-Regular.ttf",
+    "fine": FONTS / "Jost-Light.ttf",      # small print (disclaimers): not held to the phone-size rule
+    "num": FONTS / "Jost-Regular.ttf",     # numerals in badges: read by shape, not held to it either
 }
 S = 2000
 DEFAULT_STYLE = {"paper": "#f6f6f4", "ink": "#1f2123", "muted": "#5a5e62", "line": "#d6d8d6"}
@@ -56,15 +58,22 @@ class Style:
         if f.get("display"):
             self.faces["serif"] = Path(f["display"])
         if f.get("text"):
-            self.faces["text"] = self.faces["light"] = Path(f["text"])
+            self.faces["text"] = self.faces["light"] = self.faces["fine"] = self.faces["num"] = Path(f["text"])
         self.paper = _rgb(b.get("listing_paper") or DEFAULT_STYLE["paper"])
         self.ink = _rgb(b.get("listing_ink") or DEFAULT_STYLE["ink"])
         self.muted = _rgb(DEFAULT_STYLE["muted"])
         self.line = _rgb(DEFAULT_STYLE["line"])
         self.logo = logo if logo and Path(logo).exists() else None
+        self.sizes: list[int] = []
 
     def font(self, face: str, size: int) -> ImageFont.FreeTypeFont:
+        if face in ("text", "light"):
+            self.sizes.append(size)
         return ImageFont.truetype(str(self.faces[face]), size)
+
+    def start(self) -> None:
+        """Begin a new image: forget the text sizes of the last one."""
+        self.sizes = []
 
 
 # ---------------------------------------------------------------- helpers
@@ -217,32 +226,63 @@ def main_image(photo: Path, fill: float = 0.85) -> tuple[Image.Image, dict]:
 
 # ---------------------------------------------------------------- secondary layouts
 
+def _product_on(st: Style, photo: Path, w: int, h: int) -> Image.Image:
+    """The product cut out and placed on the paper colour; falls back to a cropped photo."""
+    tile = Image.new("RGB", (w, h), st.paper)
+    try:
+        im, mask, _ = cutout(photo)
+    except ValueError:
+        return _cover(ImageOps.exif_transpose(Image.open(photo)).convert("RGB"), w, h)
+    ys, xs = np.where(mask > 127)
+    prod = im.crop((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
+    m = Image.fromarray(mask).crop((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
+    sc = min(w * 0.92 / prod.width, h * 0.92 / prod.height)
+    nw, nh = round(prod.width * sc), round(prod.height * sc)
+    ox, oy = (w - nw) // 2, (h - nh) // 2
+    sh = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(sh).ellipse([ox + nw * 0.08, oy + nh - nh * 0.03, ox + nw * 0.92, oy + nh + nh * 0.03], fill=70)
+    sh = Image.fromarray(cv2.GaussianBlur(np.asarray(sh), (0, 0), 16))
+    tile.paste(Image.new("RGB", (w, h), tuple(max(0, v - 40) for v in st.paper)), (0, 0), sh)
+    tile.paste(prod.resize((nw, nh), Image.LANCZOS), (ox, oy), m.resize((nw, nh), Image.LANCZOS))
+    return tile
+
+
 def features(photo: Path, st: Style, headline: str, sub: str, items: list[dict], footer: str = "") -> Image.Image:
-    """Photo on the left, up to four numbered benefits on the right."""
+    """The product cut out on the left, up to four numbered benefits on the right.
+
+    Text is sized for phones: titles and bodies scale with the number of benefits, so three read
+    comfortably at thumbnail size and four still fit.
+    """
+    st.start()
     c = Image.new("RGB", (S, S), st.paper)
     d = ImageDraw.Draw(c)
     y = _header(c, d, st, headline, sub)
-    top, bottom = max(y + 70, 400), (1680 if footer else 1820)
-    pw = 1120
-    ph = bottom - top
-    img = ImageOps.exif_transpose(Image.open(photo)).convert("RGB")
-    c.paste(_cover(img, pw, ph), (90, top))
     items = items[:4]
-    tx, tw = 90 + pw + 80, S - (90 + pw + 80) - 90
-    slot = ph / max(1, len(items))
-    fh, fb = st.font("text", 50), st.font("light", 37)
-    for i, it in enumerate(items):
-        sy = int(top + slot * i + 10)
-        d.ellipse([tx, sy, tx + 56, sy + 56], outline=st.ink, width=3)
-        d.text((tx + 28, sy + 29), str(i + 1), font=st.font("text", 32), fill=st.ink, anchor="mm")
+    top, bottom = max(y + 60, 380), (1690 if footer else 1820)
+    pw = 1040
+    c.paste(_product_on(st, photo, pw, bottom - top), (60, top))
+    tx = 60 + pw + 70
+    tw = S - tx - 80
+    n = max(1, len(items))
+    th, bh = (66, 46) if n <= 3 else (58, 44)            # >= 44 px body keeps ~9 px at 400 px wide
+    fh, fb = st.font("text", th), st.font("light", bh)
+    blocks = []
+    for it in items:
         hl = _wrap(d, it.get("title", ""), fh, tw)[:2]
-        yy = _text_block(d, (tx, sy + 80), hl, fh, st.ink, 60, anchor="lt")
-        bl = _wrap(d, it.get("body", ""), fb, tw)[:4]
-        _text_block(d, (tx, yy + 10), bl, fb, st.muted, 50, anchor="lt")
+        bl = _wrap(d, it.get("body", ""), fb, tw)[:3]
+        blocks.append((hl, bl, 76 + len(hl) * int(th * 1.15) + 14 + len(bl) * int(bh * 1.3)))
+    gap = max(40, ((bottom - top) - sum(h for *_, h in blocks)) // (n + 1))
+    sy = top + gap
+    for i, (hl, bl, hgt) in enumerate(blocks):
+        d.ellipse([tx, sy, tx + 56, sy + 56], fill=st.ink)
+        d.text((tx + 28, sy + 29), str(i + 1), font=st.font("num", 32), fill=st.paper, anchor="mm")
+        yy = _text_block(d, (tx, sy + 76), hl, fh, st.ink, int(th * 1.15), anchor="lt")
+        _text_block(d, (tx, yy + 14), bl, fb, st.muted, int(bh * 1.3), anchor="lt")
+        sy += hgt + gap
     if footer:
-        _rule(d, 1735, st)
+        _rule(d, 1740, st)
         f, lines = _fit(d, footer, st, "serif", 60, S - 300, max_lines=1, min_size=44)
-        _text_block(d, (S // 2, 1770), lines, f, st.ink, 70)
+        _text_block(d, (S // 2, 1772), lines, f, st.ink, 70)
         _logo(c, st, 1880, 190)
     else:
         _logo(c, st, 1860, 200)
@@ -251,40 +291,48 @@ def features(photo: Path, st: Style, headline: str, sub: str, items: list[dict],
 
 def steps(images: list[Path], st: Style, headline: str, sub: str, captions: list[str],
           closing: str = "", footnote: str = "") -> Image.Image:
-    """Three pictures in a row, numbered, each with a caption."""
+    """Three pictures in a row, numbered, each with a caption. The pictures take whatever height the
+    text leaves, so short captions mean bigger pictures instead of empty paper."""
+    st.start()
     c = Image.new("RGB", (S, S), st.paper)
     d = ImageDraw.Draw(c)
     y = _header(c, d, st, headline, sub)
     n = min(3, len(images))
     P = 600
     gap = (S - n * P) // (n + 1)
-    top = max(y + 60, 400)
-    PH = 760 if (closing or footnote) else 900          # portrait panels use the height the text leaves
-    fc = st.font("text", 46)
-    low = top
+    top = max(y + 60, 380)
+    fc = st.font("text", 48)
+    caps = [_wrap(d, captions[i] if i < len(captions) else "", fc, P - 20)[:3] for i in range(n)]
+    cap_h = 90 + max(len(x) for x in caps) * 64
+    fcl = None
+    if closing:
+        fcl, cl_lines = _fit(d, closing, st, "serif", 64, S - 300, max_lines=1, min_size=44)
+    fs = st.font("fine", 34)
+    fn_lines = _wrap(d, footnote, fs, S - 400)[:3] if footnote else []
+    tail = (70 + 45 + 76 if closing else 0) + (30 + len(fn_lines) * 46 if fn_lines else 0)
+    logo_top = 1840
+    PH = int(min(P * 1.45, max(P, logo_top - 60 - top - cap_h - tail)))
     for i in range(n):
         x = gap + i * (P + gap)
         img = ImageOps.exif_transpose(Image.open(images[i])).convert("RGB")
         c.paste(_cover(img, P, PH), (x, top))
         cx = x + P // 2
         d.ellipse([cx - 44, top + PH - 44, cx + 44, top + PH + 44], fill=st.ink)
-        d.text((cx, top + PH), str(i + 1), font=st.font("text", 52), fill=st.paper, anchor="mm")
-        cap = captions[i] if i < len(captions) else ""
-        low = max(low, _text_block(d, (cx, top + PH + 90), _wrap(d, cap, fc, P - 20)[:3], fc, st.ink, 62))
-    y = low + 70
+        d.text((cx, top + PH), str(i + 1), font=st.font("num", 52), fill=st.paper, anchor="mm")
+        _text_block(d, (cx, top + PH + 90), caps[i], fc, st.ink, 64)
+    y = top + PH + cap_h + 50
     if closing:
         _rule(d, y, st)
-        f, lines = _fit(d, closing, st, "serif", 64, S - 300, max_lines=1, min_size=44)
-        y = _text_block(d, (S // 2, y + 45), lines, f, st.ink, 76)
-    if footnote:
-        fs = st.font("light", 32)
-        _text_block(d, (S // 2, y + 30), _wrap(d, footnote, fs, S - 400)[:3], fs, st.muted, 44)
-    _logo(c, st, 1840, 220)
+        y = _text_block(d, (S // 2, y + 45), cl_lines, fcl, st.ink, 76)
+    if fn_lines:
+        _text_block(d, (S // 2, y + 30), fn_lines, fs, st.muted, 46)
+    _logo(c, st, logo_top, 220)
     return c
 
 
 def lifestyle(image: Path, st: Style, headline: str, line: str = "") -> Image.Image:
     """A scene on the top three quarters, headline band below."""
+    st.start()
     c = Image.new("RGB", (S, S), st.paper)
     d = ImageDraw.Draw(c)
     img = ImageOps.exif_transpose(Image.open(image)).convert("RGB")
@@ -292,7 +340,7 @@ def lifestyle(image: Path, st: Style, headline: str, line: str = "") -> Image.Im
     f, lines = _fit(d, headline, st, "serif", 104, S - 240, max_lines=1, min_size=64)
     y = _text_block(d, (S // 2, 1580), lines, f, st.ink, 110)
     if line:
-        fs = st.font("light", 42)
+        fs = st.font("light", 44)
         _text_block(d, (S // 2, y + 10), _wrap(d, line, fs, S - 240)[:1], fs, st.muted, 54)
     _logo(c, st, 1880, 200)
     return c
@@ -300,6 +348,7 @@ def lifestyle(image: Path, st: Style, headline: str, line: str = "") -> Image.Im
 
 def dimensions(photo: Path, st: Style, width: str, height: str, depth: str = "", headline: str = "", note: str = "") -> Image.Image:
     """The product cut out on paper with labelled width and height arrows."""
+    st.start()
     c = Image.new("RGB", (S, S), st.paper)
     d = ImageDraw.Draw(c)
     y = _header(c, d, st, headline or "Size", note, top=110) if (headline or note) else 120
@@ -387,6 +436,20 @@ RISKY = [
     (r"\b(fda|ce|fcc|rohs|certified|approved)\b", "Certification named: only if you hold the certificate."),
     (r"\b(free shipping|sale|discount|cheapest|\d+% off)\b", "Price or promo wording is not allowed in images."),
 ]
+
+
+PHONE_W = 400          # roughly how wide a listing image shows on a phone search page
+
+
+def phone_check(st: Style) -> list[dict]:
+    """Warn when the smallest body text would be too small to read on a phone."""
+    if not st.sizes:
+        return []
+    px = min(st.sizes) * PHONE_W / S
+    if px < 8.5:
+        return [{"level": "warn", "text": f"On a phone (about {PHONE_W} px wide) the smallest text is about {px:.0f} px: "
+                                          "hard to read. Shorten it or move it to the listing text."}]
+    return [{"level": "ok", "text": f"Readable on a phone: the smallest text is about {px:.0f} px at {PHONE_W} px wide."}]
 
 
 def text_checks(texts: list[str]) -> list[dict]:

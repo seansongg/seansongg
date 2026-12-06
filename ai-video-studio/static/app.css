@@ -456,3 +456,6 @@ dialog.full{width:min(1400px,96vw);max-width:none;height:min(920px,94vh);padding
 .lk-sc em{font-style:normal;color:#f5b94a}
 .lk-open{margin:6px 0 4px}
 @media(max-width:900px){dialog.full{height:96vh}.lk-body{grid-template-columns:1fr;overflow:auto}.lk-thumbs{grid-auto-flow:column;grid-auto-columns:120px;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line)}.lk-stage{height:60vh}.lk-side{border-left:0}}
+/* phone-size preview: the image at about the width a phone search page shows it */
+dialog.phone .lk-stage{place-items:center}
+dialog.phone .lk-stage img{width:200px;height:200px;object-fit:contain;image-rendering:auto}
