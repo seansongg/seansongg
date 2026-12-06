@@ -1,0 +1,198 @@
+"""Post-production that turns a generated clip into something a creative team can ship.
+
+- deliver(): platform versions (9:16, 4:5, 1:1, 16:9) by blurred-background fit or centre crop,
+  an optional brand end card, an optional "AI-generated" label, provenance in the file metadata
+  and a JSON sidecar.
+- last_frame(): the final frame of a clip, to start the next shot from (shot continuity).
+- sequence(): several clips joined with crossfades into one edit, with a music bed or the
+  clips' own sound.
+All local ffmpeg: no vendor calls, no credits.
+"""
+import json
+import shutil
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import media
+
+FF = ["ffmpeg", "-v", "error", "-y"]
+FORMATS = {  # name -> (width, height); the sizes social platforms and ad servers ask for
+    "9:16": (1080, 1920),
+    "4:5": (1080, 1350),
+    "1:1": (1080, 1080),
+    "16:9": (1920, 1080),
+}
+FPS = 24
+
+
+def _run(args: list[str], what: str, timeout: int = 900) -> None:
+    r = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+    if r.returncode:
+        raise RuntimeError(f"{what} failed: {r.stderr[-400:]}")
+
+
+def font_path(bold: bool = True) -> str:
+    """A sans font for drawtext: Inter if installed, else whatever fontconfig suggests."""
+    for name in (("Inter:style=SemiBold", "Inter:style=Bold") if bold else ("Inter:style=Regular",)) + ("DejaVu Sans",):
+        if shutil.which("fc-match"):
+            r = subprocess.run(["fc-match", "-f", "%{file}", name], capture_output=True, text=True)
+            if r.returncode == 0 and Path(r.stdout).exists():
+                return r.stdout
+    return "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+
+
+def _esc(text: str) -> str:
+    """Escape text for ffmpeg drawtext (inside single quotes in a filter graph)."""
+    return (text.replace("\\", "\\\\").replace("'", "’").replace(":", "\\:")
+            .replace("%", "\\%").replace(",", "\\,"))
+
+
+def _fit(fit: str, w: int, h: int, src: str = "0:v", out: str = "v") -> str:
+    if fit == "crop":
+        return (f"[{src}]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},"
+                f"setsar=1,fps={FPS}[{out}]")
+    # blurred, darkened copy fills the frame; the whole picture sits on top
+    return (f"[{src}]split=2[bg{out}][fg{out}];"
+            f"[bg{out}]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},gblur=sigma=40,"
+            f"eq=brightness=-0.08[bgb{out}];"
+            f"[fg{out}]scale={w}:{h}:force_original_aspect_ratio=decrease[fgs{out}];"
+            f"[bgb{out}][fgs{out}]overlay=(W-w)/2:(H-h)/2,setsar=1,fps={FPS}[{out}]")
+
+
+def _label(text: str, w: int, h: int) -> str:
+    size = max(18, int(min(w, h) * 0.026))
+    pad = int(size * 0.9)
+    return (f"drawtext=fontfile='{font_path(False)}':text='{_esc(text)}':fontsize={size}:fontcolor=white@0.92:"
+            f"box=1:boxcolor=black@0.45:boxborderw={int(size * 0.45)}:x=w-tw-{pad}:y=h-th-{pad}")
+
+
+def end_card(brand: dict, w: int, h: int, seconds: float, out: Path, logo: Path | None) -> None:
+    """Solid brand colour, optional logo, brand line; fades in."""
+    color = brand.get("primary", "#0b1f4b").lstrip("#")
+    line = brand.get("end_card_text") or brand.get("name", "")
+    size = max(28, int(min(w, h) * 0.055))
+    inputs = ["-f", "lavfi", "-i", f"color=c=0x{color}:s={w}x{h}:r={FPS}:d={seconds}"]
+    draw = (f"drawtext=fontfile='{font_path()}':text='{_esc(line)}':fontsize={size}:fontcolor=white:"
+            f"x=(w-tw)/2:y=(h-th)/2" + (f"+{int(h * 0.12)}" if logo else ""))
+    if logo:
+        inputs += ["-loop", "1", "-t", str(seconds), "-i", str(logo)]
+        lw = int(w * 0.38)
+        fc = (f"[1:v]scale={lw}:-1[lg];[0:v][lg]overlay=(W-w)/2:(H-h)/2-{int(h * 0.06)}:shortest=1,"
+              f"{draw},fade=t=in:d=0.4,format=yuv420p[v]")
+    else:
+        fc = f"[0:v]{draw},fade=t=in:d=0.4,format=yuv420p[v]"
+    _run(FF + inputs + ["-filter_complex", fc, "-map", "[v]", "-t", str(seconds), "-c:v", "libx264",
+                        "-crf", "18", "-pix_fmt", "yuv420p", str(out)], "End card")
+
+
+def provenance(job: dict, brand: dict) -> dict:
+    """What we can state honestly about how a clip was made (no personal data)."""
+    p = job.get("params", {})
+    return {
+        "ai_generated": True,
+        "generator": brand.get("name"),
+        "job_id": job["id"],
+        "created_at": job.get("created_at"),
+        "delivered_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "task": job["task_type"],
+        "vendor_route": job["provider"],
+        "model": job.get("model"),
+        "prompt": p.get("prompt") or p.get("instruction"),
+        "project_code": job.get("project_code"),
+        "review_status": job.get("review_status"),
+        "note": "Generated with AI models. Check rights in any reference media before publishing.",
+    }
+
+
+def deliver(src: Path, job: dict, brand: dict, formats: list[str], fit: str, label: bool,
+            card_seconds: float, logo: Path | None, out_dir: Path) -> list[dict]:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    meta = media.probe(src)
+    has_audio = bool(meta.get("has_audio"))
+    prov = provenance(job, brand)
+    comment = json.dumps({k: prov[k] for k in ("ai_generated", "generator", "model", "job_id")})
+    files = []
+    for name in formats:
+        w, h = FORMATS[name]
+        tag = name.replace(":", "x")
+        out = out_dir / f"{job['id']}_{tag}.mp4"
+        vf = _fit(fit, w, h, "0:v", "base")
+        last = "base"
+        if label:
+            vf += f";[base]{_label(brand.get('disclosure_text') or 'AI-generated', w, h)}[lab]"
+            last = "lab"
+        args = FF + ["-i", str(src)]
+        if card_seconds > 0:
+            card = out_dir / f"_card_{tag}.mp4"
+            end_card(brand, w, h, card_seconds, card, logo)
+            args += ["-i", str(card)]
+            if has_audio:
+                vf += (f";[1:v]setsar=1,fps={FPS}[cv];[{last}][cv]concat=n=2:v=1:a=0[vout]"
+                       f";[0:a]apad=pad_dur={card_seconds},afade=t=out:st={max(0.0, (meta.get('seconds') or 0) + card_seconds - 1.2)}:d=1.2[aout]")
+            else:
+                vf += f";[1:v]setsar=1,fps={FPS}[cv];[{last}][cv]concat=n=2:v=1:a=0[vout]"
+            last = "vout"
+        args += ["-filter_complex", vf, "-map", f"[{last}]"]
+        if has_audio:
+            args += ["-map", "[aout]" if card_seconds > 0 else "0:a", "-c:a", "aac", "-b:a", "192k"]
+        args += ["-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p",
+                 "-movflags", "+faststart", "-metadata", f"comment={comment}",
+                 "-metadata", "description=AI-generated", str(out)]
+        _run(args, f"{name} version")
+        files.append({"format": name, "file": out.name, "width": w, "height": h})
+        (out_dir / f"_card_{tag}.mp4").unlink(missing_ok=True)
+    sidecar = out_dir / f"{job['id']}_provenance.json"
+    sidecar.write_text(json.dumps({**prov, "files": [f["file"] for f in files]}, indent=2))
+    files.append({"format": "provenance", "file": sidecar.name})
+    return files
+
+
+def last_frame(src: Path, out: Path) -> None:
+    _run(FF + ["-sseof", "-0.15", "-i", str(src), "-frames:v", "1", "-q:v", "2", str(out)], "Last frame")
+
+
+def sequence(clips: list[Path], out: Path, size: tuple[int, int], crossfade: float,
+             music: Path | None, keep_clip_sound: bool) -> float:
+    """Join clips (each fitted to size) with crossfades. Returns the length in seconds."""
+    w, h = size
+    durs = [media.probe(c).get("seconds") or 0 for c in clips]
+    xf = max(0.0, min(crossfade, *(d / 3 for d in durs))) if len(clips) > 1 else 0.0
+    args = FF[:]
+    for c in clips:
+        args += ["-i", str(c)]
+    fc, vlabels = [], []
+    for i in range(len(clips)):
+        fc.append(_fit("blur", w, h, f"{i}:v", f"v{i}"))
+        vlabels.append(f"v{i}")
+    # chain xfades
+    cur, t = vlabels[0], durs[0]
+    for i in range(1, len(clips)):
+        nxt = f"x{i}"
+        if xf > 0:
+            fc.append(f"[{cur}][v{i}]xfade=transition=fade:duration={xf}:offset={t - xf:.3f}[{nxt}]")
+            t += durs[i] - xf
+        else:
+            fc.append(f"[{cur}][v{i}]concat=n=2:v=1:a=0[{nxt}]")
+            t += durs[i]
+        cur = nxt
+    total = t
+    fc.append(f"[{cur}]format=yuv420p[vout]")
+    amap = []
+    if music:
+        args += ["-i", str(music)]
+        mi = len(clips)
+        fc.append(f"[{mi}:a]atrim=0:{total:.3f},asetpts=PTS-STARTPTS,afade=t=in:d=0.3,"
+                  f"afade=t=out:st={max(0.0, total - 1.5):.3f}:d=1.5[aout]")
+        amap = ["-map", "[aout]", "-c:a", "aac", "-b:a", "192k"]
+    elif keep_clip_sound and all(media.probe(c).get("has_audio") for c in clips):
+        cur_a = "0:a"
+        for i in range(1, len(clips)):
+            na = f"a{i}"
+            fc.append(f"[{cur_a}][{i}:a]" + (f"acrossfade=d={xf}" if xf > 0 else "concat=n=2:v=0:a=1") + f"[{na}]")
+            cur_a = na
+        amap = ["-map", f"[{cur_a}]", "-c:a", "aac", "-b:a", "192k"]
+    args += ["-filter_complex", ";".join(fc), "-map", "[vout]", *amap, "-c:v", "libx264", "-crf", "17",
+             "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-t", f"{total:.3f}", str(out)]
+    _run(args, "Sequence")
+    return round(total, 2)

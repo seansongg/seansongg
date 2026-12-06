@@ -58,9 +58,24 @@ def conn() -> sqlite3.Connection:
     return c
 
 
+# Columns added after the first release; init() adds any that an older database lacks.
+LATER_COLUMNS = {
+    "review_status": "text default 'draft'",   # draft, review, approved, rejected
+    "starred": "integer default 0",
+    "note": "text",
+    "group_id": "text",                        # takes made together share a group
+    "take": "integer",
+    "parent_id": "text",                       # continued from / edited from / delivered from
+}
+
+
 def init() -> None:
     with conn() as c:
         c.executescript(SCHEMA)
+        have = {r[1] for r in c.execute("pragma table_info(jobs)")}
+        for col, ddl in LATER_COLUMNS.items():
+            if col not in have:
+                c.execute(f"alter table jobs add column {col} {ddl}")
 
 
 def _row(r: sqlite3.Row | None) -> dict | None:
@@ -85,6 +100,9 @@ def create_job(**f) -> dict:
              f.get("est_seconds"), f.get("est_credits"), f.get("est_usd"),
              f.get("user_name"), f.get("project_code")),
         )
+        extra = {k: f[k] for k in ("group_id", "take", "parent_id") if f.get(k) is not None}
+        if extra:
+            c.execute(f"update jobs set {', '.join(k + '=?' for k in extra)} where id=?", (*extra.values(), jid))
     return get_job(jid)
 
 
