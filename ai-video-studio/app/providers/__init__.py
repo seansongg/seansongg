@@ -1,10 +1,11 @@
 """Provider registry. Add a vendor: write providers/<vendor>.py and list it here."""
 from ..config import ROUTING
 from .base import Provider
+from .kling import KlingProvider
 from .mock import MockProvider
 from .runway import RunwayProvider
 
-PROVIDERS: dict[str, Provider] = {p.id: p for p in (RunwayProvider(), MockProvider())}
+PROVIDERS: dict[str, Provider] = {p.id: p for p in (KlingProvider(), RunwayProvider(), MockProvider())}
 
 
 def pick(task_type: str, requested: str = "auto") -> Provider:

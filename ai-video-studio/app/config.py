@@ -34,7 +34,9 @@ TASKS = {
 # Which provider "Auto" picks for each task, in order of preference.
 # A company deployment changes this list, not the UI.
 ROUTING = {
-    "performance": ["runway", "mock"],
+    # Kling first: in a side-by-side test it kept face and body far better than Act-Two,
+    # which is built for facial and upper-body performance.
+    "performance": ["kling", "runway", "mock"],
     "text_to_video": ["mock"],
     "image_to_video": ["mock"],
 }

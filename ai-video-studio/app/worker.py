@@ -53,7 +53,8 @@ async def poll(job: dict) -> None:
     elif res.status == "succeeded":
         name = await _save_output(job, res.output)
         credits = res.credits if res.credits is not None else job.get("est_credits")
-        usd = round(credits * RUNWAY["usd_per_credit"], 2) if job["provider"] == "runway" and credits else 0
+        billed_by_runway = job["provider"] in ("runway", "kling")
+        usd = round(credits * RUNWAY["usd_per_credit"], 2) if billed_by_runway and credits else 0
         store.update_job(job["id"], status="succeeded", progress=1, output_path=name)
         store.add_usage(job, credits, usd, "succeeded")
     else:
