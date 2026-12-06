@@ -14,6 +14,6 @@ if "%RUNWAYML_API_SECRET%"=="" (
   set /p RUNWAYML_API_SECRET=Paste your Runway API key ^(starts with key_^), or press Enter for offline demo mode: 
   if not "!RUNWAYML_API_SECRET!"=="" (>"%KEYFILE%" echo !RUNWAYML_API_SECRET!)
 )
-start "" http://localhost:8000
+start "" powershell -NoProfile -Command "for($i=0;$i -lt 60;$i++){try{Invoke-WebRequest -UseBasicParsing http://localhost:8000 -TimeoutSec 1 | Out-Null; break}catch{Start-Sleep 1}}; Start-Process http://localhost:8000"
 echo Studio Desk is running at http://localhost:8000 (close this window to stop).
 uvicorn app.main:app --port 8000

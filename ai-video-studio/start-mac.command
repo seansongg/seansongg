@@ -19,6 +19,6 @@ if [ -z "$RUNWAYML_API_SECRET" ]; then
   if [ -n "$RUNWAYML_API_SECRET" ]; then umask 077; printf '%s' "$RUNWAYML_API_SECRET" > "$KEYFILE"; fi
 fi
 export RUNWAYML_API_SECRET
-( sleep 2; open "http://localhost:8000" ) &
+( for i in $(seq 60); do curl -s -o /dev/null http://localhost:8000 && break; sleep 1; done; open "http://localhost:8000" ) &
 echo "Studio Desk is running at http://localhost:8000 (close this window to stop)."
 exec uvicorn app.main:app --port 8000
