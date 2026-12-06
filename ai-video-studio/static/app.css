@@ -373,3 +373,12 @@ body:not([data-mode=performance]):not([data-mode=video_edit]) .screens figure:la
 .notes li{font-size:13px;color:var(--muted);display:flex;gap:8px;align-items:baseline}
 .notes b{font-size:11px;font-weight:600;padding:1px 6px;border-radius:4px;background:var(--panel-2);border:1px solid var(--line);flex:none}
 .n-ok b{color:#4ad991}.n-check b{color:#f5b94a}.n-fix b{color:#ff6b81}
+.kit-h{margin:18px 0 0;padding-top:16px;border-top:1px solid var(--line);color:var(--ink)}
+.row.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.fontslot{display:grid;gap:4px;justify-items:start}
+.fontslot .drop{width:100%}
+.kit-prompt{font-size:13px;line-height:1.45}
+#kit{max-height:90vh;overflow:auto}
+.people{display:grid;gap:6px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2)}
+.people .sub{margin:0}
+@media(max-width:600px){.row.three{grid-template-columns:1fr}}

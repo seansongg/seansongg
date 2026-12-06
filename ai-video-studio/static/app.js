@@ -672,11 +672,22 @@ function pickTpl(id) {
     if (f.type === 'number') return `<label>${esc(f.label)}<input type="number" min="0" step="0.1" data-id="${f.id}"></label>`;
     if (f.type === 'checkbox') return `<label class="switch"><input type="checkbox" data-id="${f.id}"><span>${esc(f.label)}</span></label>`;
     if (f.type === 'langs') return `<fieldset class="langs" data-id="${f.id}"><legend class="sub">${esc(f.label)}${req}</legend>${Object.entries(langs).map(([k, v]) => `<label class="switch tiny"><input type="checkbox" value="${esc(k)}"><span>${esc(v)}</span></label>`).join('')}</fieldset>`;
+    if (f.type === 'people') return `<div class="people"><p class="sub"><b>${esc(f.label)}</b> <span class="ppl-sum">…</span> <button type="button" class="linkbtn ppl-edit">Change in brand kit</button></p>
+      <textarea rows="2" data-id="${f.id}" placeholder="Only for this run, e.g. a man in his 30s, refined, neutral styling"></textarea></div>`;
     if (f.type === 'languages') return `<div class="langlines" data-id="${f.id}"><p class="sub">${esc(f.label)}</p><ul></ul><button type="button" class="linkbtn addlang">+ Add a language</button><template>${langOpts}</template></div>`;
     return `<label>${esc(f.label)}${req}<input data-id="${f.id}" placeholder="${esc(f.placeholder || '')}"></label>`;
   }).join('');
+  renderPeople();
   tplQuote();
 }
+async function renderPeople() {
+  const el = $('tplFields').querySelector('.ppl-sum'); if (!el) return;
+  if (!S.brand) { try { S.brand = await api('/api/brand'); } catch { return; } }
+  const b = S.brand, set = b.people_prompt;
+  el.textContent = set ? `From the brand kit: ${b.people_summary}.` : 'Not set: the model picks who appears.';
+  el.title = set || '';
+}
+$('tplFields').addEventListener('click', async e => { if (e.target.classList.contains('ppl-edit')) { await loadKit(); $('kit').showModal(); } });
 function tplValues() {
   const v = { ...S.tplVals };
   for (const el of $('tplFields').querySelectorAll('[data-id]')) {
@@ -1028,6 +1039,22 @@ async function loadKit() {
   $('kPrimary').value = b.primary || '#0b1f4b'; $('kAccent').value = b.accent || '#e0115f';
   $('kLogoName').textContent = b.logo ? 'Logo set (choose a file to replace)' : 'Logo (PNG with transparency)';
   S.kitLogo = b.logo || null;
+  S.kitFont = { display: b.font_display || '', text: b.font_text || '' };
+  $('kFontDName').textContent = b.font_display_name || 'Cormorant Garamond (built in)';
+  $('kFontTName').textContent = b.font_text_name || 'Jost (built in)';
+  $('kPaper').value = b.listing_paper || '#f6f6f4'; $('kInk').value = b.listing_ink || '#1f2123';
+  $('kGender').value = b.people_gender || 'any'; $('kAge').value = b.people_age || 'any'; $('kStyle').value = b.people_style || '';
+  $('kPeopleNotes').value = b.people_notes || '';
+  $('kPeoplePrompt').textContent = b.people_prompt ? 'Added to scene prompts: ' + b.people_prompt : '';
+  S.brand = b;
+}
+for (const [inp, key, name, def] of [['kFontD', 'display', 'kFontDName', 'Cormorant Garamond (built in)'], ['kFontT', 'text', 'kFontTName', 'Jost (built in)']]) {
+  $(inp).addEventListener('change', async e => {
+    const f = e.target.files[0]; if (!f) return;
+    $(name).textContent = 'Uploading…';
+    try { const a = await uploadFile(f); S.kitFont[key] = a.id; $(name).textContent = a.family || f.name; } catch (x) { $(name).textContent = x.message; }
+  });
+  $(inp + 'Reset').onclick = () => { S.kitFont[key] = ''; $(name).textContent = def; };
 }
 $('kitBtn').onclick = async () => { await loadKit(); $('kit').showModal(); };
 $('kLogo').addEventListener('change', async e => {
@@ -1039,7 +1066,11 @@ $('kSave').onclick = async () => {
   try {
     const b = await api('/api/brand', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
       name: $('kName').value.trim() || null, end_card_text: $('kCard').value.trim() || null, disclosure_text: $('kLabel').value.trim() || null,
-      primary: $('kPrimary').value, accent: $('kAccent').value, logo: S.kitLogo || '' }) });
+      primary: $('kPrimary').value, accent: $('kAccent').value, logo: S.kitLogo || '',
+      font_display: S.kitFont.display, font_text: S.kitFont.text, listing_paper: $('kPaper').value, listing_ink: $('kInk').value,
+      people_gender: $('kGender').value, people_age: $('kAge').value, people_style: $('kStyle').value,
+      people_notes: $('kPeopleNotes').value.trim() }) });
+    S.brand = b; renderPeople();
     $('brandName').textContent = b.name; document.title = b.name;
     document.documentElement.style.setProperty('--brand', b.primary); document.documentElement.style.setProperty('--accent', b.accent);
     $('kit').close();

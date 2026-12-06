@@ -40,11 +40,23 @@ def _rgb(hexs: str) -> tuple:
     return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
 
 
-class Style:
-    """Brand colours, fonts and logo for one listing set."""
+BUILTIN_FONTS = {"serif": "Cormorant Garamond (serif)", "sans": "Jost (sans)"}
 
-    def __init__(self, brand: dict | None = None, logo: Path | None = None):
+
+class Style:
+    """Brand colours, fonts and logo for one listing set.
+
+    fonts: {"display": path or None, "text": path or None}; None keeps the bundled faces.
+    """
+
+    def __init__(self, brand: dict | None = None, logo: Path | None = None, fonts: dict | None = None):
         b = brand or {}
+        self.faces = dict(FACES)
+        f = fonts or {}
+        if f.get("display"):
+            self.faces["serif"] = Path(f["display"])
+        if f.get("text"):
+            self.faces["text"] = self.faces["light"] = Path(f["text"])
         self.paper = _rgb(b.get("listing_paper") or DEFAULT_STYLE["paper"])
         self.ink = _rgb(b.get("listing_ink") or DEFAULT_STYLE["ink"])
         self.muted = _rgb(DEFAULT_STYLE["muted"])
@@ -52,7 +64,7 @@ class Style:
         self.logo = logo if logo and Path(logo).exists() else None
 
     def font(self, face: str, size: int) -> ImageFont.FreeTypeFont:
-        return ImageFont.truetype(str(FACES[face]), size)
+        return ImageFont.truetype(str(self.faces[face]), size)
 
 
 # ---------------------------------------------------------------- helpers
@@ -327,6 +339,45 @@ def dimensions(photo: Path, st: Style, width: str, height: str, depth: str = "",
     return c
 
 
+# ---------------------------------------------------------------- people in scenes
+
+PEOPLE = {
+    "gender": {"any": "", "men": "a man", "women": "a woman", "mixed": "men and women"},
+    "style": {
+        "refined": "refined and well groomed: clean, trimmed nails, crisp neutral clothing (fine knit, tailored cuff), "
+                   "at most a slim minimal watch, no tattoos or chunky jewellery; understated, modern and gender-neutral "
+                   "in feel, so the product appeals to everyone",
+        "casual": "relaxed and casual: soft everyday knitwear or cotton, natural grooming, easy and unposed",
+        "sporty": "active and sporty: technical or athletic clothing, fit and energetic",
+        "rugged": "outdoorsy and rugged: workwear and natural textures, weathered but tidy",
+        "minimal": "minimal and architectural: monochrome clothing, clean lines, very little styling",
+    },
+    "age": {"any": "", "20s": "in their 20s", "30s-40s": "in their 30s to 40s", "50+": "aged 50 or over"},
+}
+
+
+def people_prompt(b: dict) -> str:
+    """One sentence for scene prompts: who appears, from the brand kit's audience settings."""
+    who = PEOPLE["gender"].get(b.get("people_gender") or "any", "")
+    age = PEOPLE["age"].get(b.get("people_age") or "any", "")
+    style = PEOPLE["style"].get(b.get("people_style") or "", "")
+    notes = (b.get("people_notes") or "").strip().rstrip(".")
+    if not (who or age or style or notes):
+        return ""
+    subj = " ".join(x for x in (who or "the person", age) if x)
+    out = f"When a person or hands appear, they belong to {subj}"
+    if style:
+        out += f", {style}"
+    if notes:
+        out += f". {notes[0].upper() + notes[1:]}"
+    return out + "."
+
+
+def people_summary(b: dict) -> str:
+    parts = [b.get("people_gender") or "any gender", b.get("people_age") or "any age", b.get("people_style") or "no style set"]
+    return ", ".join(parts) + (f"; {b['people_notes']}" if b.get("people_notes") else "")
+
+
 # ---------------------------------------------------------------- checks
 
 RISKY = [
@@ -349,6 +400,45 @@ def text_checks(texts: list[str]) -> list[dict]:
     return out
 
 
+def find_text(img: Image.Image) -> list[tuple[int, int, int, int]]:
+    """Boxes of lines that look like printed text or icons with captions (MSER glyphs in a row).
+
+    A heuristic, not OCR: it catches supplier watermarks, spec call-outs and badges; it can also flag the
+    product's own printed branding, which Amazon allows on the product itself.
+    """
+    g = np.asarray(img.convert("L").resize((1000, 1000)))
+    mser = cv2.MSER_create(5, 30, 2500)
+    regions, boxes = mser.detectRegions(g)
+    glyphs = []
+    for (x, y, w, h) in boxes:
+        if 8 <= h <= 60 and 0.15 <= w / h <= 1.3:
+            patch = g[y:y + h, x:x + w]
+            if patch.std() > 35:                     # ink on a ground, not soft shading
+                glyphs.append((x, y, w, h))
+    glyphs = sorted(set(glyphs), key=lambda b: (b[1] // 10, b[0]))
+    lines, used = [], set()
+    for i, a in enumerate(glyphs):
+        if i in used:
+            continue
+        row = [a]
+        for j in range(i + 1, len(glyphs)):
+            b = glyphs[j]
+            if j in used:
+                continue
+            last = row[-1]
+            same_h = abs(b[3] - a[3]) <= max(4, a[3] * 0.35)
+            same_y = abs((b[1] + b[3] / 2) - (a[1] + a[3] / 2)) <= a[3] * 0.4
+            near = 0 <= b[0] - (last[0] + last[2]) <= a[3] * 1.2
+            if same_h and same_y and near:
+                row.append(b)
+                used.add(j)
+        if len(row) >= 4:
+            x0 = min(r[0] for r in row); y0 = min(r[1] for r in row)
+            x1 = max(r[0] + r[2] for r in row); y1 = max(r[1] + r[3] for r in row)
+            lines.append((x0 * 2, y0 * 2, (x1 - x0) * 2, (y1 - y0) * 2))
+    return lines
+
+
 def main_checks(img: Image.Image, notes: dict, source_generated: bool) -> list[dict]:
     a = np.asarray(img)
     edge = np.concatenate([a[:20].reshape(-1, 3), a[-20:].reshape(-1, 3), a[:, :20].reshape(-1, 3), a[:, -20:].reshape(-1, 3)])
@@ -362,5 +452,12 @@ def main_checks(img: Image.Image, notes: dict, source_generated: bool) -> list[d
         out.append({"level": "warn", "text": "The source background was uneven: check the cut-out edge closely at 100%."})
     if source_generated:
         out.append({"level": "block", "text": "The main image must be a real photo of the product, not a generated one."})
-    out.append({"level": "info", "text": "Check by eye: no text, logos you don't own, badges, props or extra items in the frame."})
+    txt = find_text(img)
+    if txt:
+        x, y, w, h = txt[0]
+        out.append({"level": "warn", "text": f"Looks like text in {len(txt)} place(s), e.g. near x {x}, y {y}. Remove watermarks, "
+                                             "captions and badges; the product's own printed branding is fine."})
+    else:
+        out.append({"level": "ok", "text": "No text or captions found in the image."})
+    out.append({"level": "info", "text": "Check by eye: no logos you don't own, props or extra items in the frame."})
     return out

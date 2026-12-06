@@ -446,7 +446,7 @@
   <form method="dialog" class="inline gap"><button class="btn ghost">Close</button></form>
 </dialog>
 
-<dialog id="kit">
+<dialog id="kit" class="wide">
   <form method="dialog" id="kitForm">
     <h2>Brand kit</h2>
     <p class="sub">Used for the studio's look, end cards and AI labels on delivered files.</p>
@@ -458,6 +458,27 @@
       <label>Accent <input type="color" id="kAccent"></label>
     </div>
     <label class="drop wide"><input type="file" id="kLogo" accept="image/png,image/jpeg,image/webp"><span class="drop-text"><b id="kLogoName">Logo (PNG with transparency)</b><small>Shown on end cards</small></span></label>
+
+    <h3 class="kit-h">Listing images</h3>
+    <p class="sub">Fonts and colours for Amazon listing images. Empty font slots use Cormorant Garamond (headlines) and Jost (text).</p>
+    <div class="row two">
+      <div class="fontslot"><label class="drop wide"><input type="file" id="kFontD" accept=".ttf,.otf"><span class="drop-text"><b>Headline font</b><small id="kFontDName">Cormorant Garamond (built in)</small></span></label><button type="button" class="linkbtn" id="kFontDReset">Use built-in</button></div>
+      <div class="fontslot"><label class="drop wide"><input type="file" id="kFontT" accept=".ttf,.otf"><span class="drop-text"><b>Text font</b><small id="kFontTName">Jost (built in)</small></span></label><button type="button" class="linkbtn" id="kFontTReset">Use built-in</button></div>
+    </div>
+    <div class="row two">
+      <label>Background <input type="color" id="kPaper"></label>
+      <label>Text colour <input type="color" id="kInk"></label>
+    </div>
+
+    <h3 class="kit-h">People in the scenes</h3>
+    <p class="sub">Who appears in generated scenes, hands included. Set it once for the brand; a template can override it for one run.</p>
+    <div class="row three">
+      <label>Who <select id="kGender"><option value="any">Anyone</option><option value="men">Men</option><option value="women">Women</option><option value="mixed">Men and women</option></select></label>
+      <label>Age <select id="kAge"><option value="any">Any</option><option value="20s">20s</option><option value="30s-40s">30s to 40s</option><option value="50+">50 and over</option></select></label>
+      <label>Style <select id="kStyle"><option value="">Not set</option><option value="refined">Refined, well groomed</option><option value="casual">Relaxed casual</option><option value="minimal">Minimal, monochrome</option><option value="sporty">Active, sporty</option><option value="rugged">Outdoorsy, rugged</option></select></label>
+    </div>
+    <label>More about them <small>(optional)</small><textarea id="kPeopleNotes" rows="2" maxlength="300" placeholder="e.g. neutral styling a woman would also like; no wedding ring; slim steel watch"></textarea></label>
+    <p class="sub kit-prompt" id="kPeoplePrompt"></p>
     <div class="inline gap"><button type="button" class="btn" id="kSave">Save</button><button class="btn ghost">Close</button></div>
   </form>
 </dialog>

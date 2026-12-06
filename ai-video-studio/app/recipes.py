@@ -329,14 +329,23 @@ def _report(lines: list[dict]) -> str:
 
 LISTING_LOOK = ("Premium brand photography for an online store: styled, calm and aspirational. Everything in frame "
                 "is clean, new and well kept: spotless surfaces, freshly washed and polished car paint, tidy room, "
-                "neat manicured hands, no clutter, dust, scratches or wear. Soft natural light, restrained neutral "
+                "neat, well-kept hands, no clutter, dust, scratches or wear. Soft natural light, restrained neutral "
                 "colours, shallow depth of field")
 
 
 async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
     name, project = f["product_name"].strip(), f.get("project_code", "")
     brand, logo = ctx.act["brand"]()
-    st = listing.Style(brand, logo)
+    fonts = {}
+    for k in ("display", "text"):
+        aid = brand.get(f"font_{k}")
+        if aid:
+            try:
+                fonts[k] = assets.get(aid)["path"]
+            except Exception:  # noqa: BLE001 - a deleted font falls back to the bundled one
+                pass
+    st = listing.Style(brand, logo, fonts)
+    people = listing.people_prompt(brand) if not f.get("people") else f["people"].strip().rstrip(".") + "."
     photo = assets.get(f["product_photo"])
     origin = f"run:{ctx.run['id']}"
     feats = _features(f.get("features"))
@@ -360,8 +369,8 @@ async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
     if f.get("generate_scenes"):
         refs = [{"asset": f["product_photo"], "tag": "product", "person": False}]
         # Art direction: without it the model defaults to "realistic", i.e. dusty cars and worn tables.
-        look = ((f.get("look") or LISTING_LOOK).strip().rstrip(".") + ". The product exactly as in the reference "
-                "image: same shape, colour, materials and hardware. No text, no logos, no watermarks")
+        look = ((f.get("look") or LISTING_LOOK).strip().rstrip(".") + ". " + people + " The product exactly as in the "
+                "reference image: same shape, colour, materials and hardware. No text, no logos, no watermarks")
         prompts = []
         if not scene["life"]:
             prompts.append(("life", f"{name} in a calm, well-styled home setting where it would really be used, "
@@ -445,6 +454,7 @@ RECIPES = {
             {"id": "size_photo", "type": "image", "label": "Photo for the size image (closed, front-on; optional)"},
             {"id": "size_headline", "type": "text", "label": "Size headline (optional)", "placeholder": "Sized for keys, phones and cards."},
             {"id": "generate_scenes", "type": "checkbox", "label": "Generate the lifestyle and step scenes (about 7 credits each)"},
+            {"id": "people", "type": "people", "label": "People in the scenes"},
             {"id": "look", "type": "textarea", "label": "Look for generated scenes (optional; a moodboard's look notes are added too)", "placeholder": "Premium and clean: spotless surfaces, polished car, tidy room, soft natural light"},
         ],
         "run": run_amazon_listing,

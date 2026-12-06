@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import assets, boards, checks, finishing, media, mixing, recipes, store, worker
+from . import assets, boards, checks, finishing, listing, media, mixing, recipes, store, worker
 from .config import BRAND, DATA, INPUTS, OUTPUTS, ROOT, RUNWAY, TASKS
 from .providers import PROVIDERS, pick
 
@@ -197,6 +197,12 @@ class BrandReq(BaseModel):
     disclosure_text: str | None = Field(None, max_length=40)
     listing_paper: str | None = Field(None, pattern="^#[0-9a-fA-F]{6}$")
     listing_ink: str | None = Field(None, pattern="^#[0-9a-fA-F]{6}$")
+    font_display: str | None = None    # asset id of a .ttf/.otf; "" = bundled
+    font_text: str | None = None
+    people_gender: str | None = Field(None, pattern="^(any|men|women|mixed)$")
+    people_age: str | None = Field(None, pattern="^(any|20s|30s-40s|50\\+)$")
+    people_style: str | None = Field(None, pattern="^(|refined|casual|sporty|rugged|minimal)$")
+    people_notes: str | None = Field(None, max_length=300)
     logo: str | None = None           # asset id; "" removes it
 
 
@@ -498,6 +504,14 @@ def get_brand():
             b["logo_url"] = assets.get(b["logo"])["url"]
         except HTTPException:
             b["logo"] = None
+    for k in ("font_display", "font_text"):
+        if b.get(k):
+            try:
+                b[k + "_name"] = assets.get(b[k]).get("family")
+            except HTTPException:
+                b[k] = None
+    b["people_summary"] = listing.people_summary(b)
+    b["people_prompt"] = listing.people_prompt(b)
     return b
 
 
@@ -510,6 +524,9 @@ def put_brand(req: BrandReq):
             raise HTTPException(400, "The logo must be an image (PNG with transparency works best).")
     elif "logo" in upd:
         upd["logo"] = None
+    for k in ("font_display", "font_text"):
+        if upd.get(k) and assets.get(upd[k])["kind"] != "font":
+            raise HTTPException(400, "Fonts must be .ttf or .otf files.")
     BRAND_FILE.write_text(json.dumps({**cur, **upd}))
     return get_brand()
 
