@@ -1,0 +1,216 @@
+/* Korean / English switch.
+   The page is written in English; this file swaps visible text for Korean by exact match (plus a few
+   patterns for numbers), and watches the page so text added later is translated too. The English
+   original is kept, so switching back is exact. Values the app reads stay English: a chip keeps its
+   English text in data-en, an <option> without a value gets its English text as the value, and
+   prompts, scripts and file names are never touched. */
+(() => {
+  const KO = {
+    'AI video studio': 'AI 영상 스튜디오',
+    'Templates': '템플릿', 'Dance & motion': '댄스·모션', 'Images': '이미지', 'Audio': '오디오', 'Video': '영상',
+    'Edit a video': '영상 편집', 'Brand kit': '브랜드 키트', 'Task type': '작업 종류',
+    // templates
+    'Pick a finished flow, fill a few fields and it runs every step on its own: shots, edit, sound, formats. Each step lands in the library, so you can redo any part.':
+      '완성된 흐름을 고르고 몇 칸만 채우면 샷, 편집, 사운드, 포맷까지 알아서 진행해요. 단계마다 라이브러리에 남아서 어느 부분이든 다시 만들 수 있어요.',
+    'Product launch film': '제품 런칭 영상', 'about 14 s, 9:16 + 1:1 + 16:9': '약 14초, 9:16 + 1:1 + 16:9',
+    'Three moving shots from one product photo, edited together with music and a voiceover line, delivered in three formats. Optional language versions.':
+      '제품 사진 한 장으로 움직이는 샷 3개를 만들고, 음악과 내레이션을 붙여 세 가지 비율로 납품해요. 언어 버전도 선택할 수 있어요.',
+    'Social 3-cut': '소셜 3컷', 'about 12 s, 9:16 + 4:5': '약 12초, 9:16 + 4:5',
+    'Three quick shots from three prompts, cut on the beat to a music bed.': '프롬프트 3개로 짧은 샷 3개를 만들어 음악 비트에 맞춰 잘라요.',
+    'Dance challenge': '댄스 챌린지', 'the dance segment, 9:16': '댄스 구간 길이, 9:16',
+    'A person from one photo performs a dance from a reference video, with the song. Runs a 3-second test first so a rejected clip costs little.':
+      '사진 속 인물이 레퍼런스 영상의 춤을 노래와 함께 춰요. 먼저 3초 테스트를 돌려서 거절돼도 비용이 적어요.',
+    'Lookbook stills': '룩북 이미지', '4 images': '이미지 4장',
+    'The same product or person in up to four scenes, consistent across all of them. Optional 2× upscale.':
+      '같은 제품이나 인물을 최대 4개 장면에 일관되게 담아요. 2배 업스케일도 선택할 수 있어요.',
+    'Talking-head localisation': '인터뷰 영상 현지화', 'one dub per language': '언어마다 더빙 1개',
+    'Someone speaking to camera, dubbed into several languages in their own voice.': '카메라를 보고 말하는 영상을 본인 목소리 그대로 여러 언어로 더빙해요.',
+    'Run template': '템플릿 실행', 'Template runs': '템플릿 실행 기록',
+    // dance
+    'New dance video': '새 댄스 영상',
+    'A photo of a person plus a reference dance video. The person performs the reference moves, with the song.':
+      '인물 사진과 레퍼런스 댄스 영상을 넣으면, 사진 속 인물이 노래에 맞춰 그 춤을 춰요.',
+    'Person': '인물', 'Add a photo': '사진 추가', 'Camera original, full body, face clear, hands empty': '원본 사진, 전신, 얼굴이 잘 보이고 손은 비어 있게',
+    'Clean up the photo': '사진 정리', '(about $0.11)': '(약 $0.11)', 'Clean up': '정리하기',
+    'e.g. remove the laundry rack and toys, empty hands': '예: 빨래 건조대와 장난감 지우기, 손에 든 것 지우기',
+    'Reference dance': '레퍼런스 댄스', 'Add a dance video': '댄스 영상 추가',
+    "One dancer, front-on, full body. Screen recordings are fine: the phone's buttons are cropped off.":
+      '한 명이 정면에서 전신으로 추는 영상. 화면 녹화도 괜찮아요. 폰 버튼은 잘라내요.',
+    'Start': '시작', 'End': '끝', 'Start here': '여기서 시작', 'End here': '여기서 끝', 'Reset crop': '크롭 초기화',
+    'Crop (the pink box is what the model sees)': '크롭 (분홍 상자가 모델이 보는 영역)',
+    'Left': '왼쪽', 'Top': '위', 'Width': '너비', 'Height': '높이',
+    'Generate': '생성', 'Model': '모델', 'Auto': '자동', 'Project code': '프로젝트 코드', 'Optional': '선택',
+    'Copy full-body movement': '전신 움직임 따라하기', 'Expression intensity': '표정 강도',
+    'Test 3 s first (a cheap check that the vendor accepts this reference)': '3초 테스트 먼저 (업체가 이 레퍼런스를 받아주는지 싸게 확인)',
+    'Add a photo and a dance video to see the cost.': '사진과 댄스 영상을 넣으면 비용이 보여요.',
+    'Mock (offline demo)': '모의 실행 (오프라인 데모)', 'Offline demo.': '오프라인 데모.',
+    'Demo only: returns the input unchanged.': '데모 전용: 입력을 그대로 돌려줘요.',
+    // images
+    'New images': '새 이미지',
+    'Explore an idea four images at a time, keep products and people consistent with references, then vary, upscale or animate the best.':
+      '아이디어를 4장씩 탐색하고, 레퍼런스로 제품과 인물을 일관되게 유지한 다음, 좋은 것을 변형·업스케일·영상으로 만들어요.',
+    'Describe the image': '이미지 설명', 'Packshot': '제품 컷', 'Poster with headline': '헤드라인 포스터', 'Lifestyle': '라이프스타일',
+    'Portrait': '인물', 'Flat lay': '플랫레이', 'Moodboard tile': '무드보드 타일',
+    'References': '레퍼런스', '(optional)': '(선택)',
+    'Up to 4. Mark people as "Person" so their face stays the same.': '최대 4장. 사람은 "인물"로 표시해야 얼굴이 유지돼요.',
+    'Add reference images': '레퍼런스 이미지 추가',
+    'Shape': '비율', 'Vertical 9:16': '세로 9:16', 'Portrait 3:4': '세로 3:4', 'Square 1:1': '정사각 1:1', 'Landscape 4:3': '가로 4:3',
+    'Wide 16:9': '와이드 16:9', 'Landscape 16:9': '가로 16:9', 'Quality': '품질', 'Moodboard': '무드보드', 'None': '없음', 'Manage boards': '보드 관리',
+    'Generate images': '이미지 생성',
+    // audio
+    'Voiceovers in 49 voices, music and sound effects. Mix them onto any clip from the Sound button in the monitor.':
+      '49가지 목소리의 내레이션, 음악, 효과음을 만들어요. 모니터의 사운드 버튼으로 어떤 클립에든 섞을 수 있어요.',
+    'Voiceover': '내레이션', 'Music': '음악', 'Sound effect': '효과음', 'Script': '대본', 'Voice': '목소리', 'Speed': '속도', 'Language': '언어',
+    'English': '영어', 'Korean': '한국어', 'French': '프랑스어', 'German': '독일어', 'Spanish': '스페인어', 'Italian': '이탈리아어', 'Dutch': '네덜란드어',
+    'Portuguese': '포르투갈어', 'Polish': '폴란드어', 'Swedish': '스웨덴어', 'Japanese': '일본어', 'Chinese': '중국어', 'Danish': '덴마크어',
+    'Finnish': '핀란드어', 'Czech': '체코어', 'Slovak': '슬로바키아어', 'Romanian': '루마니아어', 'Bulgarian': '불가리아어', 'Croatian': '크로아티아어',
+    'Greek': '그리스어', 'Ukrainian': '우크라이나어', 'Russian': '러시아어', 'Turkish': '터키어', 'Arabic': '아랍어', 'Hindi': '힌디어', 'Tamil': '타밀어',
+    'Indonesian': '인도네시아어', 'Malay': '말레이어', 'Filipino': '필리핀어',
+    'Expressive model: add tags like [whispers], [laughs] or [pause] in the script.': '표현력 모델: 대본에 [whispers], [laughs], [pause] 같은 태그를 넣을 수 있어요.',
+    'Describe the track': '음악 설명', 'Uplifting brand': '밝은 브랜드', 'Luxury': '럭셔리', 'Tech product': '테크 제품', 'Lo-fi social': '로파이 소셜', 'Epic reveal': '웅장한 공개',
+    'Describe genre, mood, instruments and tempo. Artist or song names are rejected by the model.': '장르, 분위기, 악기, 템포를 적어주세요. 가수나 곡 이름은 모델이 거부해요.',
+    'Length': '길이', 'Instrumental (no vocals)': '연주곡 (보컬 없음)', 'Describe the sound': '소리 설명', 'Seamless loop': '끊김 없는 루프',
+    'Versions': '버전 수', 'Generate audio': '오디오 생성',
+    // video
+    'New video from a prompt': '프롬프트로 새 영상', 'Describe a shot, optionally with a still as the first frame.': '샷을 설명하세요. 원하면 첫 프레임으로 쓸 이미지를 넣을 수 있어요.',
+    'Describe the shot': '샷 설명', 'Product hero': '제품 히어로', 'Beauty': '뷰티', 'Food': '푸드', 'Fashion': '패션', 'Automotive': '자동차',
+    'Lifestyle social': '라이프스타일 소셜', 'Architecture': '건축', 'Shot presets': '샷 프리셋',
+    'Subject': '피사체', 'Action': '동작', 'Setting': '장소', 'Camera': '카메라', 'Light': '조명', 'Lens / look': '렌즈 / 룩', 'Style': '스타일',
+    'Static, locked-off': '고정 샷', 'Slow push-in': '천천히 다가가기', 'Slow pull-out': '천천히 물러나기', 'Orbit around the subject': '피사체 주위 회전',
+    'Dolly left to right': '왼쪽에서 오른쪽 달리', 'Crane up, rising reveal': '크레인 업, 위로 올라가며 공개', 'Handheld, natural sway': '핸드헬드, 자연스러운 흔들림',
+    'Top-down overhead': '위에서 내려다보기', 'Low angle, looking up': '로우 앵글, 올려다보기', 'Tracking alongside': '나란히 따라가기',
+    'Soft studio light': '부드러운 스튜디오 조명', 'Rim light, dark background': '림 라이트, 어두운 배경', 'Golden hour sun': '골든아워 햇빛',
+    'Overcast daylight': '흐린 날 자연광', 'Neon night, coloured reflections': '네온 야경, 색 반사', 'High-key, bright and clean': '하이키, 밝고 깨끗하게',
+    'Low-key, dramatic shadows': '로우키, 극적인 그림자', 'Window light, soft and warm': '창가 빛, 부드럽고 따뜻하게',
+    '35mm, natural perspective': '35mm, 자연스러운 원근', '24mm wide': '24mm 광각', '85mm portrait, creamy background': '85mm 인물, 부드러운 배경 흐림',
+    '100mm macro, extreme detail': '100mm 매크로, 극세밀', 'Anamorphic, cinematic flares': '아나모픽, 시네마틱 플레어',
+    'Premium commercial, clean': '프리미엄 광고, 깔끔하게', 'Cinematic, 35mm film grain': '시네마틱, 35mm 필름 그레인', 'Editorial fashion': '에디토리얼 패션',
+    'Documentary, authentic': '다큐멘터리, 자연스럽게', 'Pastel and airy': '파스텔, 가볍게', 'Moody and dark': '무디하고 어둡게', 'Vibrant social, punchy colour': '선명한 소셜, 강한 색감',
+    'Prompt sent to the model (edit freely)': '모델에 보내는 프롬프트 (자유롭게 수정)',
+    'Write what the camera sees: subject, action, setting, light, camera move.': '카메라에 보이는 것을 적으세요: 피사체, 동작, 장소, 조명, 카메라 움직임.',
+    'First frame': '첫 프레임', 'Add a still to animate': '움직일 이미지 추가', 'Without one, the video is made from the prompt alone.': '없으면 프롬프트만으로 영상을 만들어요.',
+    'Remove the still': '이미지 빼기', 'Frame': '화면 비율', 'Takes': '테이크 수', 'Generate sound (Veo doubles the price)': '소리도 생성 (Veo는 가격 2배)',
+    // edit
+    'Change an existing clip with a written instruction: time of day, objects, clothes, style.': '글로 지시해서 기존 클립을 바꿔요: 시간대, 사물, 옷, 스타일.',
+    'Video to edit': '편집할 영상', 'Add a video': '영상 추가', '2 to 30 seconds is edited. The sound is kept and put back.': '2~30초 구간을 편집해요. 원래 소리는 그대로 다시 붙여요.',
+    'What should change': '바꿀 내용', 'Make it night with warm street lights': '따뜻한 가로등이 켜진 밤으로', 'Change the season to snowy winter': '눈 내린 겨울로',
+    'Remove the logo': '로고 지우기', 'Make it look like 35mm film': '35mm 필름 느낌으로', 'Change the jacket to red': '재킷을 빨간색으로',
+    'Edit': '편집', 'Add a video to see the cost.': '영상을 넣으면 비용이 보여요.', 'Edit video': '영상 편집하기',
+    // monitor
+    'Monitor': '모니터', 'Reference': '레퍼런스', 'Reference (what the model saw)': '레퍼런스 (모델이 본 화면)', 'Result appears here': '결과가 여기 나와요', 'Result': '결과',
+    'Review status': '검수 상태', 'Draft': '초안', 'In review': '검수 중', 'Approved': '승인', 'Rejected': '반려', 'Star': '별표',
+    'Note for the team (saved automatically)': '팀 메모 (자동 저장)',
+    'Continue this shot': '이 샷 이어 만들기', 'Sound': '사운드', 'Upscale': '업스케일', 'Deliver': '납품', 'Add to edit': '편집에 추가', 'Add to board': '보드에 추가',
+    'Download': '다운로드', 'Vary (4 more like this)': '변형 (비슷한 것 4장 더)', 'Upscale 2×': '2배 업스케일', 'Animate': '영상으로 만들기', 'Use as reference': '레퍼런스로 쓰기',
+    'Board': '보드', 'Role': '역할', 'Create a board first': '먼저 보드를 만드세요', 'Product': '제품', 'Location': '장소', 'Add': '추가',
+    "Starts the next shot from this clip's last frame, so the scene carries on.": '이 클립의 마지막 프레임에서 다음 샷을 시작해서 장면이 이어져요.',
+    'What happens next, e.g. the camera rises to reveal the city skyline': '다음에 일어날 일, 예: 카메라가 올라가며 도시 스카이라인이 드러남',
+    '1 take': '1 테이크', '2 takes': '2 테이크', 'Make next shot': '다음 샷 만들기',
+    'Mix voice, music and effects': '목소리, 음악, 효과음 믹스', '+ Voiceover': '+ 내레이션', '+ Music': '+ 음악', '+ Sound effect': '+ 효과음', 'Upload audio': '오디오 올리기',
+    "Clip's own sound": '클립 원래 소리', 'Lower music under the voice': '목소리 나올 때 음악 줄이기', 'Mix': '믹스',
+    'Make voiceovers and music in the Audio tab; they appear here to pick from.': '오디오 탭에서 내레이션과 음악을 만들면 여기서 고를 수 있어요.',
+    'Make one in the Audio tab': '오디오 탭에서 만드세요',
+    'Sound effects that match the picture': '화면에 맞는 효과음', 'Optional hint, e.g. rain on glass, distant traffic': '선택 힌트, 예: 유리창의 빗소리, 먼 차 소리',
+    'Keep dialogue': '대사 유지', 'Language versions (for ads)': '언어 버전 (광고용)', 'Script in the new language': '새 언어 대본', 'Make language version': '언어 버전 만들기',
+    'Dub into another language': '다른 언어로 더빙',
+    'Best for people speaking on camera. For voiceover spots, use language versions above (it keeps the music clean and the pace natural).':
+      '카메라 앞에서 말하는 영상에 좋아요. 내레이션 광고는 위의 언어 버전을 쓰세요 (음악이 깨끗하고 속도가 자연스러워요).',
+    "Keep the speaker's voice": '화자 목소리 유지', 'Dub': '더빙',
+    'Upscale for delivery': '납품용 업스케일', 'Natural': '자연스럽게', 'Vivid': '선명하게', 'Creativity': '창의성', 'Smoother motion too': '움직임도 부드럽게',
+    'Low creativity keeps faces and products exactly as they are; higher adds invented detail.': '창의성이 낮으면 얼굴과 제품을 그대로 유지하고, 높으면 없던 디테일을 더해요.',
+    'Smooth motion': '부드러운 움직임', 'Convert frame rate': '프레임레이트 변환',
+    'Platform versions with your brand end card and an AI label. A provenance file comes with them.': '브랜드 엔드카드와 AI 표시를 넣은 플랫폼별 버전이에요. 출처 기록 파일이 함께 나와요.',
+    'Fit (blurred fill)': '맞추기 (흐린 배경 채움)', 'Crop to fill': '잘라서 채우기', '"AI-generated" label': '"AI 생성" 표시', 'Brand end card': '브랜드 엔드카드', 'Make versions': '버전 만들기',
+    // library
+    'Library': '라이브러리', 'Usage CSV': '사용 내역 CSV', 'All projects': '모든 프로젝트', 'Any status': '모든 상태', 'All types': '모든 종류',
+    'Dance': '댄스', 'Text / image to video': '텍스트·이미지 → 영상', 'Video edit': '영상 편집', 'Edits': '편집본', 'Photo clean-ups': '사진 정리',
+    'Starred only': '별표만', 'Nothing here yet.': '아직 아무것도 없어요.', 'Project': '프로젝트', 'Type': '종류', 'Format': '포맷',
+    'Crossfade': '크로스페이드', 'Cut': '컷', 'Build edit': '편집본 만들기', 'Clear': '비우기',
+    // spend
+    'Spend': '지출', 'From this studio’s usage log': '이 스튜디오의 사용 기록 기준', 'Spent': '사용액', 'Jobs': '작업', 'Lost on rejected jobs': '거절된 작업 손실',
+    'charged with no output': '결과 없이 과금됨', 'By model': '모델별', 'Nothing yet.': '아직 없어요.', 'By project': '프로젝트별', 'By month': '월별',
+    // boards + kit
+    'Moodboards': '무드보드', 'Create': '만들기', 'New board name': '새 보드 이름', 'Name': '이름', 'Look notes': '룩 노트', 'Picks this board automatically': '이 보드를 자동으로 골라요',
+    'e.g. muted earth tones, soft window light, 35mm film grain, lots of negative space': '예: 차분한 어스톤, 부드러운 창가 빛, 35mm 필름 그레인, 넉넉한 여백',
+    'Images: people and products keep their identity; style and location set the mood. Image models use as many as they accept, people and products first.':
+      '이미지: 인물과 제품은 모습을 유지하고, 스타일과 장소는 분위기를 정해요. 이미지 모델은 받을 수 있는 만큼 쓰고, 인물과 제품을 먼저 써요.',
+    'Add images': '이미지 추가', 'Save': '저장', 'Delete board': '보드 삭제', 'Close': '닫기',
+    'Used for the studio\'s look, end cards and AI labels on delivered files.': '스튜디오 화면, 엔드카드, 납품 파일의 AI 표시에 쓰여요.',
+    'End card line': '엔드카드 문구', 'AI label text': 'AI 표시 문구', 'Main colour': '메인 색', 'Accent': '강조 색',
+    'Logo (PNG with transparency)': '로고 (투명 배경 PNG)', 'Shown on end cards': '엔드카드에 표시돼요',
+    // statuses that come from the server
+    'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',
+  };
+  const PATTERNS = [
+    [/^(.*) \(not set up\)$/, (m, a) => `${a} (설정 안 됨)`],
+    [/^(\d+(?:\.\d+)?) s$/, (m, a) => `${a}초`],
+    [/^(\d[\d,]*) characters$/, (m, a) => `${a}자`],
+    [/^· (\d[\d,]*) characters · about (\d[\d,.]*) credits$/, (m, a, b) => `· ${a}자 · 약 ${b}크레딧`],
+    [/^(\d[\d,.]*) credits$/, (m, a) => `${a}크레딧`],
+    [/^about (\d[\d,.]*) credits$/, (m, a) => `약 ${a}크레딧`],
+    [/^(\d+) succeeded$/, (m, a) => `${a}개 완료`],
+    [/^for (\d+) images? on (.*)$/, (m, a, b) => `${KO[b] || b}에서 이미지 ${a}장`],
+    [/^· (\d+) s on (.*)$/, (m, a, b) => `· ${KO[b] || b}에서 ${a}초`],
+  ];
+  const ATTRS = ['placeholder', 'title', 'aria-label'];
+  const SKIP = 'script,style,textarea,.prompt,.g-text small,[data-no-i18n],#brandName';
+  const orig = new WeakMap();              // text node -> English
+  let lang = 'en';
+  try { lang = localStorage.getItem('studio-lang') || (navigator.language || '').startsWith('ko') && 'ko' || 'en'; } catch {}
+
+  const ko = en => {
+    const t = en.trim(); if (!t) return null;
+    if (KO[t]) return en.replace(t, KO[t]);
+    for (const [re, f] of PATTERNS) { const m = t.match(re); if (m) return en.replace(t, f(...m)); }
+    return null;
+  };
+  function textNode(n) {
+    const p = n.parentElement; if (!p || p.closest(SKIP)) return;
+    let en = orig.get(n);
+    if (en === undefined || (n.nodeValue !== en && n.nodeValue !== ko(en))) { en = n.nodeValue; orig.set(n, en); }   // new text from the app
+    const chip = p.closest('.chip'); if (chip && !chip.dataset.en) chip.dataset.en = en.trim();
+    if (p.tagName === 'OPTION' && !p.hasAttribute('value')) p.setAttribute('value', en.trim());
+    const want = lang === 'ko' ? (ko(en) ?? en) : en;
+    if (n.nodeValue !== want) n.nodeValue = want;
+  }
+  function attrs(el) {
+    if (el.closest(SKIP) && el.tagName !== 'TEXTAREA') return;
+    for (const a of ATTRS) {
+      const key = 'i18n' + a.replace(/-./g, s => s[1].toUpperCase()).replace(/^./, c => c.toUpperCase());
+      const cur = el.getAttribute(a); if (cur == null) continue;
+      let en = el.dataset[key];
+      if (en === undefined || (cur !== en && cur !== ko(en))) { en = cur; el.dataset[key] = en; }
+      const want = lang === 'ko' ? (ko(en) ?? en) : en;
+      if (cur !== want) el.setAttribute(a, want);
+    }
+  }
+  function walk(root) {
+    if (root.nodeType === 3) return textNode(root);
+    if (root.nodeType !== 1) return;
+    attrs(root);
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    let n; while ((n = w.nextNode())) n.nodeType === 3 ? textNode(n) : attrs(n);
+  }
+  function apply() {
+    document.documentElement.lang = lang;
+    walk(document.body);
+    for (const b of document.querySelectorAll('[data-lang-set]')) b.setAttribute('aria-pressed', b.dataset.langSet === lang);
+  }
+  window.studioLang = {
+    get: () => lang,
+    set(l) { lang = l; try { localStorage.setItem('studio-lang', l); } catch {} apply(); },
+  };
+  let busy = false;
+  new MutationObserver(list => {
+    if (busy || lang === 'en') return;
+    busy = true;
+    for (const m of list) {
+      if (m.type === 'characterData') textNode(m.target);
+      else if (m.type === 'attributes') attrs(m.target);
+      else m.addedNodes.forEach(walk);
+    }
+    busy = false;
+  }).observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+  document.addEventListener('click', e => { const b = e.target.closest('[data-lang-set]'); if (b) window.studioLang.set(b.dataset.langSet); });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', apply); else apply();
+})();

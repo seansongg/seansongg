@@ -130,7 +130,7 @@ $('genForm').addEventListener('submit', async e => {
 S.editVid = null;
 const EDIT_IDEAS = ['Make it night with warm street lights', 'Change the season to snowy winter', 'Remove the logo', 'Make it look like 35mm film', 'Change the jacket to red'];
 $('editChips').innerHTML = EDIT_IDEAS.map(t => `<button type="button" class="chip">${esc(t)}</button>`).join('');
-$('editChips').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) { $('editPrompt').value = b.textContent; editReady(); } });
+$('editChips').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) { $('editPrompt').value = b.dataset.en || b.textContent; editReady(); } });
 function eSeg() { return [Number($('eStart').value), Number($('eEnd').value)]; }
 function editReady() { $('editGo').disabled = !(S.editVid && $('editPrompt').value.trim().length >= 3); }
 $('editPrompt').addEventListener('input', editReady);
@@ -390,7 +390,7 @@ function compose() {
 }
 $('presetChips').addEventListener('click', e => {
   const b = e.target.closest('.chip'); if (!b) return;
-  const p = PRESETS[b.textContent];
+  const p = PRESETS[b.dataset.en || b.textContent];
   $('bSubject').value = p.s; $('bAction').value = p.a; $('bSetting').value = p.set;
   $('bCamera').value = p.c; $('bLight').value = p.l; $('bLens').value = p.n; $('bStyle').value = p.st;
   for (const c of $('presetChips').children) c.classList.toggle('on', c === b);
@@ -410,7 +410,7 @@ const STARTERS = {
   'Moodboard tile': '[theme] mood: textures, colours and objects, cinematic still, film grain',
 };
 $('imgStarters').innerHTML = Object.keys(STARTERS).map(k => `<button type="button" class="chip">${esc(k)}</button>`).join('');
-$('imgStarters').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) { $('imgPrompt').value = STARTERS[b.textContent]; $('imgPrompt').focus(); } });
+$('imgStarters').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) { $('imgPrompt').value = STARTERS[b.dataset.en || b.textContent]; $('imgPrompt').focus(); } });
 function imgProv() { return chosen('imgProvider', 'image_gen'); }
 function imgOptions() {
   const p = imgProv(); if (!p) return;
@@ -523,7 +523,7 @@ function audSetup() {
   $('dubLang').innerHTML = Object.entries(langs).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('');
   audEstimate();
 }
-$('musicStarters').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) { $('audMusicPrompt').value = MUSIC_STARTERS[b.textContent]; audEstimate(); } });
+$('musicStarters').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) { $('audMusicPrompt').value = MUSIC_STARTERS[b.dataset.en || b.textContent]; audEstimate(); } });
 $('audKind').addEventListener('click', e => {
   const b = e.target.closest('button[data-k]'); if (!b) return;
   S.audKind = b.dataset.k;
