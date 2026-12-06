@@ -959,7 +959,9 @@ def _quote(rid: str, f: dict) -> dict:
         lines.append((f"Full {secs:.0f} s", est("performance", {}, {"reference_seconds": secs}).credits))
     elif rid == "amazon_listing":
         if f.get("generate_scenes"):
-            n = (0 if f.get("lifestyle_photo") else 1) + len([x for x in (f.get("steps") or "").splitlines() if x.strip()][:3])
+            life = f.get("make_lifestyle", True) is not False and not f.get("lifestyle_photo")
+            steps = [x for x in (f.get("steps") or "").splitlines() if x.strip()][:3] if f.get("make_steps", True) is not False else []
+            n = int(life) + len(steps)
             if n:
                 lines.append((f"{n} scenes", n * est("image_gen", {"refs": [{}]}).credits))
         lines.append(("Layouts and checks (local)", 0))

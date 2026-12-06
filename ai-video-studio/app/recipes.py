@@ -348,8 +348,10 @@ async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
     people = listing.people_prompt(brand) if not f.get("people") else f["people"].strip().rstrip(".") + "."
     photo = assets.get(f["product_photo"])
     origin = f"run:{ctx.run['id']}"
-    feats = _features(f.get("features"))
-    caps = _lines(f.get("steps"))[:3]
+    on = lambda k: f.get(k, True) is not False
+    feats = _features(f.get("features")) if on("make_benefits") else []
+    caps = _lines(f.get("steps"))[:3] if on("make_steps") else []
+    make_life = on("make_lifestyle")
     texts = [f.get(k, "") for k in ("life_headline", "life_line", "feat_headline", "feat_sub", "feat_footer",
                                     "steps_headline", "steps_closing")] + [x["title"] + " " + x["body"] for x in feats] + caps
 
@@ -372,7 +374,7 @@ async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
         look = ((f.get("look") or LISTING_LOOK).strip().rstrip(".") + ". " + people + " The product exactly as in the "
                 "reference image: same shape, colour, materials and hardware. No text, no logos, no watermarks")
         prompts = []
-        if not scene["life"]:
+        if make_life and not scene["life"]:
             prompts.append(("life", f"{name} in a calm, well-styled home setting where it would really be used, "
                                      f"seen whole, {look}"))
         for i, c in enumerate(caps):
@@ -403,7 +405,7 @@ async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
         _save_img(ctx, img, "2 Benefits", origin)
         ctx.done(s)
 
-    if scene["life"]:
+    if make_life and scene["life"]:
         s = ctx.step("Lifestyle image")
         img = await asyncio.to_thread(listing.lifestyle, Path(assets.get(scene["life"])["path"]), st,
                                       f.get("life_headline") or name, f.get("life_line", ""))
@@ -419,7 +421,7 @@ async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
         _save_img(ctx, img, "4 How to use", origin)
         ctx.done(s)
 
-    size = _size(f.get("size", ""))
+    size = _size(f.get("size", "")) if on("make_size") else []
     if len(size) >= 2:
         s = ctx.step("Size image")
         src = assets.get(f.get("size_photo") or f["product_photo"])
@@ -456,6 +458,20 @@ RECIPES = {
             {"id": "generate_scenes", "type": "checkbox", "label": "Generate the lifestyle and step scenes (about 7 credits each)"},
             {"id": "people", "type": "people", "label": "People in the scenes"},
             {"id": "look", "type": "textarea", "label": "Look for generated scenes (optional; a moodboard's look notes are added too)", "placeholder": "Premium and clean: spotless surfaces, polished car, tidy room, soft natural light"},
+        ],
+        "sections": [
+            {"id": "product", "title": "Product", "hint": "The real photo becomes the main image on pure white.",
+             "fields": ["product_photo", "product_name"]},
+            {"id": "benefits", "title": "Benefits image", "hint": "Your photo with up to four numbered benefits.",
+             "toggle": "make_benefits", "fields": ["features", "feat_headline", "feat_footer"]},
+            {"id": "lifestyle", "title": "Lifestyle image", "hint": "A scene with a headline. Add a photo or let the studio make one.",
+             "toggle": "make_lifestyle", "fields": ["life_headline", "life_line", "lifestyle_photo"]},
+            {"id": "steps", "title": "How-to image", "hint": "Three numbered steps with pictures.",
+             "toggle": "make_steps", "fields": ["steps_headline", "steps_sub", "steps", "steps_closing", "steps_footnote"]},
+            {"id": "size", "title": "Size image", "hint": "The product cut out with its measurements.",
+             "toggle": "make_size", "fields": ["size", "size_headline", "size_photo"]},
+            {"id": "scenes", "title": "Scenes and people", "hint": "Only used when the studio generates pictures.",
+             "fields": ["generate_scenes", "people", "look"]},
         ],
         "run": run_amazon_listing,
     },
@@ -522,4 +538,5 @@ RECIPES = {
 
 
 def catalogue() -> list[dict]:
-    return [{"id": k, **{x: v[x] for x in ("title", "length", "what", "fields")}} for k, v in RECIPES.items()]
+    return [{"id": k, **{x: v[x] for x in ("title", "length", "what", "fields")}, "sections": v.get("sections")}
+            for k, v in RECIPES.items()]

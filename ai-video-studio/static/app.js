@@ -66,7 +66,7 @@ function setMode(mode) {
   const m = MODES[mode]; if (!m) return;
   for (const [k, v] of Object.entries(MODES)) $(v.form).hidden = k !== mode;
   $('composeTitle').textContent = m.title; $('composeHint').textContent = m.hint;
-  document.body.dataset.mode = mode;
+  document.body.dataset.mode = mode; document.body.classList.remove('tpl-view');
   for (const b of $('taskTabs').querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.mode === mode);
   try { history.replaceState(null, '', '#' + m.hash); } catch {}
 }
@@ -663,7 +663,7 @@ function pickTpl(id) {
   const voices = (S.cfg.providers.find(p => p.tasks.includes('tts') && p.available && p.id !== 'mock') || S.cfg.providers.find(p => p.tasks.includes('tts')))?.options?.tts?.voices || ['Maya'];
   const langs = (S.cfg.providers.find(p => p.tasks.includes('dub') && p.available && p.id !== 'mock') || S.cfg.providers.find(p => p.tasks.includes('dub')))?.options?.dub?.languages || {};
   const langOpts = Object.entries(langs).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('');
-  $('tplFields').innerHTML = S.tpl.fields.map(f => {
+  const field = f => {
     const req = f.required ? ' <small>(required)</small>' : '';
     if (f.type === 'image' || f.type === 'video') return `<label class="drop wide tf" data-id="${f.id}"><input type="file" accept="${f.type === 'image' ? 'image/jpeg,image/png,image/webp' : 'video/*'}"><span class="drop-text"><b>${esc(f.label)}${req}</b><small class="tf-name">Choose a file</small></span></label>`;
     if (f.type === 'textarea') return `<label>${esc(f.label)}${req}<textarea rows="2" data-id="${f.id}" placeholder="${esc(f.placeholder || '')}"></textarea></label>`;
@@ -676,6 +676,19 @@ function pickTpl(id) {
       <textarea rows="2" data-id="${f.id}" placeholder="Only for this run, e.g. a man in his 30s, refined, neutral styling"></textarea></div>`;
     if (f.type === 'languages') return `<div class="langlines" data-id="${f.id}"><p class="sub">${esc(f.label)}</p><ul></ul><button type="button" class="linkbtn addlang">+ Add a language</button><template>${langOpts}</template></div>`;
     return `<label>${esc(f.label)}${req}<input data-id="${f.id}" placeholder="${esc(f.placeholder || '')}"></label>`;
+  };
+  const byId = Object.fromEntries(S.tpl.fields.map(f => [f.id, f]));
+  const secs = S.tpl.sections || [{ id: 'main', title: 'Details', fields: S.tpl.fields.map(f => f.id) }];
+  const wide = f => ['textarea', 'image', 'video', 'langs', 'languages', 'people', 'checkbox'].includes(f.type);
+  $('tplFields').innerHTML = secs.map((sec, i) => {
+    const fs = sec.fields.map(id => byId[id]).filter(Boolean);
+    const need = fs.some(f => f.required);
+    const head = sec.toggle
+      ? `<label class="switch sec-sw"><input type="checkbox" class="sec-toggle" data-id="${esc(sec.toggle)}" checked><span>Make it</span></label>`
+      : need ? '<span class="sec-req">Required</span>' : '';
+    return `<section class="tsec" data-sec="${esc(sec.id)}">
+      <header><span class="sec-n">${i + 1}</span><div><h3>${esc(sec.title)}</h3>${sec.hint ? `<p class="sub">${esc(sec.hint)}</p>` : ''}</div>${head}</header>
+      <div class="tgrid">${fs.map(f => `<div class="tcell ${wide(f) ? 'wide' : ''}">${field(f)}</div>`).join('')}</div></section>`;
   }).join('');
   renderPeople();
   tplQuote();
@@ -690,8 +703,10 @@ async function renderPeople() {
 $('tplFields').addEventListener('click', async e => { if (e.target.classList.contains('ppl-edit')) { await loadKit(); $('kit').showModal(); } });
 function tplValues() {
   const v = { ...S.tplVals };
+  for (const sec of $('tplFields').querySelectorAll('.tsec.off')) for (const el of sec.querySelectorAll('.tgrid [data-id]')) delete v[el.dataset.id];
   for (const el of $('tplFields').querySelectorAll('[data-id]')) {
     const id = el.dataset.id;
+    if (el.closest('.tsec.off') && !el.classList.contains('sec-toggle')) continue;
     if (el.classList.contains('tf')) continue;
     if (el.classList.contains('langs')) v[id] = [...el.querySelectorAll('input:checked')].map(x => x.value);
     else if (el.classList.contains('langlines')) { const o = {}; for (const li of el.querySelectorAll('li')) { const l = li.querySelector('select').value, t = li.querySelector('input').value.trim(); if (t) o[l] = t; } v[id] = o; }
@@ -709,11 +724,23 @@ function tplQuote() {
     if (!S.tpl) return;
     try {
       const q = await post(`/api/templates/${S.tpl.id}/quote`, { fields: tplValues() });
-      $('tplQuote').innerHTML = `<b>about $${q.usd.toFixed(2)}</b> · ${q.lines.map(l => `${esc(l.label)} ${Math.round(l.credits)} cr`).join(' · ')}<br>Editing, mixing and formats are free (done on this machine).`;
+      const miss = tplMissing();
+      $('tplQuote').innerHTML = `<b>about $${q.usd.toFixed(2)}</b> <span>${q.lines.map(l => `${esc(l.label)} ${Math.round(l.credits)} cr`).join(' · ')}</span>`
+        + (miss.length ? `<span class="miss">Still needed: ${miss.map(esc).join(', ')}</span>` : '<span class="ready">Ready to run</span>');
+      $('tplGo').disabled = miss.length > 0;
     } catch (x) { $('tplQuote').textContent = x.message; }
   }, 300);
 }
 $('tplFields').addEventListener('input', tplQuote);
+$('tplFields').addEventListener('change', e => {
+  const t = e.target.closest('.sec-toggle'); if (!t) return;
+  t.closest('.tsec').classList.toggle('off', !t.checked); tplQuote();
+});
+function tplMissing() {
+  if (!S.tpl) return [];
+  const v = tplValues();
+  return S.tpl.fields.filter(f => f.required && !v[f.id]).map(f => f.label.replace(/\s*\(.*\)$/, ''));
+}
 $('tplFields').addEventListener('change', async e => {
   const drop = e.target.closest('.tf');
   if (drop && e.target.files?.[0]) {
@@ -756,7 +783,7 @@ async function refreshRuns() {
       ? `<a class="outimg" href="${esc(o.url)}" target="_blank" rel="noopener"><img src="${esc(o.url)}" alt="" loading="lazy"><span>${esc(o.label)}</span></a>`
       : `<a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.label)}</a>`).join('')}</div>` : ''}</li>`).join('');
 }
-$('runList').addEventListener('click', e => { const b = e.target.closest('.openjob'); if (b) { S.sel = b.dataset.id; S.shown = ''; libKey = ''; refresh(); document.querySelector('.monitor').scrollIntoView({ behavior: 'smooth' }); } });
+$('runList').addEventListener('click', e => { const b = e.target.closest('.openjob'); if (b) { document.body.classList.add('tpl-view'); S.sel = b.dataset.id; S.shown = ''; libKey = ''; refresh(); document.querySelector('.monitor').scrollIntoView({ behavior: 'smooth' }); } });
 
 /* ---------- moodboards ---------- */
 S.boards = []; S.bd = null;
