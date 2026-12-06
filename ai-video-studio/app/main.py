@@ -195,6 +195,8 @@ class BrandReq(BaseModel):
     accent: str | None = Field(None, pattern="^#[0-9a-fA-F]{6}$")
     end_card_text: str | None = Field(None, max_length=80)
     disclosure_text: str | None = Field(None, max_length=40)
+    listing_paper: str | None = Field(None, pattern="^#[0-9a-fA-F]{6}$")
+    listing_ink: str | None = Field(None, pattern="^#[0-9a-fA-F]{6}$")
     logo: str | None = None           # asset id; "" removes it
 
 
@@ -911,6 +913,7 @@ recipes.bind({
     "upscale": lambda jid: upscale(jid, UpscaleReq()),
     "dub": lambda jid, lang: dub(jid, DubReq(lang=lang)),
     "import_video": _import_video,
+    "brand": lambda: (brand(), Path(assets.get(brand()["logo"])["path"]) if brand().get("logo") else None),
 })
 
 
@@ -937,6 +940,12 @@ def _quote(rid: str, f: dict) -> dict:
         secs = max(3.0, float(f.get("end") or 10) - float(f.get("start") or 0))
         lines.append(("3 s test", est("performance", {}, {"reference_seconds": 3}).credits))
         lines.append((f"Full {secs:.0f} s", est("performance", {}, {"reference_seconds": secs}).credits))
+    elif rid == "amazon_listing":
+        if f.get("generate_scenes"):
+            n = (0 if f.get("lifestyle_photo") else 1) + len([x for x in (f.get("steps") or "").splitlines() if x.strip()][:3])
+            if n:
+                lines.append((f"{n} scenes", n * est("image_gen", {"refs": [{}]}).credits))
+        lines.append(("Layouts and checks (local)", 0))
     elif rid == "lookbook":
         n = len([x for x in (f.get("scene1"), f.get("scene2"), f.get("scene3"), f.get("scene4")) if x and x.strip()]) or 4
         lines.append((f"{n} images", n * est("image_gen", {"refs": [{}]}).credits))

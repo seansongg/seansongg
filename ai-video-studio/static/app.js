@@ -725,6 +725,13 @@ $('tplForm').addEventListener('submit', async e => {
   catch (x) { $('tplErr').textContent = x.message; $('tplErr').hidden = false; }
   $('tplGo').disabled = false; $('tplGo').textContent = 'Run template';
 });
+// step notes from checks come as "Level: text | Level: text"; show one line each, coloured by level
+function noteHtml(note) {
+  const parts = String(note).split(' | ');
+  if (parts.length < 2 && !/^(OK|Check|Fix|Note): /.test(note)) return ` <small>${esc(note)}</small>`;
+  return `<ul class="notes">${parts.map(p => { const m = p.match(/^(OK|Check|Fix|Note): (.*)$/); const lv = m ? m[1] : 'Note';
+    return `<li class="n-${lv.toLowerCase()}"><b>${esc(lv)}</b>${esc(m ? m[2] : p)}</li>`; }).join('')}</ul>`;
+}
 const RUN_ST = { running: 'Running', done: 'Done', failed: 'Failed' };
 async function refreshRuns() {
   let runs; try { runs = await api('/api/runs'); } catch { return; }
@@ -732,9 +739,11 @@ async function refreshRuns() {
   const title = id => S.tpls.find(t => t.id === id)?.title || id;
   $('runList').innerHTML = runs.slice(0, 8).map(r => `<li class="run run-${esc(r.status)}">
     <div class="run-head"><b>${esc(title(r.recipe))}</b><span class="status st-${r.status === 'done' ? 'succeeded' : r.status === 'failed' ? 'failed' : 'running'}">${RUN_ST[r.status] || esc(r.status)}</span><small>${when(r.created_at)}${r.project_code ? ' · ' + esc(r.project_code) : ''}</small></div>
-    <ol class="steps">${r.steps.map(s => `<li class="s-${esc(s.status)}"><i></i>${esc(s.title)}${s.note ? ` <small>${esc(s.note)}</small>` : ''}${s.jobs.length ? ` ${s.jobs.map(j => `<button type="button" class="linkbtn openjob" data-id="${esc(j)}">view</button>`).join(' ')}` : ''}</li>`).join('')}</ol>
+    <ol class="steps">${r.steps.map(s => `<li class="s-${esc(s.status)}"><i></i>${esc(s.title)}${s.note ? noteHtml(s.note) : ''}${s.jobs.length ? ` ${s.jobs.map(j => `<button type="button" class="linkbtn openjob" data-id="${esc(j)}">view</button>`).join(' ')}` : ''}</li>`).join('')}</ol>
     ${r.error ? `<p class="err">${esc(r.error)}</p>` : ''}
-    ${r.outputs.length ? `<div class="files">${r.outputs.map(o => `<a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.label)}</a>`).join('')}</div>` : ''}</li>`).join('');
+    ${r.outputs.length ? `<div class="files">${r.outputs.map(o => /\.(jpe?g|png|webp)$/i.test(o.url)
+      ? `<a class="outimg" href="${esc(o.url)}" target="_blank" rel="noopener"><img src="${esc(o.url)}" alt="" loading="lazy"><span>${esc(o.label)}</span></a>`
+      : `<a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.label)}</a>`).join('')}</div>` : ''}</li>`).join('');
 }
 $('runList').addEventListener('click', e => { const b = e.target.closest('.openjob'); if (b) { S.sel = b.dataset.id; S.shown = ''; libKey = ''; refresh(); document.querySelector('.monitor').scrollIntoView({ behavior: 'smooth' }); } });
 

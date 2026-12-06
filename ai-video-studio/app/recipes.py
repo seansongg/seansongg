@@ -8,12 +8,17 @@ The studio's actions are bound from main.py at start-up (bind()), so this module
 main and the API stays the single place where inputs are checked.
 """
 import asyncio
+import os
+import re
 import json
 import traceback
 import uuid
 from datetime import datetime, timezone
 
-from . import assets, store
+import tempfile
+from pathlib import Path
+
+from . import assets, listing, store
 from .providers.audio import DUB_LANGS
 
 ACT: dict = {}            # name -> async callable, filled by bind()
@@ -288,7 +293,143 @@ async def run_localise_talk(ctx: Ctx, f: dict) -> None:
         ctx.done(s)
 
 
+
+def _lines(text: str) -> list[str]:
+    return [x.strip(" -•\t") for x in (text or "").splitlines() if x.strip(" -•\t")]
+
+
+def _features(text: str) -> list[dict]:
+    out = []
+    for ln in _lines(text):
+        t, _, b = ln.partition(":")
+        out.append({"title": t.strip(), "body": b.strip()})
+    return out
+
+
+def _size(text: str) -> list[str]:
+    """'19 x 12 x 7 cm' -> ['19 cm', '12 cm', '7 cm'] (width, depth, height as written)."""
+    unit = (re.search(r"[a-zA-Z\"]+\s*$", text or "") or [""])[0].strip()
+    nums = re.findall(r"\d+(?:[.,]\d+)?", text or "")
+    return [f"{n} {unit}".strip() for n in nums[:3]]
+
+
+def _save_img(ctx: Ctx, img, label: str, origin: str) -> dict:
+    fd, tmp = tempfile.mkstemp(suffix=".jpg")
+    os.close(fd)
+    img.save(tmp, quality=93, subsampling=0)
+    a = assets.register(Path(tmp), origin=origin)
+    ctx.output(label, a["url"])
+    return a
+
+
+def _report(lines: list[dict]) -> str:
+    mark = {"ok": "OK", "warn": "Check", "block": "Fix", "info": "Note"}
+    return " | ".join(f"{mark.get(c['level'], c['level'])}: {c['text']}" for c in lines)
+
+
+async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
+    name, project = f["product_name"].strip(), f.get("project_code", "")
+    brand, logo = ctx.act["brand"]()
+    st = listing.Style(brand, logo)
+    photo = assets.get(f["product_photo"])
+    origin = f"run:{ctx.run['id']}"
+    feats = _features(f.get("features"))
+    caps = _lines(f.get("steps"))[:3]
+    texts = [f.get(k, "") for k in ("life_headline", "life_line", "feat_headline", "feat_sub", "feat_footer",
+                                    "steps_headline", "steps_closing")] + [x["title"] + " " + x["body"] for x in feats] + caps
+
+    s = ctx.step("Check the wording")
+    words = listing.text_checks(texts)
+    ctx.done(s, _report(words) if words else "No risky claims found.")
+
+    s = ctx.step("Main image: product on pure white")
+    img, notes = await asyncio.to_thread(listing.main_image, Path(photo["path"]))
+    _save_img(ctx, img, "1 Main image", origin)
+    ctx.done(s, _report(listing.main_checks(img, notes, bool((photo.get("origin") or "").startswith("job_")))))
+
+    scene = {"life": f.get("lifestyle_photo"), "steps": [f.get("step1_photo"), f.get("step2_photo"), f.get("step3_photo")]}
+    if f.get("generate_scenes"):
+        refs = [{"asset": f["product_photo"], "tag": "product", "person": False}]
+        look = ("premium lifestyle photography, natural light, the product exactly as in the reference image "
+                "(same shape, colour, materials and hardware), no text, no logos, no watermarks")
+        prompts = []
+        if not scene["life"]:
+            prompts.append(("life", f"{name} in a calm, well-styled home setting where it would really be used, "
+                                     f"seen whole, {look}"))
+        for i, c in enumerate(caps):
+            if not scene["steps"][i]:
+                prompts.append((f"step{i}", f"Close-up photo of hands doing this with the {name}: {c}. "
+                                            f"Only the hands show, home setting, {look}"))
+        if prompts:
+            s = ctx.step(f"{len(prompts)} scene(s) with the product as reference")
+            jobs = [ctx.add_job(s, await ctx.act["images"](p, refs=refs, aspect="1:1", project_code=project))
+                    for _, p in prompts]
+            done = await ctx.wait([j["id"] for j in jobs])
+            for (k, _), j in zip(prompts, done):
+                aid = j["inputs"]["result_asset"]["id"]
+                if k == "life":
+                    scene["life"] = aid
+                else:
+                    scene["steps"][int(k[-1])] = aid
+            ctx.done(s)
+
+    if feats:
+        s = ctx.step("Benefits image")
+        img = await asyncio.to_thread(listing.features, Path(photo["path"]), st, f.get("feat_headline") or name,
+                                      f.get("feat_sub", ""), feats, f.get("feat_footer", ""))
+        _save_img(ctx, img, "2 Benefits", origin)
+        ctx.done(s)
+
+    if scene["life"]:
+        s = ctx.step("Lifestyle image")
+        img = await asyncio.to_thread(listing.lifestyle, Path(assets.get(scene["life"])["path"]), st,
+                                      f.get("life_headline") or name, f.get("life_line", ""))
+        _save_img(ctx, img, "3 Lifestyle", origin)
+        ctx.done(s)
+
+    step_imgs = [x for x in scene["steps"][:len(caps)] if x]
+    if caps and len(step_imgs) == len(caps):
+        s = ctx.step("How-to steps image")
+        img = await asyncio.to_thread(listing.steps, [Path(assets.get(a)["path"]) for a in step_imgs], st,
+                                      f.get("steps_headline") or "How it works", f.get("steps_sub", ""), caps,
+                                      f.get("steps_closing", ""), f.get("steps_footnote", ""))
+        _save_img(ctx, img, "4 How to use", origin)
+        ctx.done(s)
+
+    size = _size(f.get("size", ""))
+    if len(size) >= 2:
+        s = ctx.step("Size image")
+        src = assets.get(f.get("size_photo") or f["product_photo"])
+        img = await asyncio.to_thread(listing.dimensions, Path(src["path"]), st, size[0],
+                                      size[2] if len(size) > 2 else size[1], size[1] if len(size) > 2 else "",
+                                      f.get("size_headline", ""), f.get("size_note", ""))
+        _save_img(ctx, img, "5 Size", origin)
+        ctx.done(s, "Width, height and depth are read in the order written: W x D x H.")
+
 RECIPES = {
+    "amazon_listing": {
+        "title": "Amazon listing kit", "length": "up to 5 images, 2000 x 2000",
+        "what": "From one real product photo: main image on pure white, benefits, lifestyle, how-to steps and size images in your brand fonts and logo, with a rules and wording check.",
+        "fields": [
+            {"id": "product_photo", "type": "image", "label": "Product photo (real photo, plain background)", "required": True},
+            {"id": "product_name", "type": "text", "label": "What the product is", "placeholder": "a grey suede signal-blocking key box", "required": True},
+            {"id": "features", "type": "textarea", "label": "Benefits, one per line (Title: what it does)", "placeholder": "Double-layer lining: two layers of signal-blocking fabric\nSilver latch: holds the lid firmly shut"},
+            {"id": "feat_headline", "type": "text", "label": "Benefits headline", "placeholder": "Two layers of shielding, not one."},
+            {"id": "feat_footer", "type": "text", "label": "Benefits footer line (optional)", "placeholder": "Every box is signal-tested before it is packed."},
+            {"id": "life_headline", "type": "text", "label": "Lifestyle headline", "placeholder": "A quiet place for your keys."},
+            {"id": "life_line", "type": "text", "label": "Lifestyle line (optional)", "placeholder": "Seamless vegan suede · Keys, phones & cards"},
+            {"id": "lifestyle_photo", "type": "image", "label": "Lifestyle photo (optional: generated if empty)"},
+            {"id": "steps_headline", "type": "text", "label": "How-to headline", "placeholder": "Test it in 30 seconds."},
+            {"id": "steps", "type": "textarea", "label": "How-to steps, one per line (3)", "placeholder": "Put your car key inside.\nClose the lid and fasten the latch.\nTry the car door. It stays locked."},
+            {"id": "steps_closing", "type": "text", "label": "How-to closing line (optional)", "placeholder": "Take the key out and it works again."},
+            {"id": "steps_footnote", "type": "text", "label": "Small print under the steps (optional)", "placeholder": "Results can vary by key type and vehicle."},
+            {"id": "size", "type": "text", "label": "Size, W x D x H", "placeholder": "19 x 12 x 7 cm"},
+            {"id": "size_photo", "type": "image", "label": "Photo for the size image (closed, front-on; optional)"},
+            {"id": "size_headline", "type": "text", "label": "Size headline (optional)", "placeholder": "Sized for keys, phones and cards."},
+            {"id": "generate_scenes", "type": "checkbox", "label": "Generate the lifestyle and step scenes (about 7 credits each)"},
+        ],
+        "run": run_amazon_listing,
+    },
     "product_launch": {
         "title": "Product launch film", "length": "about 14 s, 9:16 + 1:1 + 16:9",
         "what": "Three moving shots from one product photo, edited together with music and a voiceover line, delivered in three formats. Optional language versions.",

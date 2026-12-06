@@ -25,7 +25,11 @@
       '같은 제품이나 인물을 최대 4개 장면에 일관되게 담아요. 2배 업스케일도 선택할 수 있어요.',
     'Talking-head localisation': '인터뷰 영상 현지화', 'one dub per language': '언어마다 더빙 1개',
     'Someone speaking to camera, dubbed into several languages in their own voice.': '카메라를 보고 말하는 영상을 본인 목소리 그대로 여러 언어로 더빙해요.',
-    'Run template': '템플릿 실행', 'Template runs': '템플릿 실행 기록',
+    'Run template': '템플릿 실행',
+    'Amazon listing kit': '아마존 리스팅 키트', 'up to 5 images, 2000 x 2000': '이미지 최대 5장, 2000 x 2000',
+    'From one real product photo: main image on pure white, benefits, lifestyle, how-to steps and size images in your brand fonts and logo, with a rules and wording check.':
+      '실제 제품 사진 한 장으로 순백 배경 메인 이미지, 혜택, 라이프스타일, 사용법, 사이즈 이미지를 브랜드 폰트와 로고로 만들고, 규정과 문구를 검사해요.',
+    'Done': '완료', 'Running': '진행 중', 'Failed': '실패', 'OK': '통과', 'Check': '확인', 'Fix': '수정', 'Note': '참고', 'view': '보기', 'Template runs': '템플릿 실행 기록',
     // dance
     'New dance video': '새 댄스 영상',
     'A photo of a person plus a reference dance video. The person performs the reference moves, with the song.':

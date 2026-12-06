@@ -364,3 +364,12 @@ body:not([data-mode=performance]):not([data-mode=video_edit]) .screens figure:la
 .langsw button{font:500 12px/1 var(--font);color:var(--muted);background:transparent;border:0;border-radius:6px;padding:7px 0;cursor:pointer}
 .langsw button[aria-pressed=true]{background:var(--panel-2);color:var(--ink);box-shadow:0 1px 0 rgba(255,255,255,.04) inset}
 @media(max-width:860px){.rail-foot{display:grid;margin:0 0 0 auto}.rail-foot .kit-btn{display:none}.top-in .brand{flex:1}}
+/* no sticky compose: it slid over the full-width rows below */
+.compose{position:static;max-height:none;overflow:visible}
+.files .outimg{display:flex;flex-direction:column;gap:6px;padding:0;border:0;width:150px}
+.outimg img{width:150px;height:150px;object-fit:cover;border-radius:8px;border:1px solid var(--line);background:#fff}
+.outimg span{font-size:13px;color:var(--muted)}
+.notes{list-style:none;margin:6px 0 2px;padding:0;display:grid;gap:3px;width:100%}
+.notes li{font-size:13px;color:var(--muted);display:flex;gap:8px;align-items:baseline}
+.notes b{font-size:11px;font-weight:600;padding:1px 6px;border-radius:4px;background:var(--panel-2);border:1px solid var(--line);flex:none}
+.n-ok b{color:#4ad991}.n-check b{color:#f5b94a}.n-fix b{color:#ff6b81}
