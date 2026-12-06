@@ -327,6 +327,12 @@ def _report(lines: list[dict]) -> str:
     return " | ".join(f"{mark.get(c['level'], c['level'])}: {c['text']}" for c in lines)
 
 
+LISTING_LOOK = ("Premium brand photography for an online store: styled, calm and aspirational. Everything in frame "
+                "is clean, new and well kept: spotless surfaces, freshly washed and polished car paint, tidy room, "
+                "neat manicured hands, no clutter, dust, scratches or wear. Soft natural light, restrained neutral "
+                "colours, shallow depth of field")
+
+
 async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
     name, project = f["product_name"].strip(), f.get("project_code", "")
     brand, logo = ctx.act["brand"]()
@@ -353,8 +359,9 @@ async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
     scene = {"life": f.get("lifestyle_photo"), "steps": [f.get("step1_photo"), f.get("step2_photo"), f.get("step3_photo")]}
     if f.get("generate_scenes"):
         refs = [{"asset": f["product_photo"], "tag": "product", "person": False}]
-        look = ("premium lifestyle photography, natural light, the product exactly as in the reference image "
-                "(same shape, colour, materials and hardware), no text, no logos, no watermarks")
+        # Art direction: without it the model defaults to "realistic", i.e. dusty cars and worn tables.
+        look = ((f.get("look") or LISTING_LOOK).strip().rstrip(".") + ". The product exactly as in the reference "
+                "image: same shape, colour, materials and hardware. No text, no logos, no watermarks")
         prompts = []
         if not scene["life"]:
             prompts.append(("life", f"{name} in a calm, well-styled home setting where it would really be used, "
@@ -368,7 +375,8 @@ async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
                                             f"and leave the product out. Natural light, {look}"))
         if prompts:
             s = ctx.step(f"{len(prompts)} scene(s) with the product as reference")
-            jobs = [ctx.add_job(s, await ctx.act["images"](p, refs=refs, aspect="1:1", project_code=project))
+            jobs = [ctx.add_job(s, await ctx.act["images"](p, refs=refs, aspect="1:1", project_code=project,
+                                                            board=f.get("board") or None))
                     for _, p in prompts]
             done = await ctx.wait([j["id"] for j in jobs])
             for (k, _), j in zip(prompts, done):
@@ -437,6 +445,7 @@ RECIPES = {
             {"id": "size_photo", "type": "image", "label": "Photo for the size image (closed, front-on; optional)"},
             {"id": "size_headline", "type": "text", "label": "Size headline (optional)", "placeholder": "Sized for keys, phones and cards."},
             {"id": "generate_scenes", "type": "checkbox", "label": "Generate the lifestyle and step scenes (about 7 credits each)"},
+            {"id": "look", "type": "textarea", "label": "Look for generated scenes (optional; a moodboard's look notes are added too)", "placeholder": "Premium and clean: spotless surfaces, polished car, tidy room, soft natural light"},
         ],
         "run": run_amazon_listing,
     },
