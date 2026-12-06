@@ -15,10 +15,10 @@ from . import assets, media, store
 from .config import OUTPUTS, POLL_SECONDS, RUNWAY
 from .providers import PROVIDERS
 from .providers.image_edit import output_suffix
+from .providers.runway import RunwayProvider
 
 log = logging.getLogger("studio.worker")
 _busy: set[str] = set()
-BILLED_BY_RUNWAY = {"runway", "kling", "gemini_edit"}
 
 
 async def submit(job: dict) -> None:
@@ -89,7 +89,9 @@ async def poll(job: dict) -> None:
         store.update_job(job["id"], progress=res.progress)
         return
     credits = res.credits if res.credits is not None else (job.get("est_credits") if res.status == "succeeded" else 0)
-    usd = round(credits * RUNWAY["usd_per_credit"], 2) if job["provider"] in BILLED_BY_RUNWAY and credits else 0
+    # every adapter built on RunwayProvider is billed in Runway credits
+    billed = isinstance(PROVIDERS[job["provider"]], RunwayProvider)
+    usd = round(credits * RUNWAY["usd_per_credit"], 2) if billed and credits else 0
     if res.status == "succeeded":
         name, extra = await _finish(job, res.output)
         inputs = {**job["inputs"], **extra}
