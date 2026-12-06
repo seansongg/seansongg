@@ -788,7 +788,7 @@ $('runList').addEventListener('click', e => { const b = e.target.closest('.openj
 
 /* ---------- listing review ---------- */
 S.lk = null; S.lkSlot = null; let lkTimer;
-const LK_FIELDS = { main: [], benefits: ['feat_headline', 'features', 'feat_footer'], lifestyle: ['life_headline', 'life_line'],
+const LK_FIELDS = { main: [], benefits: ['feat_headline', 'features', 'feat_footer'], layers: ['layers_headline', 'layers', 'layers_footer'], lifestyle: ['life_headline', 'life_line'],
   steps: ['steps_headline', 'steps_sub', 'steps', 'steps_closing', 'steps_footnote'], size: ['size', 'size_headline'] };
 const LK_SCENES = { lifestyle: ['life'], steps: ['step0', 'step1', 'step2'] };
 const LK_LEVEL = { ok: 'OK', warn: 'Check', block: 'Fix', info: 'Note' };

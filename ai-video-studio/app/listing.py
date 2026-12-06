@@ -388,6 +388,120 @@ def dimensions(photo: Path, st: Style, width: str, height: str, depth: str = "",
     return c
 
 
+# ---------------------------------------------------------------- layers (exploded cross-section)
+
+LAYER_KINDS = {
+    "suede": (r"suede|leather|felt|outer|shell", (150, 152, 156)),
+    "mesh": (r"shield|faraday|signal|rf|block|copper|nickel|mesh|lining", (206, 209, 212)),
+    "velvet": (r"velvet|plush|inner|soft", (26, 27, 30)),
+}
+
+
+def layer_kind(name: str) -> str:
+    for k, (rx, _) in LAYER_KINDS.items():
+        if re.search(rx, name or "", re.I):
+            return k
+    return "plain"
+
+
+def _texture(kind: str, w: int, h: int, seed: int) -> Image.Image:
+    """Flat material swatches: mottled suede, fine woven mesh with a sheen, deep velvet."""
+    rng = np.random.default_rng(seed)
+    base = np.array(LAYER_KINDS.get(kind, ("", (210, 210, 206)))[1], float)
+    if kind == "suede":
+        n = cv2.GaussianBlur(rng.normal(0, 1, (h, w)), (0, 0), 18)
+        n = n / (np.abs(n).max() or 1) * 18 + cv2.GaussianBlur(rng.normal(0, 1, (h, w)), (0, 0), 1.2) * 5
+        a = base[None, None, :] + n[..., None]
+    elif kind == "mesh":
+        yy, xx = np.mgrid[0:h, 0:w]
+        grid = ((xx % 9 < 2) | (yy % 9 < 2)).astype(float) * -22
+        sheen = (np.sin((xx * 0.6 + yy) / max(w, h) * np.pi * 1.6) * 16)
+        a = base[None, None, :] + (grid + sheen)[..., None]
+    elif kind == "velvet":
+        n = cv2.GaussianBlur(rng.normal(0, 1, (h, w)), (0, 0), 2) * 6
+        grad = np.linspace(14, -6, w)[None, :]
+        a = base[None, None, :] + (n + grad)[..., None]
+    else:
+        a = np.broadcast_to(base, (h, w, 3)).astype(float)
+    return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+
+
+def layers(st: Style, headline: str, sub: str, items: list[dict], footer: str = "") -> Image.Image:
+    """An exploded cross-section: material sheets from outside (left) to inside (right), labelled, with
+    the outside signal drawn stopping at the shielding."""
+    st.start()
+    c = Image.new("RGB", (S, S), st.paper)
+    d = ImageDraw.Draw(c)
+    y = _header(c, d, st, headline, sub)
+    items = items[:5]
+    n = max(1, len(items))
+    top = max(y + 120, 440)
+    bottom = 1600 if footer else 1720
+    sheet_w, skew = 140, 120                     # narrow sheets seen at an angle, never overlapping
+    step = min(230, int(820 / n))
+    x0 = 360
+    h = bottom - top - skew - 60
+    red = (200, 85, 61)
+    shields = [i for i, it in enumerate(items) if layer_kind(it["title"]) == "mesh"]
+    badge = []
+    for i, it in enumerate(items):
+        x = x0 + i * step
+        poly = [(x, top + skew), (x + sheet_w, top), (x + sheet_w, top + h), (x, top + h + skew)]
+        tex = _texture(layer_kind(it["title"]), sheet_w + 2, h + skew + 2, i + 3)
+        m = Image.new("L", (sheet_w + 2, h + skew + 2), 0)
+        ImageDraw.Draw(m).polygon([(px - x, py - top) for px, py in poly], fill=255)
+        c.paste(tex, (x, top), m)
+        d = ImageDraw.Draw(c)
+        d.line([poly[0], poly[3]], fill=tuple(max(0, v - 80) for v in st.paper), width=7)   # cut edge
+        d.line([poly[0], poly[1]], fill=tuple(max(0, v - 45) for v in st.paper), width=3)
+        badge.append((x + sheet_w // 2, top + skew // 2 - 70))
+    # the outside signal: waves that cross the outer layers and fade out inside the last shielding sheet
+    if shields:
+        wave = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+        wd = ImageDraw.Draw(wave)
+        first_x = x0 + shields[0] * step
+        end_x = x0 + shields[-1] * step + sheet_w
+        for frac in (0.32, 0.52, 0.72):
+            yc = top + skew + (h - skew) * frac
+            pts = [(xx, yc + 18 * np.sin(xx / 24) - max(0, xx - x0) * skew / sheet_w * 0.25) for xx in range(60, end_x, 5)]
+            for p0, p1 in zip(pts, pts[1:]):
+                fade = 1.0 if p0[0] < first_x else max(0.0, 1 - (p0[0] - first_x) / max(1, end_x - first_x))
+                wd.line([p0, p1], fill=red + (int(235 * fade),), width=7)
+        c.paste(wave, (0, 0), wave)
+        d = ImageDraw.Draw(c)
+        d.text((60, top + skew + (h - skew) * 0.32 - 150), "Outside", font=st.font("text", 44), fill=red)
+        d.text((60, top + skew + (h - skew) * 0.32 - 98), "signal", font=st.font("text", 44), fill=red)
+        sx = x0 + shields[-1] * step + sheet_w // 2
+        d.line([(sx, top + h + skew + 18), (sx, top + h + skew + 48)], fill=red, width=4)
+        d.text((sx, top + h + skew + 60), "Signal stops here", font=st.font("text", 44), fill=red, anchor="mt")
+    for i, (bx, by) in enumerate(badge):
+        d.ellipse([bx - 30, by - 30, bx + 30, by + 30], fill=st.ink)
+        d.text((bx, by + 1), str(i + 1), font=st.font("num", 32), fill=st.paper, anchor="mm")
+    d.text((x0, top + h + skew + 60), "Outside", font=st.font("light", 44), fill=st.muted, anchor="lt") if not shields else None
+    # the key: numbered list on the right, same numbers as the sheets
+    lx = x0 + (n - 1) * step + sheet_w + 120
+    tw = S - lx - 70
+    fh, fb = st.font("text", 56), st.font("light", 44)
+    blocks = [(_wrap(d, it["title"], fh, tw - 80)[:2], _wrap(d, it.get("body", ""), fb, tw - 80)[:3]) for it in items]
+    heights = [len(hl) * 64 + 10 + len(bl) * 56 for hl, bl in blocks]
+    gap = max(36, (bottom - top - sum(heights)) // (n + 1))
+    ly = top + gap
+    for i, ((hl, bl), hh) in enumerate(zip(blocks, heights)):
+        d.ellipse([lx, ly + 4, lx + 52, ly + 56], fill=st.ink)
+        d.text((lx + 26, ly + 31), str(i + 1), font=st.font("num", 28), fill=st.paper, anchor="mm")
+        yy = _text_block(d, (lx + 80, ly), hl, fh, st.ink, 64, anchor="lt")
+        _text_block(d, (lx + 80, yy + 10), bl, fb, st.muted, 56, anchor="lt")
+        ly += hh + gap
+    if footer:
+        _rule(d, 1740, st)
+        f, lines = _fit(d, footer, st, "serif", 60, S - 300, max_lines=1, min_size=44)
+        _text_block(d, (S // 2, 1772), lines, f, st.ink, 70)
+        _logo(c, st, 1880, 190)
+    else:
+        _logo(c, st, 1860, 200)
+    return c
+
+
 # ---------------------------------------------------------------- people in scenes
 
 PEOPLE = {

@@ -326,10 +326,12 @@ LISTING_LOOK = ("Premium brand photography for an online store: styled, calm and
 
 # One listing = up to five slots. Each slot can be recomposed on its own (text changes, free) and the
 # generated scenes behind it can be redone one at a time.
-SLOTS = {"main": "Main image", "benefits": "Benefits", "lifestyle": "Lifestyle", "steps": "How to use", "size": "Size"}
+SLOTS = {"main": "Main image", "benefits": "Benefits", "layers": "Inside view", "lifestyle": "Lifestyle",
+         "steps": "How to use", "size": "Size"}
 SLOT_FIELDS = {
     "main": [],
     "benefits": ["features", "feat_headline", "feat_sub", "feat_footer"],
+    "layers": ["layers", "layers_headline", "layers_footer"],
     "lifestyle": ["life_headline", "life_line"],
     "steps": ["steps_headline", "steps_sub", "steps", "steps_closing", "steps_footnote"],
     "size": ["size", "size_headline", "size_note"],
@@ -368,6 +370,9 @@ def _slot_texts(slot: str, f: dict) -> list[str]:
     if slot == "benefits":
         return [f.get("feat_headline", ""), f.get("feat_sub", ""), f.get("feat_footer", "")] + \
                [x["title"] + " " + x["body"] for x in _features(f.get("features"))]
+    if slot == "layers":
+        return [f.get("layers_headline", ""), f.get("layers_footer", "")] + \
+               [x["title"] + " " + x["body"] for x in _features(f.get("layers"))]
     if slot == "lifestyle":
         return [f.get("life_headline", ""), f.get("life_line", "")]
     if slot == "steps":
@@ -392,6 +397,14 @@ def compose(slot: str, f: dict, scenes: dict, st: listing.Style):
         if len(feats) > 3:
             checks.append({"level": "warn", "text": f"{len(feats)} benefits: three read better on a phone; move the rest to the bullet points."})
         return img, checks + listing.phone_check(st)
+    if slot == "layers":
+        items = _features(f.get("layers"))
+        if len(items) < 2:
+            raise ValueError("List at least two layers, outside first.")
+        img = listing.layers(st, f.get("layers_headline") or "What's inside", "", items, f.get("layers_footer", ""))
+        chk = [] if any(listing.layer_kind(x["title"]) == "mesh" for x in items) else \
+            [{"level": "info", "text": "No layer reads as shielding (shield, signal, Faraday, lining...), so no signal is drawn."}]
+        return img, checks + chk + listing.phone_check(st)
     if slot == "lifestyle":
         if not scenes.get("life"):
             raise ValueError("No lifestyle picture yet: add one or generate a scene.")
@@ -442,7 +455,7 @@ async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
     brand, logo = ctx.act["brand"]()
     st = _style(brand, logo)
     on = lambda k: f.get(k, True) is not False
-    want = ["main"] + [k for k, t in (("benefits", "make_benefits"), ("lifestyle", "make_lifestyle"),
+    want = ["main"] + [k for k, t in (("benefits", "make_benefits"), ("layers", "make_layers"), ("lifestyle", "make_lifestyle"),
                                       ("steps", "make_steps"), ("size", "make_size")) if on(t)]
     caps = _lines(f.get("steps"))[:3] if "steps" in want else []
 
@@ -469,7 +482,7 @@ async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
             _save(ctx.run)
             ctx.done(s)
 
-    titles = {"main": "Main image: product on pure white", "benefits": "Benefits image", "lifestyle": "Lifestyle image",
+    titles = {"main": "Main image: product on pure white", "benefits": "Benefits image", "layers": "Inside view (layers)", "lifestyle": "Lifestyle image",
               "steps": "How-to steps image", "size": "Size image"}
     for slot in want:
         if slot == "lifestyle" and not scenes["life"]:
@@ -477,6 +490,8 @@ async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
         if slot == "steps" and not (caps and all(scenes[f"step{i}"] for i in range(len(caps)))):
             continue
         if slot == "size" and not f.get("size"):
+            continue
+        if slot == "layers" and not f.get("layers"):
             continue
         s = ctx.step(titles[slot])
         try:
@@ -593,6 +608,9 @@ RECIPES = {
             {"id": "features", "type": "textarea", "label": "Benefits, one per line (Title: what it does)", "placeholder": "Double-layer lining: two layers of signal-blocking fabric\nSilver latch: holds the lid firmly shut"},
             {"id": "feat_headline", "type": "text", "label": "Benefits headline", "placeholder": "Two layers of shielding, not one."},
             {"id": "feat_footer", "type": "text", "label": "Benefits footer line (optional)", "placeholder": "Every box is signal-tested before it is packed."},
+            {"id": "layers", "type": "textarea", "label": "Layers, outside first, one per line (Name: what it does)", "placeholder": "Vegan suede: Seamless outer shell\nShielding layer 1: Signal-blocking fabric\nShielding layer 2: A second layer, not just one\nBlack velvet: Soft on keys, phones and cards"},
+            {"id": "layers_headline", "type": "text", "label": "Inside view headline", "placeholder": "Two layers of shielding, not one."},
+            {"id": "layers_footer", "type": "text", "label": "Inside view footer line (optional)", "placeholder": "Every box is signal-tested with the latch closed."},
             {"id": "life_headline", "type": "text", "label": "Lifestyle headline", "placeholder": "A quiet place for your keys."},
             {"id": "life_line", "type": "text", "label": "Lifestyle line (optional)", "placeholder": "Seamless vegan suede · Keys, phones & cards"},
             {"id": "lifestyle_photo", "type": "image", "label": "Lifestyle photo (optional: generated if empty)"},
@@ -613,6 +631,8 @@ RECIPES = {
              "fields": ["product_photo", "product_name"]},
             {"id": "benefits", "title": "Benefits image", "hint": "Your photo with up to four numbered benefits.",
              "toggle": "make_benefits", "fields": ["features", "feat_headline", "feat_footer"]},
+            {"id": "layers", "title": "Inside view", "hint": "A drawn cross-section of the materials, with the signal stopping at the shielding.",
+             "toggle": "make_layers", "fields": ["layers", "layers_headline", "layers_footer"]},
             {"id": "lifestyle", "title": "Lifestyle image", "hint": "A scene with a headline. Add a photo or let the studio make one.",
              "toggle": "make_lifestyle", "fields": ["life_headline", "life_line", "lifestyle_photo"]},
             {"id": "steps", "title": "How-to image", "hint": "Three numbered steps with pictures.",

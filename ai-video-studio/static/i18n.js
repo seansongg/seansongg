@@ -101,6 +101,8 @@
     'How to use': '사용법',
     'Size': '사이즈',
     'Phone size': '폰 크기로 보기', 'Full size': '원래 크기로 보기',
+    'Inside view': '구조 그림', 'A drawn cross-section of the materials, with the signal stopping at the shielding.': '소재 단면을 그림으로 보여주고, 신호가 차폐층에서 막히는 모습을 그려요.',
+    'Layers, outside first, one per line (Name: what it does)': '층, 바깥부터 한 줄에 하나씩 (이름: 설명)', 'Inside view headline': '구조 그림 헤드라인', 'Inside view footer line (optional)': '구조 그림 아래 문구 (선택)',
     'Done': '완료', 'Running': '진행 중', 'Failed': '실패', 'OK': '통과', 'Check': '확인', 'Fix': '수정', 'Note': '참고', 'view': '보기', 'Template runs': '템플릿 실행 기록',
     // dance
     'New dance video': '새 댄스 영상',
@@ -224,7 +226,7 @@
     [/^· (\d[\d,]*) characters · about (\d[\d,.]*) credits$/, (m, a, b) => `· ${a}자 · 약 ${b}크레딧`],
     [/^(\d[\d,.]*) credits$/, (m, a) => `${a}크레딧`],
     [/^about (\d[\d,.]*) credits$/, (m, a) => `약 ${a}크레딧`],
-    [/^(\d+) (Main image|Benefits|Lifestyle|How to use|Size)$/, (m, a, b) => `${a} ${KO[b]}`],
+    [/^(\d+) (Main image|Benefits|Inside view|Lifestyle|How to use|Size)$/, (m, a, b) => `${a} ${KO[b]}`],
     [/^(.*) · (\d+) images · drag to change the upload order$/, (m, a, b) => `${a} · 이미지 ${b}장 · 끌어서 올릴 순서 바꾸기`],
     [/^Still needed: (.*)$/, (m, a) => `아직 필요: ${a.split(', ').map(x => KO[x] || x).join(', ')}`],
     [/^From the brand kit: (.*)$/, (m, a) => `브랜드 키트 설정: ${a}`],
