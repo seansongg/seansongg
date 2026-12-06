@@ -119,6 +119,17 @@ images get the board's pictures as references (people and products first, up to 
 accepts) and the look notes in the prompt; videos and edits get the look notes. Any finished
 image, or a video's poster frame, can be added to a board from the monitor.
 
+## Audio
+
+- **Voiceover:** 49 preset voices, ElevenLabs v4 Turbo (3 credits per 1,000 characters) or v3
+  for expressive reads with tags like [whispers]; speed and language.
+- **Music** (ElevenLabs Music, about 0.33 credits/s, instrumental option) and **sound effects**
+  (1 credit/s, seamless loops).
+- On any clip, the **Sound** panel: mix voice, music and effects with levels and start times (music
+  dips under the voice automatically), generate effects that match the picture (Mirelo), or
+  **dub** the speech into 28 languages, keeping the speaker's voice (ElevenLabs dubbing; the new
+  voice goes back on the picture).
+
 ## Next
 
 - Sign-in, per-team budgets, and pushing `usage_events` to the cost dashboard database.

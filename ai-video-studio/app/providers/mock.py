@@ -12,6 +12,17 @@ from .base import Estimate, PollResult, Provider
 RENDER_SECONDS = 12
 
 
+def _test_tone(job: dict) -> str:
+    """A short tone standing in for generated audio."""
+    p, inp = job["params"], job["inputs"]
+    secs = p.get("duration") or inp.get("reference_seconds") or max(2, len(p.get("text") or "") / 15)
+    out = OUTPUTS / f"mock_{job['id']}.wav"
+    freq = {"tts": 220, "sfx": 880, "music": 330, "video_sfx": 660}.get(job["task_type"], 440)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=frequency={freq}:duration={float(secs):.2f}",
+                    str(out)], check=True, timeout=60)
+    return str(out)
+
+
 def _test_image(job: dict) -> str:
     """A different test card per take, so a grid of four looks like four images."""
     out = OUTPUTS / f"mock_{job['id']}.png"
@@ -36,13 +47,15 @@ class MockProvider(Provider):
     id = "mock"
     name = "Mock (offline demo)"
     model = "mock-1"
-    tasks = {"performance", "photo_edit", "text_to_video", "image_to_video", "video_edit", "image_gen", "image_upscale"}
+    tasks = {"performance", "photo_edit", "text_to_video", "image_to_video", "video_edit", "image_gen", "image_upscale",
+             "tts", "sfx", "music", "video_sfx", "dub"}
 
     def options(self) -> dict:
         gen = {"durations": [4, 6, 8], "ratios": ["720:1280", "1280:720"], "audio": False}
         return {"text_to_video": gen, "image_to_video": gen, "video_edit": {"min_seconds": 2, "max_seconds": 30},
                 "image_gen": {"aspects": ["9:16", "3:4", "1:1", "4:3", "16:9"], "max_refs": 4, "ref_style": "tag_subject",
-                              "qualities": [], "default_quality": None, "strength": "Offline demo."}}
+                              "qualities": [], "default_quality": None, "strength": "Offline demo."},
+                "tts": {"voices": ["Maya", "James"], "expressive": False}, "dub": {"languages": {"fr": "French", "de": "German"}}}
 
     def estimate(self, task_type, params, inputs):
         return Estimate(seconds=inputs.get("reference_seconds") or 5, credits=0, usd=0,
@@ -55,6 +68,10 @@ class MockProvider(Provider):
             out = _test_pattern(job)  # a generated clip, not the still image
         elif job["task_type"] == "image_gen":
             out = _test_image(job)
+        elif job["task_type"] in ("tts", "sfx", "music", "video_sfx"):
+            out = _test_tone(job)
+        elif job["task_type"] == "dub":
+            out = inp.get("audio_in")
         else:
             out = inp.get("image") or inp.get("reference") or inp.get("character")
         _tasks[tid] = {"start": time.time(), "output": out}

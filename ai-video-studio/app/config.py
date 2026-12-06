@@ -30,6 +30,13 @@ TASKS = {
     },
     "image_gen": {"label": "Images", "hint": "Generate images from a prompt and references."},
     "image_upscale": {"label": "Upscale", "hint": "Enlarge an image.", "hidden": True},
+    "audio": {"label": "Audio", "hint": "Voiceover, sound effects and music."},
+    "tts": {"label": "Voiceover", "hint": "", "hidden": True},
+    "sfx": {"label": "Sound effect", "hint": "", "hidden": True},
+    "music": {"label": "Music", "hint": "", "hidden": True},
+    "video_sfx": {"label": "Sound for a video", "hint": "", "hidden": True},
+    "dub": {"label": "Dub", "hint": "", "hidden": True},
+    "mix": {"label": "Mix", "hint": "", "hidden": True},
     "text_to_video": {"label": "Text / image to video", "hint": "A prompt, optionally with a first frame."},
     "image_to_video": {"label": "Image to video", "hint": "Animate a still image.", "hidden": True},
     "video_edit": {"label": "Edit a video", "hint": "Change an existing clip with a written instruction."},
@@ -48,6 +55,11 @@ ROUTING = {
     "video_edit": ["aleph", "mock"],
     "image_gen": ["nano2", "seedream", "gptimage", "ideogram", "nanopro", "gen4img", "mock"],
     "image_upscale": ["magnific", "mock"],
+    "tts": ["voice_turbo", "voice_v3", "mock"],
+    "sfx": ["sfx", "mock"],
+    "music": ["music", "mock"],
+    "video_sfx": ["mirelo", "mock"],
+    "dub": ["dub", "mock"],
 }
 
 # Runway Dev API. Facts from https://docs.dev.runwayml.com (read 2026-12-05):

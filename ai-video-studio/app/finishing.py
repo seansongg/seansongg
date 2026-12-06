@@ -204,3 +204,64 @@ def sequence(clips: list[Path], out: Path, size: tuple[int, int], crossfade: flo
              "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-t", f"{total:.3f}", str(out)]
     _run(args, "Sequence")
     return round(total, 2)
+
+
+def audio_ext(path: Path) -> str:
+    """Pick a file extension from what ffprobe says the downloaded audio really is."""
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=format_name", "-of", "csv=p=0", str(path)],
+                       capture_output=True, text=True, timeout=30)
+    name = r.stdout.strip()
+    for key, ext in (("mp3", ".mp3"), ("wav", ".wav"), ("flac", ".flac"), ("ogg", ".ogg"), ("mp4", ".m4a"), ("mov", ".m4a")):
+        if key in name:
+            return ext
+    return ".mp3"
+
+
+def extract_audio_full(video: Path, out: Path) -> bool:
+    r = subprocess.run(FF + ["-i", str(video), "-vn", "-c:a", "aac", "-b:a", "192k", str(out)],
+                       capture_output=True, text=True, timeout=300)
+    return r.returncode == 0 and out.exists() and out.stat().st_size > 1000
+
+
+def replace_audio(video: Path, audio: Path, out: Path) -> None:
+    _run(FF + ["-i", str(video), "-i", str(audio), "-map", "0:v", "-map", "1:a", "-c:v", "copy",
+               "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(out)], "Dub mux")
+
+
+def mix(video: Path, out: Path, original: float, layers: list[dict], duck: bool) -> None:
+    """Mix layers onto a video's sound. Each layer: {path, kind: voice|music|sfx, volume 0-2, start s}.
+    Music fades out at the end and, with duck=True, dips under the voiceover (sidechain)."""
+    meta = media.probe(video)
+    dur = meta.get("seconds") or 0
+    args = FF + ["-i", str(video)]
+    for l in layers:
+        args += ["-i", str(l["path"])]
+    fc, mixes = [], []
+    if meta.get("has_audio") and original > 0:
+        fc.append(f"[0:a]volume={original:.2f}[orig]")
+        mixes.append("[orig]")
+    voice_label = None
+    for i, l in enumerate(layers, 1):
+        delay = int(max(0.0, float(l.get("start") or 0)) * 1000)
+        chain = f"[{i}:a]aresample=48000,atrim=0:{dur:.3f},adelay={delay}|{delay},volume={float(l.get('volume', 1)):.2f}"
+        if l["kind"] == "music":
+            chain += f",afade=t=out:st={max(0.0, dur - 1.5):.3f}:d=1.5"
+        if l["kind"] == "voice" and duck and any(x["kind"] == "music" for x in layers):
+            fc.append(chain + f",asplit=2[v{i}][vk{i}]")
+            voice_label = f"vk{i}"
+            mixes.append(f"[v{i}]")
+            continue
+        fc.append(chain + f"[l{i}]")
+        mixes.append(f"[l{i}]")
+    if voice_label:  # music ducks under the voice
+        for n, m in enumerate(mixes):
+            idx = int(m[2:-1]) if m.startswith("[l") else None
+            if idx and layers[idx - 1]["kind"] == "music":
+                fc.append(f"{m}[{voice_label}]sidechaincompress=threshold=0.04:ratio=8:attack=20:release=500[duck{idx}]")
+                mixes[n] = f"[duck{idx}]"
+    if not mixes:
+        raise RuntimeError("Nothing to mix.")
+    fc.append("".join(mixes) + f"amix=inputs={len(mixes)}:normalize=0:duration=longest,atrim=0:{dur:.3f},"
+              "alimiter=limit=0.95[aout]")
+    _run(args + ["-filter_complex", ";".join(fc), "-map", "0:v", "-map", "[aout]", "-c:v", "copy",
+                 "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out)], "Mix")

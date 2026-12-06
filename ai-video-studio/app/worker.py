@@ -15,6 +15,8 @@ from . import assets, finishing, media, store
 from .config import OUTPUTS, POLL_SECONDS, RUNWAY
 from .providers import PROVIDERS
 from .providers.image_edit import IMAGE_TASKS, output_suffix
+
+AUDIO_TASKS = {"tts", "sfx", "music", "video_sfx"}
 from .providers.runway import RunwayProvider
 
 log = logging.getLogger("studio.worker")
@@ -51,6 +53,26 @@ async def _download(src: str, dest: Path) -> None:
 
 async def _finish(job: dict, src: str) -> tuple[str, dict]:
     """Save the result; returns (output name, extra fields for job.inputs)."""
+    if job["task_type"] in AUDIO_TASKS:
+        tmp = OUTPUTS / f"{job['id']}.audio"
+        await _download(src, tmp)
+        named = tmp.with_suffix(await asyncio.to_thread(finishing.audio_ext, tmp))
+        tmp.rename(named)
+        a = assets.register(named, origin=job["id"])
+        return a["id"], {"result_asset": a}
+    if job["task_type"] == "dub":
+        # the dubbed voice comes back as audio; put it back on the picture
+        tmp = OUTPUTS / f"{job['id']}.audio"
+        await _download(src, tmp)
+        named = tmp.with_suffix(await asyncio.to_thread(finishing.audio_ext, tmp))
+        tmp.rename(named)
+        out = OUTPUTS / f"{job['id']}.mp4"
+        await asyncio.to_thread(finishing.replace_audio, Path(job["inputs"]["video"]), named, out)
+        extra = {"raw": out.name, "dub_audio": named.name}
+        thumb = OUTPUTS / f"{job['id']}_thumb.jpg"
+        if await asyncio.to_thread(finishing.poster, out, thumb):
+            extra["thumb"] = thumb.name
+        return out.name, extra
     if job["task_type"] in IMAGE_TASKS:
         # images become assets, ready to use as a dancer, a first frame or a reference
         tmp = OUTPUTS / f"{job['id']}{output_suffix(job['task_type'])}"
@@ -108,7 +130,7 @@ async def poll(job: dict) -> None:
 async def backfill_posters() -> None:
     """Older finished clips get a gallery poster once (added after the first release)."""
     for j in store.list_jobs(500):
-        if j["status"] == "succeeded" and j["task_type"] not in IMAGE_TASKS and j.get("output_path") \
+        if j["status"] == "succeeded" and j["task_type"] not in IMAGE_TASKS | AUDIO_TASKS and j.get("output_path") \
                 and not j["inputs"].get("thumb") and (OUTPUTS / j["output_path"]).exists():
             thumb = OUTPUTS / f"{j['id']}_thumb.jpg"
             if await asyncio.to_thread(finishing.poster, OUTPUTS / j["output_path"], thumb):

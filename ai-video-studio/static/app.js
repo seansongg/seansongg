@@ -25,7 +25,8 @@ async function boot() {
   imgOptions();
   genOptions(); editEstimate();
   const m = (location.hash || '').slice(1);
-  setMode({ dance: 'performance', images: 'image_gen', generate: 'text_to_video', edit: 'video_edit' }[m] || 'performance');
+  audSetup();
+  setMode({ dance: 'performance', images: 'image_gen', generate: 'text_to_video', edit: 'video_edit', audio: 'audio' }[m] || 'performance');
   $('provider').innerHTML = '<option value="auto">Auto</option>' + S.cfg.providers.filter(p => p.tasks.includes('performance'))
     .map(p => `<option value="${esc(p.id)}" ${p.available ? '' : 'disabled'}>${esc(p.name)}${p.available ? '' : ' (not set up)'}</option>`).join('');
   await refresh();
@@ -34,6 +35,8 @@ async function boot() {
 
 /* ---------- modes ---------- */
 const MODES = {
+  audio: { form: 'audForm', title: 'Audio', hash: 'audio',
+    hint: 'Voiceovers in 49 voices, music and sound effects. Mix them onto any clip from the Sound button in the monitor.' },
   image_gen: { form: 'imgForm', title: 'New images', hash: 'images',
     hint: 'Explore an idea four images at a time, keep products and people consistent with references, then vary, upscale or animate the best.' },
   performance: { form: 'form', title: 'New dance video', hash: 'dance',
@@ -483,6 +486,119 @@ $('imgAsRef').onclick = () => {
   addRefAsset(j.inputs.result_asset); setMode('image_gen'); window.scrollTo({ top: 0, behavior: 'smooth' });
 };
 
+/* ---------- audio ---------- */
+S.audKind = 'tts'; S.mix = [];
+const MUSIC_STARTERS = {
+  'Uplifting brand': 'Uplifting modern pop instrumental, bright piano and plucked synths, light drums, optimistic, 110 BPM, builds to a confident ending',
+  'Luxury': 'Slow elegant cinematic strings and soft piano, minimal, refined, 70 BPM, spacious reverb',
+  'Tech product': 'Clean minimal electronic, pulsing synth bass, crisp percussion, futuristic, 120 BPM',
+  'Lo-fi social': 'Warm lo-fi hip hop beat, vinyl crackle, mellow keys, relaxed, 85 BPM',
+  'Epic reveal': 'Epic orchestral trailer build, low brass hits, rising strings, big drums, ends on a powerful hit',
+};
+function audSetup() {
+  const vp = S.cfg.providers.find(p => p.tasks.includes('tts') && p.available && p.id !== 'mock') || S.cfg.providers.find(p => p.tasks.includes('tts'));
+  const voices = vp?.options?.tts?.voices || ['Maya'];
+  $('audVoice').innerHTML = voices.map(v => `<option>${esc(v)}</option>`).join('');
+  fillProviders('audTtsProvider', 'tts');
+  $('musicStarters').innerHTML = Object.keys(MUSIC_STARTERS).map(k => `<button type="button" class="chip">${esc(k)}</button>`).join('');
+  const dp = S.cfg.providers.find(p => p.tasks.includes('dub') && p.available && p.id !== 'mock') || S.cfg.providers.find(p => p.tasks.includes('dub'));
+  const langs = dp?.options?.dub?.languages || {};
+  $('dubLang').innerHTML = Object.entries(langs).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('');
+  audEstimate();
+}
+$('musicStarters').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) { $('audMusicPrompt').value = MUSIC_STARTERS[b.textContent]; audEstimate(); } });
+$('audKind').addEventListener('click', e => {
+  const b = e.target.closest('button[data-k]'); if (!b) return;
+  S.audKind = b.dataset.k;
+  for (const x of $('audKind').children) x.setAttribute('aria-checked', x === b);
+  $('audTts').hidden = S.audKind !== 'tts'; $('audMusic').hidden = S.audKind !== 'music'; $('audSfx').hidden = S.audKind !== 'sfx';
+  audEstimate();
+});
+$('audText').addEventListener('input', () => { $('audTextInfo').textContent = `${$('audText').value.length} characters · about ${Math.max(1, Math.round($('audText').value.trim().split(/\s+/).filter(Boolean).length / 2.5))} s spoken`; audEstimate(); });
+$('audSpeed').addEventListener('input', e => { $('audSpeedOut').textContent = Number(e.target.value).toFixed(2).replace(/0$/, '') + '×'; });
+$('audMusicLen').addEventListener('input', e => { $('audMusicLenOut').textContent = e.target.value + ' s'; audEstimate(); });
+$('audSfxLen').addEventListener('input', e => { $('audSfxLenOut').textContent = e.target.value + ' s'; audEstimate(); });
+$('audTtsProvider').addEventListener('change', () => {
+  const p = chosen('audTtsProvider', 'tts'); $('audExpressive').hidden = !p?.options?.tts?.expressive; audEstimate(); });
+for (const id of ['audTakes']) $(id).addEventListener('change', audEstimate);
+// rough local estimate (the server makes the real one when the job is created)
+function audEstimate() {
+  const n = Number($('audTakes').value);
+  let credits, what;
+  if (S.audKind === 'tts') {
+    const p = chosen('audTtsProvider', 'tts'); const per = p?.model === 'eleven_v3' ? 20 : 3;
+    credits = Math.max(1, Math.ceil($('audText').value.length * per / 1000)); what = `${$('audText').value.length} characters`;
+  } else if (S.audKind === 'music') { credits = Math.ceil(Number($('audMusicLen').value) * 196 / 600); what = `${$('audMusicLen').value} s track`; }
+  else { credits = Math.ceil(Number($('audSfxLen').value)); what = `${$('audSfxLen').value} s effect`; }
+  $('audEstimate').innerHTML = `<b>$${(credits * n * 0.01).toFixed(2)}</b> · ${what}${n > 1 ? ` × ${n} versions` : ''} · about ${credits * n} credits`;
+}
+$('audForm').addEventListener('submit', async e => {
+  e.preventDefault(); $('audErr').hidden = true;
+  const k = S.audKind;
+  const body = { kind: k, takes: Number($('audTakes').value), project_code: $('audProject').value.trim() };
+  if (k === 'tts') Object.assign(body, { text: $('audText').value.trim(), voice: $('audVoice').value, provider: $('audTtsProvider').value,
+    speed: Number($('audSpeed').value), language: $('audLang').value || null });
+  if (k === 'music') Object.assign(body, { prompt: $('audMusicPrompt').value.trim(), duration: Number($('audMusicLen').value), instrumental: $('audInstrumental').checked });
+  if (k === 'sfx') Object.assign(body, { prompt: $('audSfxPrompt').value.trim(), duration: Number($('audSfxLen').value), loop: $('audLoop').checked });
+  $('audGo').disabled = true; $('audGo').textContent = 'Starting…';
+  try { const j = await post('/api/audio', body); S.sel = j.id; S.shown = ''; libKey = ''; await refresh(); }
+  catch (x) { $('audErr').textContent = x.message; $('audErr').hidden = false; }
+  $('audGo').disabled = false; $('audGo').textContent = 'Generate audio';
+});
+
+/* sound panel on a clip: mix, sound effects for the picture, dubbing */
+const AUD_TASKS = ['tts', 'music', 'sfx', 'video_sfx'];
+function audioLib(kind) {
+  const want = { voice: ['tts'], music: ['music'], sfx: ['sfx', 'video_sfx'] }[kind] || AUD_TASKS;
+  return S.jobs.filter(j => j.status === 'succeeded' && want.includes(j.task_type) && j.inputs.result_asset)
+    .map(j => ({ asset: j.inputs.result_asset.id, label: `${KIND[j.task_type]}: ${(j.params.prompt || j.params.text || '').slice(0, 40)}` }));
+}
+function drawMix() {
+  $('mixLayers').innerHTML = S.mix.map((l, i) => {
+    const lib = audioLib(l.kind); if (l.upload && !lib.some(x => x.asset === l.asset)) lib.unshift({ asset: l.asset, label: 'Uploaded: ' + l.upload });
+    return `<li data-i="${i}"><b>${{ voice: 'Voice', music: 'Music', sfx: 'Effect' }[l.kind]}</b>
+      <select class="mAsset">${lib.length ? lib.map(x => `<option value="${esc(x.asset)}" ${x.asset === l.asset ? 'selected' : ''}>${esc(x.label)}</option>`).join('') : '<option value="">Make one in the Audio tab</option>'}</select>
+      <label class="tiny">Level <input type="range" class="mVol" min="0" max="1.5" step="0.05" value="${l.volume}"></label>
+      <label class="tiny">Start <input type="number" class="mStart" min="0" step="0.1" value="${l.start}" style="width:5em"> s</label>
+      <button type="button" class="linkbtn mRm">Remove</button></li>`;
+  }).join('');
+  for (const [i, l] of S.mix.entries()) if (!l.asset) { const first = audioLib(l.kind)[0]; if (first) l.asset = first.asset; }
+}
+$('soundPanel').addEventListener('click', e => {
+  const add = e.target.closest('button[data-add]');
+  if (add) { const k = add.dataset.add; S.mix.push({ kind: k, asset: audioLib(k)[0]?.asset || '', volume: k === 'music' ? 0.6 : 1, start: 0 }); drawMix(); }
+  if (e.target.classList.contains('mRm')) { S.mix.splice(Number(e.target.closest('li').dataset.i), 1); drawMix(); }
+});
+$('mixLayers').addEventListener('change', e => {
+  const li = e.target.closest('li'); if (!li) return; const l = S.mix[li.dataset.i];
+  if (e.target.classList.contains('mAsset')) l.asset = e.target.value;
+  if (e.target.classList.contains('mVol')) l.volume = Number(e.target.value);
+  if (e.target.classList.contains('mStart')) l.start = Math.max(0, Number(e.target.value) || 0);
+});
+$('mixUpload').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { const a = await uploadFile(f); S.mix.push({ kind: 'music', asset: a.id, volume: 0.6, start: 0, upload: f.name }); drawMix(); } catch (x) { soundErr(x.message); }
+  e.target.value = '';
+});
+function soundErr(m) { $('soundErr').textContent = m; $('soundErr').hidden = !m; }
+async function soundAction(btn, path, body) {
+  soundErr(''); btn.disabled = true; const t = btn.textContent; btn.textContent = 'Working…';
+  try { const n = await post(path, body); S.sel = n.id; S.shown = ''; libKey = ''; await refresh(); } catch (x) { soundErr(x.message); }
+  btn.disabled = false; btn.textContent = t;
+}
+$('mixGo').onclick = () => {
+  const layers = S.mix.filter(l => l.asset).map(l => ({ asset: l.asset, kind: l.kind, volume: l.volume, start: l.start }));
+  if (!layers.length) { soundErr('Add a voiceover, music or effect first.'); return; }
+  soundAction($('mixGo'), `/api/jobs/${S.sel}/mix`, { original: Number($('mixOrig').value), layers, duck: $('mixDuck').checked });
+};
+$('vsfxGo').onclick = () => soundAction($('vsfxGo'), `/api/jobs/${S.sel}/sound`, { prompt: $('vsfxPrompt').value.trim() || null, preserve_speech: $('vsfxSpeech').checked });
+$('dubGo').onclick = () => soundAction($('dubGo'), `/api/jobs/${S.sel}/dub`, { lang: $('dubLang').value, clone_voice: $('dubClone').checked });
+function soundCosts(j) {
+  const secs = j.est_seconds || 5;
+  $('vsfxCost').textContent = `About $${(Math.ceil(2 * secs) * 0.01).toFixed(2)} for this ${secs.toFixed ? secs.toFixed(1) : secs} s clip (Mirelo). Comes back as audio you can mix.`;
+  $('dubCost').textContent = `About $${(Math.ceil(secs / 2) * 0.01).toFixed(2)} (ElevenLabs dubbing). The dubbed voice goes back on the picture.`;
+}
+
 /* ---------- moodboards ---------- */
 S.boards = []; S.bd = null;
 async function loadBoards() {
@@ -564,15 +680,16 @@ const label = s => ({ queued: 'Queued', running: 'Generating', succeeded: 'Done'
 const when = iso => new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const IMG_TASKS = ['photo_edit', 'image_gen', 'image_upscale'];
 const isImg = j => IMG_TASKS.includes(j.task_type);
-const outUrl = j => isImg(j) ? j.inputs.result_asset?.url : `/files/outputs/${j.output_path}`;
-const KIND = { image_gen: 'Image', image_upscale: 'Upscaled image', photo_edit: 'Photo clean-up', performance: 'Dance', text_to_video: 'Text to video', image_to_video: 'Image to video', video_edit: 'Video edit', sequence: 'Edit' };
+const outUrl = j => (isImg(j) || ['tts', 'music', 'sfx', 'video_sfx'].includes(j.task_type)) ? j.inputs.result_asset?.url : `/files/outputs/${j.output_path}`;
+const KIND = { tts: 'Voiceover', music: 'Music', sfx: 'Sound effect', video_sfx: 'Sound for clip', dub: 'Dubbed', mix: 'Sound mix', image_gen: 'Image', image_upscale: 'Upscaled image', photo_edit: 'Photo clean-up', performance: 'Dance', text_to_video: 'Text to video', image_to_video: 'Image to video', video_edit: 'Video edit', sequence: 'Edit' };
 const REVIEW = { draft: 'Draft', review: 'In review', approved: 'Approved', rejected: 'Rejected' };
-const isVideo = j => j.status === 'succeeded' && !isImg(j);
+const isAud = j => ['tts', 'music', 'sfx', 'video_sfx'].includes(j.task_type);
+const isVideo = j => j.status === 'succeeded' && !isImg(j) && !isAud(j);
 
 function filtered() {
   const p = $('fProject').value, st = $('fStatus').value, k = $('fKind').value, star = $('fStar').checked;
   return S.jobs.filter(j => (!p || (j.project_code || '') === p) && (!st || (j.review_status || 'draft') === st)
-    && (!k || (k === 'gen' ? ['text_to_video', 'image_to_video'].includes(j.task_type) : k === 'img' ? ['image_gen', 'image_upscale'].includes(j.task_type) : j.task_type === k)) && (!star || j.starred));
+    && (!k || (k === 'gen' ? ['text_to_video', 'image_to_video'].includes(j.task_type) : k === 'img' ? ['image_gen', 'image_upscale'].includes(j.task_type) : k === 'aud' ? isAud(j) : j.task_type === k)) && (!star || j.starred));
 }
 let libKey = '';
 async function refresh() {
@@ -589,7 +706,8 @@ async function refresh() {
     libKey = key;
     $('jobs').innerHTML = list.length ? list.map(j => {
       const done = j.status === 'succeeded';
-      const media = done && isImg(j) ? `<img src="${esc(outUrl(j))}" alt="" loading="lazy">`
+      const media = done && isAud(j) ? `<span class="aud-tile"><span class="wave">${'<i></i>'.repeat(14)}</span><span>${esc(KIND[j.task_type])}${j.inputs.result_asset?.seconds ? ' · ' + Number(j.inputs.result_asset.seconds).toFixed(1) + ' s' : ''}</span></span>`
+        : done && isImg(j) ? `<img src="${esc(outUrl(j))}" alt="" loading="lazy">`
         : done ? `<video src="${esc(outUrl(j))}" ${j.inputs.thumb ? `poster="/files/outputs/${esc(j.inputs.thumb)}"` : ''} muted loop playsinline preload="none"></video>`
         : (j.inputs.character_url ? `<img src="${esc(j.inputs.character_url)}" alt="">` : `<span class="ph">${label(j.status)}</span>`);
       const pct = j.status === 'running' ? `<i class="prog" style="width:${Math.round((j.progress || 0) * 100)}%"></i>` : '';
@@ -625,25 +743,27 @@ function showMonitor() {
   const cost = j.est_usd != null ? ` · est. $${Number(j.est_usd).toFixed(2)}` : '';
   $('monMeta').textContent = `${j.provider} / ${j.model}${cost}${j.project_code ? ' · ' + j.project_code : ''}${j.group_id ? ` · take ${j.take}` : ''}${j.error ? ' · ' + j.error : ''}`;
   const key = j.id + j.status; if (key === S.shown) return; S.shown = key;
-  const photo = j.task_type === 'photo_edit' || j.task_type === 'image_upscale', seq = j.task_type === 'sequence', img = j.task_type === 'image_gen';
+  const photo = j.task_type === 'photo_edit' || j.task_type === 'image_upscale', seq = j.task_type === 'sequence' || j.task_type === 'mix', img = j.task_type === 'image_gen', aud = isAud(j);
   const gen = j.task_type === 'text_to_video' || j.task_type === 'image_to_video';
   const refFig = $('scrRef').closest('figure'); refFig.hidden = seq;
+  if (aud) $('scrRef').innerHTML = `<p class="prompt">${esc(j.params.text || j.params.prompt || 'Sound for the clip')}</p>`;
   if (img) {
     const refs = j.params.refs || [];
     $('scrRef').innerHTML = `<div class="prompt">${esc(j.params.prompt)}${refs.length ? `<div class="refthumbs">${refs.map(r => `<img src="${esc(r.url)}" alt="">`).join('')}</div>` : ''}</div>`;
   }
-  if (!img) $('scrRef').innerHTML = seq ? '' : photo ? `<img src="${esc(j.inputs.character_url)}" alt="Original">`
+  if (!img && !aud) $('scrRef').innerHTML = seq ? '' : photo ? `<img src="${esc(j.inputs.character_url)}" alt="Original">`
     : gen ? (j.inputs.character_url ? `<img src="${esc(j.inputs.character_url)}" alt="First frame">` : `<p class="prompt">${esc(j.params.prompt)}</p>`)
     : `<video src="${esc(j.inputs.reference_url)}" muted loop autoplay playsinline></video>`;
-  refFig.querySelector('figcaption').textContent = img ? 'Prompt and references' : photo ? 'Original' : gen ? (j.inputs.continues ? 'Continues from the last frame' : j.inputs.character_url ? 'First frame' : 'Prompt') : j.task_type === 'video_edit' ? 'Original clip' : 'Reference (what the model saw)';
-  $('outCap').textContent = img ? `${j.model}${j.group_id ? ` · image ${j.take}` : ''}` : j.task_type === 'image_upscale' ? 'Upscaled' : photo ? 'Cleaned photo' : seq ? j.params.prompt : j.task_type === 'video_edit' ? `Edited: ${j.params.prompt}` : (j.inputs.audio ? 'Result, with the song' : 'Result');
+  refFig.querySelector('figcaption').textContent = aud ? (j.task_type === 'tts' ? `Script · voice ${j.params.voice}` : 'Prompt') : img ? 'Prompt and references' : photo ? 'Original' : gen ? (j.inputs.continues ? 'Continues from the last frame' : j.inputs.character_url ? 'First frame' : 'Prompt') : j.task_type === 'video_edit' ? 'Original clip' : 'Reference (what the model saw)';
+  $('outCap').textContent = aud ? `${KIND[j.task_type]} · ${j.model}` : j.task_type === 'dub' ? j.params.prompt : img ? `${j.model}${j.group_id ? ` · image ${j.take}` : ''}` : j.task_type === 'image_upscale' ? 'Upscaled' : photo ? 'Cleaned photo' : seq ? j.params.prompt : j.task_type === 'video_edit' ? `Edited: ${j.params.prompt}` : (j.inputs.audio ? 'Result, with the song' : 'Result');
   $('scrOut').innerHTML = j.status === 'succeeded'
-    ? (photo || img ? `<img src="${esc(outUrl(j))}" alt="Result">` : `<video src="${esc(outUrl(j))}" controls loop autoplay playsinline></video>`)
+    ? (aud ? `<div class="aud-player"><span class="wave big">${'<i></i>'.repeat(28)}</span><audio src="${esc(outUrl(j))}" controls></audio></div>` : photo || img ? `<img src="${esc(outUrl(j))}" alt="Result">` : `<video src="${esc(outUrl(j))}" controls loop autoplay playsinline></video>`)
     : `<span class="empty">${['failed', 'cancelled'].includes(j.status) ? label(j.status) : 'Generating…'}</span>`;
   const links = [];
   if (isVideo(j) && j.inputs.compare) links.push(`<a href="/files/outputs/${esc(j.inputs.compare)}" target="_blank" rel="noopener">Side-by-side with the ${j.task_type === 'video_edit' ? 'original' : 'reference'}</a>`);
   if (isVideo(j) && j.inputs.test) links.push('Test passed. Press Generate to make the full length.');
   if (j.inputs.finish_error) links.push('Finishing step failed: ' + esc(j.inputs.finish_error));
+  if (aud && j.status === 'succeeded') links.push(`<a href="${esc(outUrl(j))}" download>Download audio</a>`, 'Use it on a clip: open the clip, then Sound → Mix.');
   $('monLinks').innerHTML = links.join(' · ');
   // review + actions
   $('review').hidden = j.status !== 'succeeded';
@@ -661,7 +781,8 @@ function showMonitor() {
   $('setStrip').innerHTML = set.map(x => `<button type="button" data-id="${esc(x.id)}" class="${x.id === j.id ? 'on' : ''}" aria-label="Take ${x.take}">${
     x.status === 'succeeded' ? (isImg(x) ? `<img src="${esc(outUrl(x))}" alt="">` : (x.inputs.thumb ? `<img src="/files/outputs/${esc(x.inputs.thumb)}" alt="">` : `<span>${x.take}</span>`)) : `<span>${label(x.status)}</span>`}</button>`).join('');
   $('dlLink').href = isVideo(j) ? outUrl(j) : '#';
-  for (const id of ['continuePanel', 'deliverPanel', 'boardAddPanel']) $(id).hidden = true;
+  for (const id of ['continuePanel', 'deliverPanel', 'boardAddPanel', 'soundPanel']) $(id).hidden = true;
+  if (isVideo(j)) soundCosts(j);
   $('dFiles').innerHTML = (j.inputs.deliveries || []).map(fileLi).join('');
   if (j.inputs.deliveries?.length) $('deliverPanel').hidden = false;
 }
@@ -681,7 +802,8 @@ $('noteInput').addEventListener('change', () => saveReview({ note: $('noteInput'
 /* action panels */
 $('actions').addEventListener('click', e => {
   const b = e.target.closest('button[data-panel]'); if (!b) return;
-  for (const id of ['continuePanel', 'deliverPanel']) $(id).hidden = id !== b.dataset.panel || !$(id).hidden;
+  for (const id of ['continuePanel', 'deliverPanel', 'soundPanel']) $(id).hidden = id !== b.dataset.panel || !$(id).hidden;
+  if (b.dataset.panel === 'soundPanel') { if (!S.mix.length && audioLib('voice').length) S.mix.push({ kind: 'voice', asset: audioLib('voice')[0].asset, volume: 1, start: 0.3 }); drawMix(); }
   if (b.dataset.panel === 'continuePanel') {
     const p = chosen('genProvider', 'image_to_video'), d = p?.options?.image_to_video?.durations || [5];
     $('contDuration').innerHTML = d.map(v => `<option value="${v}" ${v === 5 ? 'selected' : ''}>${v} s</option>`).join('');

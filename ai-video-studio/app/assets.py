@@ -15,10 +15,12 @@ from .config import INPUTS, MAX_UPLOAD_MB
 
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp"}
 VIDEO_EXT = {".mp4", ".mov", ".webm", ".mkv"}
+AUDIO_EXT = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"}
 
 
 def _meta(path: Path) -> dict:
-    kind = "image" if path.suffix.lower() in IMAGE_EXT else "video"
+    ext = path.suffix.lower()
+    kind = "image" if ext in IMAGE_EXT else "audio" if ext in AUDIO_EXT else "video"
     m = {"kind": kind, **media.probe(path)}
     if kind == "image" and not m.get("width"):
         try:
@@ -59,7 +61,7 @@ def _normalise_image(path: Path) -> Path:
 
 async def save_upload(f: UploadFile) -> dict:
     ext = Path(f.filename or "").suffix.lower()
-    if ext not in IMAGE_EXT | VIDEO_EXT:
+    if ext not in IMAGE_EXT | VIDEO_EXT | AUDIO_EXT:
         raise HTTPException(400, f"{f.filename}: file type {ext or '?'} not supported.")
     aid = "as_" + uuid.uuid4().hex[:12]
     dest = INPUTS / f"{aid}{ext}"

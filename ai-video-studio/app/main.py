@@ -112,6 +112,45 @@ class BoardAddReq(BaseModel):
     role: str = "style"
 
 
+class AudioReq(BaseModel):
+    kind: str = Field(pattern="^(tts|sfx|music)$")
+    provider: str = "auto"
+    text: str | None = Field(None, max_length=5000)        # voiceover script
+    prompt: str | None = Field(None, max_length=4000)      # sound effect / music description
+    voice: str = "Maya"
+    speed: float | None = Field(None, ge=0.7, le=1.2)
+    language: str | None = Field(None, max_length=8)
+    duration: float | None = Field(None, ge=0.5, le=600)
+    loop: bool = False
+    instrumental: bool | None = None
+    takes: int = Field(1, ge=1, le=4)
+    project_code: str = ""
+
+
+class SoundReq(BaseModel):
+    prompt: str | None = Field(None, max_length=2000)
+    preserve_speech: bool = True
+    takes: int = Field(1, ge=1, le=3)
+
+
+class DubReq(BaseModel):
+    lang: str
+    clone_voice: bool = True
+
+
+class MixLayer(BaseModel):
+    asset: str
+    kind: str = Field(pattern="^(voice|music|sfx)$")
+    volume: float = Field(1.0, ge=0, le=2)
+    start: float = Field(0, ge=0)
+
+
+class MixReq(BaseModel):
+    original: float = Field(1.0, ge=0, le=2)
+    layers: list[MixLayer] = Field(min_length=1, max_length=8)
+    duck: bool = True
+
+
 class UpscaleReq(BaseModel):
     scale: int = Field(2, ge=2, le=4)
 
@@ -656,3 +695,102 @@ def add_to_board(bid: str, req: BoardAddReq):
     if not aid:
         raise HTTPException(400, "Nothing to add.")
     return boards.add_item(bid, aid, req.role)
+
+
+
+# ---------- audio ----------
+@app.post("/api/audio")
+async def make_audio(req: AudioReq):
+    try:
+        prov = pick(req.kind, req.provider)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    if req.kind == "tts":
+        if not (req.text or "").strip():
+            raise HTTPException(400, "Write the voiceover script.")
+        voices = prov.options().get("tts", {}).get("voices", [])
+        if voices and req.voice not in voices:
+            raise HTTPException(400, "Unknown voice.")
+        params = {"text": req.text.strip(), "voice": req.voice, "speed": req.speed, "language": req.language,
+                  "prompt": req.text.strip()[:120]}
+    else:
+        if not (req.prompt or "").strip():
+            raise HTTPException(400, "Describe the sound.")
+        params = {"prompt": req.prompt.strip(), "duration": req.duration, "loop": req.loop,
+                  "instrumental": req.instrumental}
+        if req.kind == "music" and not req.duration:
+            params["duration"] = 30
+    est = prov.estimate(req.kind, params, {})
+    return _launch(req.takes, task_type=req.kind, provider=prov.id, model=prov.model, params=params, inputs={},
+                   est_seconds=est.seconds, est_credits=est.credits, est_usd=est.usd, project_code=req.project_code or None)
+
+
+@app.post("/api/jobs/{jid}/sound")
+async def sound_for_video(jid: str, req: SoundReq):
+    j, src = _video_of(jid)
+    try:
+        prov = pick("video_sfx")
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    secs = media.probe(src).get("seconds") or 5
+    params = {"prompt": req.prompt or "", "preserve_speech": req.preserve_speech}
+    inputs = {"video": str(src), "reference_seconds": secs, "reference_url": f"/files/outputs/{j['output_path']}"}
+    est = prov.estimate("video_sfx", params, inputs)
+    return _launch(req.takes, task_type="video_sfx", provider=prov.id, model=prov.model, params=params, inputs=inputs,
+                   est_seconds=secs, est_credits=est.credits, est_usd=est.usd, project_code=j.get("project_code"),
+                   parent_id=jid)
+
+
+@app.post("/api/jobs/{jid}/dub")
+async def dub(jid: str, req: DubReq):
+    j, src = _video_of(jid)
+    try:
+        prov = pick("dub")
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    langs = prov.options().get("dub", {}).get("languages", {})
+    if langs and req.lang not in langs:
+        raise HTTPException(400, "Unsupported language.")
+    if not media.probe(src).get("has_audio"):
+        raise HTTPException(400, "This clip has no sound to dub.")
+    audio_in = INPUTS / f"dub_{uuid.uuid4().hex[:10]}.m4a"
+    if not await asyncio.to_thread(finishing.extract_audio_full, src, audio_in):
+        raise HTTPException(500, "Could not read the clip's sound.")
+    secs = media.probe(src).get("seconds") or 5
+    params = {"lang": req.lang, "clone_voice": req.clone_voice, "prompt": f"Dub to {langs.get(req.lang, req.lang)}"}
+    inputs = {"video": str(src), "audio_in": str(audio_in), "reference_seconds": secs,
+              "reference_url": f"/files/outputs/{j['output_path']}"}
+    est = prov.estimate("dub", params, inputs)
+    job = store.create_job(task_type="dub", provider=prov.id, model=prov.model, params=params, inputs=inputs,
+                           est_seconds=secs, est_credits=est.credits, est_usd=est.usd,
+                           project_code=j.get("project_code"), parent_id=jid)
+    asyncio.create_task(worker.submit(job))
+    return job
+
+
+@app.post("/api/jobs/{jid}/mix")
+async def mix_audio(jid: str, req: MixReq):
+    j, src = _video_of(jid)
+    layers = []
+    for l in req.layers:
+        a = assets.get(l.asset)
+        if a["kind"] not in ("audio", "video"):
+            raise HTTPException(400, "Mix layers must be audio.")
+        layers.append({"path": a["path"], "kind": l.kind, "volume": l.volume, "start": l.start})
+    job = store.create_job(task_type="mix", provider="local", model="ffmpeg",
+                           params={"prompt": "Sound mix: " + ", ".join(l.kind for l in req.layers)},
+                           inputs={"reference_url": f"/files/outputs/{j['output_path']}"},
+                           project_code=j.get("project_code"), parent_id=jid)
+    store.update_job(job["id"], status="running", progress=0.5)
+    out = OUTPUTS / f"{job['id']}.mp4"
+    try:
+        await asyncio.to_thread(finishing.mix, src, out, req.original, layers, req.duck)
+    except RuntimeError as e:
+        store.update_job(job["id"], status="failed", error=str(e)[:500])
+        raise HTTPException(500, str(e)) from e
+    thumb = OUTPUTS / f"{job['id']}_thumb.jpg"
+    extra = {"reference_url": f"/files/outputs/{j['output_path']}"}
+    if await asyncio.to_thread(finishing.poster, out, thumb):
+        extra["thumb"] = thumb.name
+    store.update_job(job["id"], status="succeeded", progress=1, output_path=out.name, inputs=json.dumps(extra))
+    return store.get_job(job["id"])

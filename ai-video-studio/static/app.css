@@ -109,6 +109,20 @@ legend{font:700 16px/1.2 "Red Hat Display",sans-serif;padding:0;margin-bottom:10
 .set button.on{border-color:var(--accent)}
 .set img{width:100%;height:100%;object-fit:cover}
 .screen img{object-fit:contain}
+/* audio */
+.wide-seg{display:flex;margin-bottom:16px}
+.wide-seg button{flex:1}
+.aud-tile{display:flex;flex-direction:column;align-items:center;gap:10px;color:#d7dcea;font-size:13px}
+.wave{display:flex;align-items:center;gap:3px;height:48px}
+.wave i{display:block;width:4px;border-radius:2px;background:var(--accent);opacity:.85}
+.wave i:nth-child(4n+1){height:30%}.wave i:nth-child(4n+2){height:75%}.wave i:nth-child(4n+3){height:50%}.wave i:nth-child(4n){height:95%}
+.wave.big{height:90px;gap:5px}.wave.big i{width:6px}
+.aud-player{display:flex;flex-direction:column;align-items:center;gap:18px;width:100%;padding:16px}
+.aud-player audio{width:100%}
+.layers{list-style:none;margin:8px 0;padding:0;display:grid;gap:8px}
+.layers li{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px;border:1px solid var(--line);border-radius:8px}
+.layers select{flex:1;min-width:180px;width:auto}
+.subpanel h3{margin-top:14px}.subpanel h3:first-child{margin-top:0}
 /* moodboards */
 .boardpick{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin:6px 0 4px}
 .boardpick label{flex:1;min-width:200px}

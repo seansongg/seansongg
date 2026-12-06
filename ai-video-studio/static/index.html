@@ -119,6 +119,52 @@
       </fieldset>
     </form>
 
+    <form id="audForm" hidden>
+      <div class="seg wide-seg" id="audKind" role="tablist">
+        <button type="button" data-k="tts" aria-checked="true">Voiceover</button><button type="button" data-k="music" aria-checked="false">Music</button><button type="button" data-k="sfx" aria-checked="false">Sound effect</button>
+      </div>
+      <fieldset class="step" id="audTts">
+        <legend><span class="n">1</span> Script</legend>
+        <textarea id="audText" rows="5" maxlength="5000" placeholder="Introducing the new sound. Quiet when you want it. Loud when you need it."></textarea>
+        <p class="sub" id="audTextInfo">0 characters</p>
+        <div class="row two">
+          <label>Voice <select id="audVoice"></select></label>
+          <label>Model <select id="audTtsProvider"></select></label>
+          <label>Speed <output id="audSpeedOut">1.0×</output><input type="range" id="audSpeed" min="0.7" max="1.2" step="0.05" value="1"></label>
+          <label>Language <select id="audLang"><option value="">Auto</option><option value="en">English</option><option value="ko">Korean</option><option value="fr">French</option><option value="de">German</option><option value="es">Spanish</option><option value="it">Italian</option><option value="nl">Dutch</option><option value="pt">Portuguese</option><option value="pl">Polish</option><option value="sv">Swedish</option><option value="ja">Japanese</option><option value="zh">Chinese</option></select></label>
+        </div>
+        <p class="sub" id="audExpressive" hidden>Expressive model: add tags like [whispers], [laughs] or [pause] in the script.</p>
+      </fieldset>
+      <fieldset class="step" id="audMusic" hidden>
+        <legend><span class="n">1</span> Describe the track</legend>
+        <div class="chips" id="musicStarters"></div>
+        <textarea id="audMusicPrompt" rows="4" maxlength="4000" placeholder="Warm minimal electronic, soft analog pads, gentle pulse, 90 BPM, hopeful, builds slowly"></textarea>
+        <p class="sub">Describe genre, mood, instruments and tempo. Artist or song names are rejected by the model.</p>
+        <div class="row two">
+          <label>Length <output id="audMusicLenOut">30 s</output><input type="range" id="audMusicLen" min="5" max="120" step="5" value="30"></label>
+          <label class="switch"><input type="checkbox" id="audInstrumental" checked><span>Instrumental (no vocals)</span></label>
+        </div>
+      </fieldset>
+      <fieldset class="step" id="audSfx" hidden>
+        <legend><span class="n">1</span> Describe the sound</legend>
+        <textarea id="audSfxPrompt" rows="3" maxlength="3000" placeholder="Soft cinematic whoosh with a low boom at the end"></textarea>
+        <div class="row two">
+          <label>Length <output id="audSfxLenOut">3 s</output><input type="range" id="audSfxLen" min="0.5" max="30" step="0.5" value="3"></label>
+          <label class="switch"><input type="checkbox" id="audLoop"><span>Seamless loop</span></label>
+        </div>
+      </fieldset>
+      <fieldset class="step">
+        <legend><span class="n">2</span> Generate</legend>
+        <div class="row two">
+          <label>Versions <select id="audTakes"><option selected>1</option><option>2</option><option>3</option></select></label>
+          <label>Project code <input id="audProject" placeholder="Optional" autocomplete="off"></label>
+        </div>
+        <div class="estimate" id="audEstimate"></div>
+        <p class="err" id="audErr" hidden></p>
+        <button class="go" type="submit" id="audGo">Generate audio</button>
+      </fieldset>
+    </form>
+
     <form id="genForm" hidden>
       <fieldset class="step">
         <legend><span class="n">1</span> Describe the shot</legend>
@@ -223,6 +269,7 @@
 
     <div class="actions" id="actions" hidden>
       <button type="button" class="btn ghost" data-panel="continuePanel">Continue this shot</button>
+      <button type="button" class="btn ghost" data-panel="soundPanel">Sound</button>
       <button type="button" class="btn ghost" data-panel="deliverPanel">Deliver</button>
       <button type="button" class="btn ghost" id="addToEdit">Add to edit</button>
       <button type="button" class="btn ghost addBoard">Add to board</button>
@@ -250,6 +297,29 @@
       <div class="inline gap"><select id="contDuration"></select><select id="contTakes"><option value="1">1 take</option><option value="2">2 takes</option></select><button type="button" class="btn" id="contGo">Make next shot</button></div>
       <p class="err" id="contErr" hidden></p>
     </div>
+    <div class="subpanel" id="soundPanel" hidden>
+      <h3>Mix voice, music and effects</h3>
+      <ul class="layers" id="mixLayers"></ul>
+      <div class="inline gap">
+        <button type="button" class="btn ghost tiny" data-add="voice">+ Voiceover</button>
+        <button type="button" class="btn ghost tiny" data-add="music">+ Music</button>
+        <button type="button" class="btn ghost tiny" data-add="sfx">+ Sound effect</button>
+        <label class="btn ghost tiny filebtn">Upload audio<input type="file" id="mixUpload" accept="audio/*"></label>
+      </div>
+      <div class="inline gap">
+        <label class="tiny">Clip's own sound <input type="range" id="mixOrig" min="0" max="1.5" step="0.05" value="1"></label>
+        <label class="switch tiny"><input type="checkbox" id="mixDuck" checked><span>Lower music under the voice</span></label>
+        <button type="button" class="btn" id="mixGo">Mix</button>
+      </div>
+      <p class="sub">Make voiceovers and music in the Audio tab; they appear here to pick from.</p>
+      <h3>Sound effects that match the picture</h3>
+      <div class="inline gap"><input id="vsfxPrompt" placeholder="Optional hint, e.g. rain on glass, distant traffic"><label class="switch tiny"><input type="checkbox" id="vsfxSpeech" checked><span>Keep dialogue</span></label><button type="button" class="btn" id="vsfxGo">Generate</button></div>
+      <p class="sub" id="vsfxCost"></p>
+      <h3>Dub into another language</h3>
+      <div class="inline gap"><select id="dubLang"></select><label class="switch tiny"><input type="checkbox" id="dubClone" checked><span>Keep the speaker's voice</span></label><button type="button" class="btn" id="dubGo">Dub</button></div>
+      <p class="sub" id="dubCost"></p>
+      <p class="err" id="soundErr" hidden></p>
+    </div>
     <div class="subpanel" id="deliverPanel" hidden>
       <p class="sub">Platform versions with your brand end card and an AI label. A provenance file comes with them.</p>
       <div class="chips" id="fmtChips"></div>
@@ -271,7 +341,7 @@
     <div class="filters">
       <select id="fProject" aria-label="Project"><option value="">All projects</option></select>
       <select id="fStatus" aria-label="Review status"><option value="">Any status</option><option value="draft">Draft</option><option value="review">In review</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select>
-      <select id="fKind" aria-label="Type"><option value="">All types</option><option value="performance">Dance</option><option value="img">Images</option><option value="gen">Text / image to video</option><option value="video_edit">Video edit</option><option value="sequence">Edits</option><option value="photo_edit">Photo clean-ups</option></select>
+      <select id="fKind" aria-label="Type"><option value="">All types</option><option value="performance">Dance</option><option value="img">Images</option><option value="gen">Text / image to video</option><option value="video_edit">Video edit</option><option value="sequence">Edits</option><option value="aud">Audio</option><option value="photo_edit">Photo clean-ups</option></select>
       <label class="switch"><input type="checkbox" id="fStar"><span>Starred only</span></label>
     </div>
     <ul class="gallery" id="jobs"><li class="none">Nothing generated yet.</li></ul>
