@@ -599,6 +599,38 @@ function soundCosts(j) {
   $('dubCost').textContent = `About $${(Math.ceil(secs / 2) * 0.01).toFixed(2)} (ElevenLabs dubbing). The dubbed voice goes back on the picture.`;
 }
 
+/* language versions of a mixed spot */
+function locSetup(j) {
+  const voice = j.task_type === 'mix' && (j.params.layers || []).find(l => l.kind === 'voice');
+  $('locBlock').hidden = !voice;
+  if (!voice) return;
+  if (!$('locLang').options.length) $('locLang').innerHTML = $('dubLang').innerHTML;
+  const src = S.jobs.find(x => x.inputs.result_asset?.id === voice.asset);
+  if (!$('locText').dataset.for || $('locText').dataset.for !== j.id) { $('locText').value = src?.params.text || ''; $('locText').dataset.for = j.id; }
+  locCost();
+}
+function locCost() { $('locCost').textContent = `about $${(Math.max(1, Math.ceil($('locText').value.length * 3 / 1000)) * 0.01).toFixed(2)} · remix is free`; }
+$('locText').addEventListener('input', locCost);
+$('locGo').onclick = () => soundAction($('locGo'), `/api/jobs/${S.sel}/localise`, { lang: $('locLang').value, text: $('locText').value.trim(), speed: Number($('locSpeed').value) });
+
+/* upscale + frame rate */
+async function upQuote() {
+  try {
+    const q = await api(`/api/jobs/${S.sel}/upscale-quote?resolution=${$('upRes').value}&fps=${$('fpsSel').value}`);
+    $('upCost').textContent = `$${q.upscale.usd.toFixed(2)} · ${q.upscale.note}`;
+    $('fpsCost').textContent = `$${q.frame_rate.usd.toFixed(2)} · ${q.frame_rate.note}`;
+  } catch (x) { $('upCost').textContent = x.message; }
+}
+for (const id of ['upRes', 'fpsSel']) $(id).addEventListener('change', upQuote);
+$('upCreat').addEventListener('input', e => { $('upCreatOut').textContent = e.target.value; });
+async function upAction(btn, path, body) {
+  $('upErr').hidden = true; btn.disabled = true;
+  try { const n = await post(path, body); S.sel = n.id; S.shown = ''; libKey = ''; await refresh(); } catch (x) { $('upErr').textContent = x.message; $('upErr').hidden = false; }
+  btn.disabled = false;
+}
+$('upGo').onclick = () => upAction($('upGo'), `/api/jobs/${S.sel}/upscale-video`, { resolution: $('upRes').value, flavor: $('upFlavor').value, creativity: Number($('upCreat').value), fps_boost: $('upBoost').checked });
+$('fpsGo').onclick = () => upAction($('fpsGo'), `/api/jobs/${S.sel}/framerate`, { fps: $('fpsSel').value });
+
 /* ---------- moodboards ---------- */
 S.boards = []; S.bd = null;
 async function loadBoards() {
@@ -681,7 +713,7 @@ const when = iso => new Date(iso).toLocaleString([], { day: 'numeric', month: 's
 const IMG_TASKS = ['photo_edit', 'image_gen', 'image_upscale'];
 const isImg = j => IMG_TASKS.includes(j.task_type);
 const outUrl = j => (isImg(j) || ['tts', 'music', 'sfx', 'video_sfx'].includes(j.task_type)) ? j.inputs.result_asset?.url : `/files/outputs/${j.output_path}`;
-const KIND = { tts: 'Voiceover', music: 'Music', sfx: 'Sound effect', video_sfx: 'Sound for clip', dub: 'Dubbed', mix: 'Sound mix', image_gen: 'Image', image_upscale: 'Upscaled image', photo_edit: 'Photo clean-up', performance: 'Dance', text_to_video: 'Text to video', image_to_video: 'Image to video', video_edit: 'Video edit', sequence: 'Edit' };
+const KIND = { video_upscale: 'Upscaled video', frame_rate: 'Smooth motion', tts: 'Voiceover', music: 'Music', sfx: 'Sound effect', video_sfx: 'Sound for clip', dub: 'Dubbed', mix: 'Sound mix', image_gen: 'Image', image_upscale: 'Upscaled image', photo_edit: 'Photo clean-up', performance: 'Dance', text_to_video: 'Text to video', image_to_video: 'Image to video', video_edit: 'Video edit', sequence: 'Edit' };
 const REVIEW = { draft: 'Draft', review: 'In review', approved: 'Approved', rejected: 'Rejected' };
 const isAud = j => ['tts', 'music', 'sfx', 'video_sfx'].includes(j.task_type);
 const isVideo = j => j.status === 'succeeded' && !isImg(j) && !isAud(j);
@@ -755,7 +787,7 @@ function showMonitor() {
     : gen ? (j.inputs.character_url ? `<img src="${esc(j.inputs.character_url)}" alt="First frame">` : `<p class="prompt">${esc(j.params.prompt)}</p>`)
     : `<video src="${esc(j.inputs.reference_url)}" muted loop autoplay playsinline></video>`;
   refFig.querySelector('figcaption').textContent = aud ? (j.task_type === 'tts' ? `Script · voice ${j.params.voice}` : 'Prompt') : img ? 'Prompt and references' : photo ? 'Original' : gen ? (j.inputs.continues ? 'Continues from the last frame' : j.inputs.character_url ? 'First frame' : 'Prompt') : j.task_type === 'video_edit' ? 'Original clip' : 'Reference (what the model saw)';
-  $('outCap').textContent = aud ? `${KIND[j.task_type]} · ${j.model}` : j.task_type === 'dub' ? j.params.prompt : img ? `${j.model}${j.group_id ? ` · image ${j.take}` : ''}` : j.task_type === 'image_upscale' ? 'Upscaled' : photo ? 'Cleaned photo' : seq ? j.params.prompt : j.task_type === 'video_edit' ? `Edited: ${j.params.prompt}` : (j.inputs.audio ? 'Result, with the song' : 'Result');
+  $('outCap').textContent = j.task_type === 'video_upscale' || j.task_type === 'frame_rate' ? j.params.prompt : aud ? `${KIND[j.task_type]} · ${j.model}` : j.task_type === 'dub' ? j.params.prompt : img ? `${j.model}${j.group_id ? ` · image ${j.take}` : ''}` : j.task_type === 'image_upscale' ? 'Upscaled' : photo ? 'Cleaned photo' : seq ? j.params.prompt : j.task_type === 'video_edit' ? `Edited: ${j.params.prompt}` : (j.inputs.audio ? 'Result, with the song' : 'Result');
   $('scrOut').innerHTML = j.status === 'succeeded'
     ? (aud ? `<div class="aud-player"><span class="wave big">${'<i></i>'.repeat(28)}</span><audio src="${esc(outUrl(j))}" controls></audio></div>` : photo || img ? `<img src="${esc(outUrl(j))}" alt="Result">` : `<video src="${esc(outUrl(j))}" controls loop autoplay playsinline></video>`)
     : `<span class="empty">${['failed', 'cancelled'].includes(j.status) ? label(j.status) : 'Generating…'}</span>`;
@@ -781,7 +813,8 @@ function showMonitor() {
   $('setStrip').innerHTML = set.map(x => `<button type="button" data-id="${esc(x.id)}" class="${x.id === j.id ? 'on' : ''}" aria-label="Take ${x.take}">${
     x.status === 'succeeded' ? (isImg(x) ? `<img src="${esc(outUrl(x))}" alt="">` : (x.inputs.thumb ? `<img src="/files/outputs/${esc(x.inputs.thumb)}" alt="">` : `<span>${x.take}</span>`)) : `<span>${label(x.status)}</span>`}</button>`).join('');
   $('dlLink').href = isVideo(j) ? outUrl(j) : '#';
-  for (const id of ['continuePanel', 'deliverPanel', 'boardAddPanel', 'soundPanel']) $(id).hidden = true;
+  for (const id of ['continuePanel', 'deliverPanel', 'boardAddPanel', 'soundPanel', 'upPanel']) $(id).hidden = true;
+  locSetup(j);
   if (isVideo(j)) soundCosts(j);
   $('dFiles').innerHTML = (j.inputs.deliveries || []).map(fileLi).join('');
   if (j.inputs.deliveries?.length) $('deliverPanel').hidden = false;
@@ -802,7 +835,8 @@ $('noteInput').addEventListener('change', () => saveReview({ note: $('noteInput'
 /* action panels */
 $('actions').addEventListener('click', e => {
   const b = e.target.closest('button[data-panel]'); if (!b) return;
-  for (const id of ['continuePanel', 'deliverPanel', 'soundPanel']) $(id).hidden = id !== b.dataset.panel || !$(id).hidden;
+  for (const id of ['continuePanel', 'deliverPanel', 'soundPanel', 'upPanel']) $(id).hidden = id !== b.dataset.panel || !$(id).hidden;
+  if (b.dataset.panel === 'upPanel') upQuote();
   if (b.dataset.panel === 'soundPanel') { if (!S.mix.length && audioLib('voice').length) S.mix.push({ kind: 'voice', asset: audioLib('voice')[0].asset, volume: 1, start: 0.3 }); drawMix(); }
   if (b.dataset.panel === 'continuePanel') {
     const p = chosen('genProvider', 'image_to_video'), d = p?.options?.image_to_video?.durations || [5];

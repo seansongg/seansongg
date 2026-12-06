@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import assets, boards, checks, finishing, media, store, worker
+from . import assets, boards, checks, finishing, media, mixing, store, worker
 from .config import BRAND, DATA, INPUTS, OUTPUTS, ROOT, RUNWAY, TASKS
 from .providers import PROVIDERS, pick
 
@@ -770,27 +770,104 @@ async def dub(jid: str, req: DubReq):
 
 @app.post("/api/jobs/{jid}/mix")
 async def mix_audio(jid: str, req: MixReq):
-    j, src = _video_of(jid)
-    layers = []
+    j, _ = _video_of(jid)
+    if j["task_type"] == "mix":   # remixing a mix: start again from its picture
+        j = store.get_job(j["params"]["base"])
     for l in req.layers:
-        a = assets.get(l.asset)
-        if a["kind"] not in ("audio", "video"):
+        if assets.get(l.asset)["kind"] not in ("audio", "video"):
             raise HTTPException(400, "Mix layers must be audio.")
-        layers.append({"path": a["path"], "kind": l.kind, "volume": l.volume, "start": l.start})
-    job = store.create_job(task_type="mix", provider="local", model="ffmpeg",
-                           params={"prompt": "Sound mix: " + ", ".join(l.kind for l in req.layers)},
-                           inputs={"reference_url": f"/files/outputs/{j['output_path']}"},
-                           project_code=j.get("project_code"), parent_id=jid)
-    store.update_job(job["id"], status="running", progress=0.5)
-    out = OUTPUTS / f"{job['id']}.mp4"
     try:
-        await asyncio.to_thread(finishing.mix, src, out, req.original, layers, req.duck)
+        return await mixing.run_mix(j, [l.model_dump() for l in req.layers], req.original, req.duck)
     except RuntimeError as e:
-        store.update_job(job["id"], status="failed", error=str(e)[:500])
         raise HTTPException(500, str(e)) from e
-    thumb = OUTPUTS / f"{job['id']}_thumb.jpg"
-    extra = {"reference_url": f"/files/outputs/{j['output_path']}"}
-    if await asyncio.to_thread(finishing.poster, out, thumb):
-        extra["thumb"] = thumb.name
-    store.update_job(job["id"], status="succeeded", progress=1, output_path=out.name, inputs=json.dumps(extra))
-    return store.get_job(job["id"])
+
+
+class LocaliseReq(BaseModel):
+    lang: str = Field(min_length=2, max_length=8)
+    text: str = Field(min_length=1, max_length=5000)
+    voice: str | None = None
+    speed: float | None = Field(None, ge=0.7, le=1.2)
+
+
+@app.post("/api/jobs/{jid}/localise")
+async def localise(jid: str, req: LocaliseReq):
+    """A language version of a mixed spot: new voiceover in that language, same music and effects."""
+    j = store.get_job(jid)
+    if not j or j["task_type"] != "mix" or j["status"] != "succeeded" or not j["params"].get("layers"):
+        raise HTTPException(400, "Pick a finished sound mix that has a voiceover.")
+    voice_layer = next((l for l in j["params"]["layers"] if l["kind"] == "voice"), None)
+    if not voice_layer:
+        raise HTTPException(400, "This mix has no voiceover to replace.")
+    src_voice_job = next((x for x in store.list_jobs(500) if (x["inputs"].get("result_asset") or {}).get("id") == voice_layer["asset"]), None)
+    voice = req.voice or (src_voice_job or {}).get("params", {}).get("voice") or "Maya"
+    try:
+        prov = pick("tts")
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    from .providers.audio import DUB_LANGS
+    params = {"text": req.text.strip(), "voice": voice, "speed": req.speed, "language": req.lang,
+              "prompt": f"{DUB_LANGS.get(req.lang, req.lang)} voiceover: {req.text.strip()[:80]}"}
+    inputs = {"localise": {"mix_id": jid, "lang": req.lang, "lang_name": DUB_LANGS.get(req.lang, req.lang)}}
+    est = prov.estimate("tts", params, inputs)
+    job = store.create_job(task_type="tts", provider=prov.id, model=prov.model, params=params, inputs=inputs,
+                           est_credits=est.credits, est_usd=est.usd, project_code=j.get("project_code"), parent_id=jid)
+    asyncio.create_task(worker.submit(job))
+    return job
+
+
+class VUpscaleReq(BaseModel):
+    resolution: str = Field("2k", pattern="^(720p|1k|2k|4k)$")
+    flavor: str = Field("natural", pattern="^(natural|vivid)$")
+    creativity: int = Field(10, ge=0, le=100)
+    fps_boost: bool = False
+
+
+class FpsReq(BaseModel):
+    fps: str = Field("60", pattern="^(24|25|30|48|50|60|120)$")
+
+
+def _video_inputs(j: dict, src: Path) -> dict:
+    m = media.probe(src)
+    return {"video": str(src), "reference_seconds": m.get("seconds") or 5, "fps": m.get("fps") or 24,
+            "reference_url": f"/files/outputs/{j['output_path']}"}
+
+
+@app.get("/api/jobs/{jid}/upscale-quote")
+def upscale_quote(jid: str, resolution: str = "2k", fps: str = "60"):
+    j, src = _video_of(jid)
+    inputs = _video_inputs(j, src)
+    up = pick("video_upscale").estimate("video_upscale", {"resolution": resolution}, inputs)
+    fr = pick("frame_rate").estimate("frame_rate", {"fps": fps}, inputs)
+    return {"seconds": inputs["reference_seconds"], "fps": inputs["fps"],
+            "upscale": {"credits": up.credits, "usd": up.usd, "note": up.note},
+            "frame_rate": {"credits": fr.credits, "usd": fr.usd, "note": fr.note}}
+
+
+@app.post("/api/jobs/{jid}/upscale-video")
+async def upscale_video(jid: str, req: VUpscaleReq):
+    j, src = _video_of(jid)
+    inputs = _video_inputs(j, src)
+    if inputs["reference_seconds"] > 30:
+        raise HTTPException(400, "The upscaler takes clips up to 30 seconds.")
+    prov = pick("video_upscale")
+    params = {**req.model_dump(), "prompt": f"Upscale to {req.resolution}"}
+    est = prov.estimate("video_upscale", params, inputs)
+    job = store.create_job(task_type="video_upscale", provider=prov.id, model=prov.model, params=params, inputs=inputs,
+                           est_seconds=inputs["reference_seconds"], est_credits=est.credits, est_usd=est.usd,
+                           project_code=j.get("project_code"), parent_id=jid)
+    asyncio.create_task(worker.submit(job))
+    return job
+
+
+@app.post("/api/jobs/{jid}/framerate")
+async def framerate(jid: str, req: FpsReq):
+    j, src = _video_of(jid)
+    inputs = _video_inputs(j, src)
+    prov = pick("frame_rate")
+    params = {"fps": req.fps, "prompt": f"Smooth motion to {req.fps} fps"}
+    est = prov.estimate("frame_rate", params, inputs)
+    job = store.create_job(task_type="frame_rate", provider=prov.id, model=prov.model, params=params, inputs=inputs,
+                           est_seconds=inputs["reference_seconds"], est_credits=est.credits, est_usd=est.usd,
+                           project_code=j.get("project_code"), parent_id=jid)
+    asyncio.create_task(worker.submit(job))
+    return job

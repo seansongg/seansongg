@@ -270,6 +270,7 @@
     <div class="actions" id="actions" hidden>
       <button type="button" class="btn ghost" data-panel="continuePanel">Continue this shot</button>
       <button type="button" class="btn ghost" data-panel="soundPanel">Sound</button>
+      <button type="button" class="btn ghost" data-panel="upPanel">Upscale</button>
       <button type="button" class="btn ghost" data-panel="deliverPanel">Deliver</button>
       <button type="button" class="btn ghost" id="addToEdit">Add to edit</button>
       <button type="button" class="btn ghost addBoard">Add to board</button>
@@ -315,10 +316,32 @@
       <h3>Sound effects that match the picture</h3>
       <div class="inline gap"><input id="vsfxPrompt" placeholder="Optional hint, e.g. rain on glass, distant traffic"><label class="switch tiny"><input type="checkbox" id="vsfxSpeech" checked><span>Keep dialogue</span></label><button type="button" class="btn" id="vsfxGo">Generate</button></div>
       <p class="sub" id="vsfxCost"></p>
+      <div id="locBlock" hidden>
+        <h3>Language versions (for ads)</h3>
+        <p class="sub">Keeps this mix's music and effects and records a new voiceover in the chosen language, at a natural pace. Paste the adapted script: ad lines usually need transcreation, not word-for-word translation.</p>
+        <div class="inline gap"><select id="locLang"></select><label class="tiny">Speed <input type="range" id="locSpeed" min="0.7" max="1.2" step="0.05" value="0.95"></label></div>
+        <textarea id="locText" rows="3" placeholder="Script in the new language"></textarea>
+        <div class="inline gap"><button type="button" class="btn" id="locGo">Make language version</button><span class="sub" id="locCost"></span></div>
+      </div>
       <h3>Dub into another language</h3>
+      <p class="sub">Best for people speaking on camera. For voiceover spots, use language versions above (it keeps the music clean and the pace natural).</p>
       <div class="inline gap"><select id="dubLang"></select><label class="switch tiny"><input type="checkbox" id="dubClone" checked><span>Keep the speaker's voice</span></label><button type="button" class="btn" id="dubGo">Dub</button></div>
       <p class="sub" id="dubCost"></p>
       <p class="err" id="soundErr" hidden></p>
+    </div>
+    <div class="subpanel" id="upPanel" hidden>
+      <h3>Upscale for delivery</h3>
+      <div class="inline gap">
+        <select id="upRes"><option value="1k">1K (1080p)</option><option value="2k" selected>2K</option><option value="4k">4K</option></select>
+        <select id="upFlavor"><option value="natural">Natural</option><option value="vivid">Vivid</option></select>
+        <label class="tiny">Creativity <output id="upCreatOut">10</output><input type="range" id="upCreat" min="0" max="60" step="5" value="10"></label>
+        <label class="switch tiny"><input type="checkbox" id="upBoost"><span>Smoother motion too</span></label>
+      </div>
+      <p class="sub">Low creativity keeps faces and products exactly as they are; higher adds invented detail.</p>
+      <div class="inline gap"><button type="button" class="btn" id="upGo">Upscale</button><span class="sub" id="upCost"></span></div>
+      <h3>Smooth motion</h3>
+      <div class="inline gap"><select id="fpsSel"><option>30</option><option selected>60</option><option>120</option></select><button type="button" class="btn" id="fpsGo">Convert frame rate</button><span class="sub" id="fpsCost"></span></div>
+      <p class="err" id="upErr" hidden></p>
     </div>
     <div class="subpanel" id="deliverPanel" hidden>
       <p class="sub">Platform versions with your brand end card and an AI label. A provenance file comes with them.</p>

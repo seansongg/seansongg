@@ -11,7 +11,7 @@ from pathlib import Path
 
 import httpx
 
-from . import assets, finishing, media, store
+from . import assets, finishing, media, mixing, store
 from .config import OUTPUTS, POLL_SECONDS, RUNWAY
 from .providers import PROVIDERS
 from .providers.image_edit import IMAGE_TASKS, output_suffix
@@ -86,6 +86,13 @@ async def _finish(job: dict, src: str) -> tuple[str, dict]:
     thumb = OUTPUTS / f"{job['id']}_thumb.jpg"
     if await asyncio.to_thread(finishing.poster, raw, thumb):
         extra["thumb"] = thumb.name
+    if job["task_type"] in ("video_upscale", "frame_rate"):
+        src_video = Path(job["inputs"]["video"])
+        if media.probe(src_video).get("has_audio") and not media.probe(raw).get("has_audio"):
+            with_sound = OUTPUTS / f"{job['id']}_av.mp4"
+            await asyncio.to_thread(finishing.replace_audio, raw, src_video, with_sound)
+            name = with_sound.name
+        return name, extra
     if job["task_type"] not in ("performance", "video_edit"):
         return name, extra  # generated clips come back finished (Veo adds its own sound)
     audio = job["inputs"].get("audio")
@@ -121,6 +128,11 @@ async def poll(job: dict) -> None:
         name, extra = await _finish(job, res.output)
         inputs = {**job["inputs"], **extra}
         store.update_job(job["id"], status="succeeded", progress=1, output_path=name, inputs=json.dumps(inputs))
+        if job["task_type"] == "tts" and job["inputs"].get("localise"):
+            try:
+                await mixing.finish_localised_voice(job, extra["result_asset"]["id"])
+            except Exception:  # noqa: BLE001 - the voiceover itself is saved; the mix can be redone
+                log.exception("localised remix failed")
     else:
         # vendors can charge for rejected jobs (moderation): log what they report, not zero
         store.update_job(job["id"], status=res.status, error=res.error)

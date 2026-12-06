@@ -25,7 +25,7 @@ def probe(path: Path) -> dict:
     if not have_ffmpeg():
         return {}
     out = _run(["ffprobe", "-v", "error", "-show_entries",
-                "stream=codec_type,width,height:stream_side_data=rotation:format=duration",
+                "stream=codec_type,width,height,avg_frame_rate:stream_side_data=rotation:format=duration",
                 "-of", "json", str(path)], 30)
     try:
         j = json.loads(out.stdout)
@@ -38,8 +38,14 @@ def probe(path: Path) -> dict:
         w, h = h, w
     dur = j.get("format", {}).get("duration")
     has_audio = any(s.get("codec_type") == "audio" for s in j.get("streams", []))
+    fps = None
+    try:
+        n, d = (v.get("avg_frame_rate") or "0/1").split("/")
+        fps = round(int(n) / int(d), 3) if int(d) else None
+    except ValueError:
+        pass
     return {"width": w, "height": h, "seconds": round(float(dur), 2) if dur else None,
-            "has_audio": has_audio}
+            "has_audio": has_audio, "fps": fps}
 
 
 def audio_level(path: Path) -> float | None:

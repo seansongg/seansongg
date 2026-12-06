@@ -9,6 +9,8 @@ Request formats were read from the API's own validation errors on 2026-12-06 (no
 Prices from https://docs.dev.runwayml.com/guides/pricing (read 2026-12-05): gen4.5 12 credits/s,
 veo3.1 40/s with audio and 20/s without, aleph2 28/s with a 56-credit minimum.
 """
+import math
+
 from ..config import RUNWAY
 from .base import Estimate
 from .runway import RunwayProvider
@@ -106,6 +108,63 @@ class AlephProvider(RunwayProvider):
             vid = await self._upload(c, job["inputs"]["reference"])
             body = {"model": self.model, "videoUri": vid, "promptText": job["params"]["prompt"][:1000]}
             r = await c.post("/v1/video_to_video", json=body)
+            if r.status_code >= 400:
+                raise RuntimeError(f"Runway {r.status_code}: {r.text[:300]}")
+            return r.json()["id"]
+
+
+# ---------- video upscaling and frame rate (POST /v1/video_upscale) ----------
+# Prices (https://docs.dev.runwayml.com/guides/pricing, "Video Upscale Pricing"): billed per output
+# frame, credits = ceil(rate x fps x seconds / 0.01); 720p and 1k $0.007, 2k $0.009, 4k $0.012 per frame.
+# enhance_frame_rate: 1 credit per 2 s. Input up to 30 s (upscale) or 300 s (frame rate).
+UPSCALE_RATE = {"720p": 0.007, "1k": 0.007, "2k": 0.009, "4k": 0.012}
+FRAME_RATES = ["24", "25", "30", "48", "50", "60", "120"]
+
+
+class VideoUpscale(RunwayProvider):
+    id, name, model = "vupscale", "Magnific video upscaler", "magnific_video_upscaler_creative"
+    tasks = {"video_upscale"}
+
+    def options(self) -> dict:
+        return {"video_upscale": {"resolutions": list(UPSCALE_RATE), "flavors": ["natural", "vivid"], "max_seconds": 30}}
+
+    def estimate(self, task_type, params, inputs):
+        secs, fps = inputs.get("reference_seconds") or 5, inputs.get("fps") or 24
+        usd = UPSCALE_RATE.get(params.get("resolution", "2k"), 0.009) * fps * secs
+        credits = max(1, math.ceil(round(usd / 0.01, 6)))
+        return Estimate(secs, credits, _usd(credits),
+                        f"{params.get('resolution', '2k')}: {fps:g} fps × {secs:.1f} s = {round(fps * secs)} frames.")
+
+    async def submit(self, job):
+        p = job["params"]
+        async with self._client() as c:
+            uri = await self._upload(c, job["inputs"]["video"])
+            body = {"model": self.model, "videoUri": uri, "resolution": p.get("resolution", "2k"),
+                    "flavor": p.get("flavor", "natural"), "creativity": int(p.get("creativity", 10)),
+                    "fpsBoost": bool(p.get("fps_boost", False))}
+            r = await c.post("/v1/video_upscale", json=body)
+            if r.status_code >= 400:
+                raise RuntimeError(f"Runway {r.status_code}: {r.text[:300]}")
+            return r.json()["id"]
+
+
+class FrameRate(RunwayProvider):
+    id, name, model = "framerate", "Frame rate converter", "enhance_frame_rate"
+    tasks = {"frame_rate"}
+
+    def options(self) -> dict:
+        return {"frame_rate": {"rates": FRAME_RATES}}
+
+    def estimate(self, task_type, params, inputs):
+        secs = inputs.get("reference_seconds") or 5
+        credits = max(1, math.ceil(secs / 2))
+        return Estimate(secs, credits, _usd(credits), "1 credit per 2 seconds.")
+
+    async def submit(self, job):
+        async with self._client() as c:
+            uri = await self._upload(c, job["inputs"]["video"])
+            body = {"model": self.model, "videoUri": uri, "targetFramerate": str(job["params"].get("fps", "60"))}
+            r = await c.post("/v1/video_upscale", json=body)
             if r.status_code >= 400:
                 raise RuntimeError(f"Runway {r.status_code}: {r.text[:300]}")
             return r.json()["id"]

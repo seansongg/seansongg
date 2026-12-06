@@ -48,7 +48,7 @@ class MockProvider(Provider):
     name = "Mock (offline demo)"
     model = "mock-1"
     tasks = {"performance", "photo_edit", "text_to_video", "image_to_video", "video_edit", "image_gen", "image_upscale",
-             "tts", "sfx", "music", "video_sfx", "dub"}
+             "tts", "sfx", "music", "video_sfx", "dub", "video_upscale", "frame_rate"}
 
     def options(self) -> dict:
         gen = {"durations": [4, 6, 8], "ratios": ["720:1280", "1280:720"], "audio": False}
@@ -72,6 +72,8 @@ class MockProvider(Provider):
             out = _test_tone(job)
         elif job["task_type"] == "dub":
             out = inp.get("audio_in")
+        elif job["task_type"] in ("video_upscale", "frame_rate"):
+            out = inp.get("video")
         else:
             out = inp.get("image") or inp.get("reference") or inp.get("character")
         _tasks[tid] = {"start": time.time(), "output": out}

@@ -37,6 +37,8 @@ TASKS = {
     "video_sfx": {"label": "Sound for a video", "hint": "", "hidden": True},
     "dub": {"label": "Dub", "hint": "", "hidden": True},
     "mix": {"label": "Mix", "hint": "", "hidden": True},
+    "video_upscale": {"label": "Upscale video", "hint": "", "hidden": True},
+    "frame_rate": {"label": "Frame rate", "hint": "", "hidden": True},
     "text_to_video": {"label": "Text / image to video", "hint": "A prompt, optionally with a first frame."},
     "image_to_video": {"label": "Image to video", "hint": "Animate a still image.", "hidden": True},
     "video_edit": {"label": "Edit a video", "hint": "Change an existing clip with a written instruction."},
@@ -60,6 +62,8 @@ ROUTING = {
     "music": ["music", "mock"],
     "video_sfx": ["mirelo", "mock"],
     "dub": ["dub", "mock"],
+    "video_upscale": ["vupscale", "mock"],
+    "frame_rate": ["framerate", "mock"],
 }
 
 # Runway Dev API. Facts from https://docs.dev.runwayml.com (read 2026-12-05):
