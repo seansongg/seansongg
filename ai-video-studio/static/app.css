@@ -17,7 +17,7 @@ h2{font:700 20px/1.2 "Red Hat Display",system-ui,sans-serif;letter-spacing:-.01e
 .tasks button{font:inherit;font-size:14px;color:#fff;background:transparent;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:6px 14px;cursor:pointer}
 .tasks button[aria-pressed=true]{background:#fff;color:var(--brand);border-color:#fff;font-weight:600}
 .tasks button:disabled{opacity:.45;cursor:not-allowed}
-.wrap{max-width:1240px;margin:0 auto;padding:24px max(4vw,16px) 48px;display:grid;gap:20px;grid-template-columns:minmax(0,400px) minmax(0,1fr);grid-template-areas:"compose monitor" "history history" "spend spend"}
+.wrap{max-width:1240px;margin:0 auto;padding:24px max(4vw,16px) 48px;display:grid;gap:20px;grid-template-columns:minmax(0,400px) minmax(0,1fr);grid-template-areas:"compose monitor" "runs runs" "history history" "spend spend"}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px}
 .compose{grid-area:compose}.monitor{grid-area:monitor}.history{grid-area:history}.spend{grid-area:spend}
 .hint{color:var(--muted);margin:6px 0 16px;font-size:15px}
@@ -109,6 +109,27 @@ legend{font:700 16px/1.2 "Red Hat Display",sans-serif;padding:0;margin-bottom:10
 .set button.on{border-color:var(--accent)}
 .set img{width:100%;height:100%;object-fit:cover}
 .screen img{object-fit:contain}
+/* templates */
+.tpl-cards{list-style:none;margin:0 0 16px;padding:0;display:grid;gap:8px}
+.tpl-cards button{width:100%;text-align:left;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer;display:grid;gap:2px}
+.tpl-cards button.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.tpl-cards b{font:600 15px "Red Hat Display",sans-serif}
+.tpl-cards small{color:var(--accent);font-size:12px;font-weight:600}
+.tpl-cards span{font-size:13px;color:var(--muted)}
+#tplFields{display:grid;gap:12px;margin:12px 0}
+.langs{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:6px 14px}
+.langlines ul{list-style:none;margin:0 0 6px;padding:0;display:grid;gap:6px}
+.langlines li{display:flex;gap:8px;flex-wrap:wrap}.langlines li input{flex:1;min-width:160px}.langlines select{width:auto}
+.runs{grid-area:runs}
+.runlist{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.run{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:var(--bg)}
+.run-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:8px}
+.run-head small{color:var(--muted);font-size:13px}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:14px}
+.steps li{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.steps i{width:10px;height:10px;border-radius:50%;background:var(--line);flex:none}
+.s-done i{background:#0b7a47}.s-running i{background:#e8a400}.s-failed i{background:#c4113f}
+.steps small{color:var(--muted)}
 /* audio */
 .wide-seg{display:flex;margin-bottom:16px}
 .wide-seg button{flex:1}
@@ -205,7 +226,7 @@ dialog{border:1px solid var(--line);border-radius:14px;padding:22px;max-width:mi
 dialog::backdrop{background:rgba(5,7,13,.5)}
 dialog form{display:grid;gap:12px}
 input[type=color]{width:100%;height:40px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:2px}
-@media(max-width:860px){.builder{grid-template-columns:1fr}.wrap{grid-template-columns:minmax(0,1fr);grid-template-areas:"monitor" "compose" "history" "spend"}.screen{max-height:52vh}}
+@media(max-width:860px){.builder{grid-template-columns:1fr}.wrap{grid-template-columns:minmax(0,1fr);grid-template-areas:"monitor" "compose" "runs" "history" "spend"}.screen{max-height:52vh}}
 textarea{font:inherit;font-size:16px;width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);resize:vertical}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 legend small{font:400 13px "Red Hat Text",sans-serif;color:var(--muted)}

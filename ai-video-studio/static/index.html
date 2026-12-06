@@ -119,6 +119,21 @@
       </fieldset>
     </form>
 
+    <form id="tplForm" hidden>
+      <ul class="tpl-cards" id="tplCards"></ul>
+      <div id="tplBody" hidden>
+        <p class="sub" id="tplWhat"></p>
+        <div id="tplFields"></div>
+        <div class="row two">
+          <label>Project code <input id="tplProject" placeholder="Optional" autocomplete="off"></label>
+          <label>Moodboard <select class="boardSel" id="tplBoard"><option value="">None</option></select></label>
+        </div>
+        <div class="estimate" id="tplQuote"></div>
+        <p class="err" id="tplErr" hidden></p>
+        <button class="go" type="submit" id="tplGo">Run template</button>
+      </div>
+    </form>
+
     <form id="audForm" hidden>
       <div class="seg wide-seg" id="audKind" role="tablist">
         <button type="button" data-k="tts" aria-checked="true">Voiceover</button><button type="button" data-k="music" aria-checked="false">Music</button><button type="button" data-k="sfx" aria-checked="false">Sound effect</button>
@@ -368,6 +383,11 @@
       <label class="switch"><input type="checkbox" id="fStar"><span>Starred only</span></label>
     </div>
     <ul class="gallery" id="jobs"><li class="none">Nothing generated yet.</li></ul>
+  </section>
+
+  <section class="runs panel" aria-labelledby="runsTitle" id="runsPanel" hidden>
+    <div class="mon-head"><h2 id="runsTitle">Template runs</h2></div>
+    <ul class="runlist" id="runList"></ul>
   </section>
 
   <section class="spend panel" aria-labelledby="spendTitle">

@@ -23,6 +23,7 @@ BRAND = {
 
 # Task types the studio offers. A provider declares which of these it can run.
 TASKS = {
+    "templates": {"label": "Templates", "hint": "Finished multi-step flows."},
     "photo_edit": {"label": "Photo clean-up", "hint": "Remove clutter or objects from a photo.", "hidden": True},
     "performance": {
         "label": "Dance / motion transfer",

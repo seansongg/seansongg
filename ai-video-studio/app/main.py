@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import assets, boards, checks, finishing, media, mixing, store, worker
+from . import assets, boards, checks, finishing, media, mixing, recipes, store, worker
 from .config import BRAND, DATA, INPUTS, OUTPUTS, ROOT, RUNWAY, TASKS
 from .providers import PROVIDERS, pick
 
@@ -28,6 +28,7 @@ from .providers import PROVIDERS, pick
 @asynccontextmanager
 async def lifespan(_app):
     store.init()
+    recipes.init()
     loop_task = asyncio.create_task(worker.run())
     yield
     loop_task.cancel()
@@ -871,3 +872,120 @@ async def framerate(jid: str, req: FpsReq):
                            project_code=j.get("project_code"), parent_id=jid)
     asyncio.create_task(worker.submit(job))
     return job
+
+
+
+# ---------- templates (multi-step flows) ----------
+async def _import_video(asset_id: str, project_code: str = "") -> dict:
+    """A video the user brings in becomes a finished job, so every clip action works on it."""
+    a = assets.get(asset_id)
+    if a["kind"] != "video":
+        raise HTTPException(400, "Choose a video.")
+    job = store.create_job(task_type="import", provider="local", model="upload",
+                           params={"prompt": "Imported video"}, inputs={}, project_code=project_code or None)
+    out = OUTPUTS / f"{job['id']}{Path(a['path']).suffix}"
+    out.write_bytes(Path(a["path"]).read_bytes())
+    extra = {}
+    thumb = OUTPUTS / f"{job['id']}_thumb.jpg"
+    if await asyncio.to_thread(finishing.poster, out, thumb):
+        extra["thumb"] = thumb.name
+    store.update_job(job["id"], status="succeeded", progress=1, output_path=out.name,
+                     est_seconds=media.probe(out).get("seconds"), inputs=json.dumps(extra))
+    return store.get_job(job["id"])
+
+
+recipes.bind({
+    "generate": lambda prompt, image=None, duration=5, ratio="720:1280", project_code="", board=None:
+        generate(GenReq(prompt=prompt, image=image, duration=duration, ratio=ratio, project_code=project_code, board=board)),
+    "audio": lambda kind, **kw: make_audio(AudioReq(kind=kind, **kw)),
+    "sequence": lambda ids, fmt, xf, project="": make_sequence(SequenceReq(clips=ids, format=fmt, crossfade=xf, project_code=project)),
+    "mix": lambda jid, layers, original=1.0: mix_audio(jid, MixReq(original=original, layers=[MixLayer(**l) for l in layers])),
+    "deliver": lambda jid, formats: deliver(jid, DeliverReq(formats=formats)),
+    "localise": lambda jid, lang, text: localise(jid, LocaliseReq(lang=lang, text=text)),
+    "dance": lambda photo, video, start, end, crop, test, project="":
+        create_job(JobReq(character=photo, reference=video, start=start, end=end, crop=Crop(**crop),
+                          test_seconds=test, project_code=project)),
+    "images": lambda prompt, refs, aspect="4:5", project_code="", board=None:
+        images(ImageReq(prompt=prompt, refs=[ImageRef(**r) for r in refs], aspect=aspect, count=1,
+                        project_code=project_code, board=board)),
+    "upscale": lambda jid: upscale(jid, UpscaleReq()),
+    "dub": lambda jid, lang: dub(jid, DubReq(lang=lang)),
+    "import_video": _import_video,
+})
+
+
+class RunReq(BaseModel):
+    fields: dict = Field(default_factory=dict)
+
+
+def _quote(rid: str, f: dict) -> dict:
+    """Rough total before running, from the same per-model prices the jobs use."""
+    est = lambda task, params=None, inputs=None, prov="auto": pick(task, prov).estimate(task, params or {}, inputs or {})
+    lines = []
+    if rid == "product_launch":
+        lines.append(("3 shots", 3 * est("image_to_video", {"duration": 5}).credits))
+        lines.append(("Voiceover", est("tts", {"text": f.get("tagline", "")}).credits))
+        lines.append(("Music 15 s", est("music", {"duration": 15}).credits))
+        for lang, text in (f.get("languages") or {}).items():
+            if text.strip():
+                lines.append((f"{lang.upper()} voice", est("tts", {"text": text}).credits))
+    elif rid == "social_3cut":
+        n = len([x for x in (f.get("shot1"), f.get("shot2"), f.get("shot3")) if x and x.strip()]) or 3
+        lines.append((f"{n} shots", n * est("text_to_video", {"duration": 4}).credits))
+        lines.append(("Music", est("music", {"duration": 4 * n + 2}).credits))
+    elif rid == "dance":
+        secs = max(3.0, float(f.get("end") or 10) - float(f.get("start") or 0))
+        lines.append(("3 s test", est("performance", {}, {"reference_seconds": 3}).credits))
+        lines.append((f"Full {secs:.0f} s", est("performance", {}, {"reference_seconds": secs}).credits))
+    elif rid == "lookbook":
+        n = len([x for x in (f.get("scene1"), f.get("scene2"), f.get("scene3"), f.get("scene4")) if x and x.strip()]) or 4
+        lines.append((f"{n} images", n * est("image_gen", {"refs": [{}]}).credits))
+        if f.get("upscale"):
+            lines.append(("Upscales", n * est("image_upscale", {"scale": 2}, {"width": 1000, "height": 1250}).credits))
+    elif rid == "localise_talk":
+        secs = 10.0
+        if f.get("video"):
+            try:
+                secs = assets.get(f["video"]).get("seconds") or 10
+            except HTTPException:
+                pass
+        n = len(f.get("langs") or []) or 1
+        lines.append((f"{n} dub(s)", n * est("dub", {}, {"reference_seconds": secs}).credits))
+    credits = sum(c or 0 for _, c in lines)
+    return {"lines": [{"label": l, "credits": c} for l, c in lines], "credits": credits,
+            "usd": round(credits * RUNWAY["usd_per_credit"], 2)}
+
+
+@app.get("/api/templates")
+def templates():
+    return recipes.catalogue()
+
+
+@app.post("/api/templates/{rid}/quote")
+def template_quote(rid: str, req: RunReq):
+    if rid not in recipes.RECIPES:
+        raise HTTPException(404, "No such template.")
+    try:
+        return _quote(rid, req.fields)
+    except (ValueError, HTTPException) as e:
+        raise HTTPException(400, getattr(e, "detail", str(e))) from e
+
+
+@app.post("/api/templates/{rid}/run")
+async def template_run(rid: str, req: RunReq):
+    r = recipes.RECIPES.get(rid)
+    if not r:
+        raise HTTPException(404, "No such template.")
+    missing = [f["label"] for f in r["fields"] if f.get("required") and not req.fields.get(f["id"])]
+    if missing:
+        raise HTTPException(400, "Fill in: " + ", ".join(missing))
+    short = [f["label"] for f in r["fields"] if f["type"] in ("text", "textarea")
+             and req.fields.get(f["id"]) and len(str(req.fields[f["id"]]).strip()) < 3]
+    if short:
+        raise HTTPException(400, "Write a bit more for: " + ", ".join(short))
+    return recipes.start(rid, req.fields)
+
+
+@app.get("/api/runs")
+def runs():
+    return recipes.list_runs()

@@ -130,6 +130,20 @@ image, or a video's poster frame, can be added to a board from the monitor.
   **dub** the speech into 28 languages, keeping the speaker's voice (ElevenLabs dubbing; the new
   voice goes back on the picture).
 
+## Templates
+
+Finished flows that run every step on their own, with a price quote before you start and a
+step-by-step log while they run. Every step is an ordinary job in the library, so any part can be
+redone by hand.
+
+| Template | Makes |
+|---|---|
+| Product launch film | 3 moving shots from one product photo, edited, music + voiceover, 9:16/1:1/16:9, optional language versions |
+| Social 3-cut | 3 shots from 3 prompts cut to a music bed, 9:16 + 4:5 |
+| Dance challenge | photo + dance video with the song; a 3 s test first so a rejected clip costs little |
+| Lookbook stills | the same product or person in up to 4 scenes, optional 2× upscale |
+| Talking-head localisation | someone speaking to camera, dubbed into several languages in their own voice |
+
 ## Next
 
 - Sign-in, per-team budgets, and pushing `usage_events` to the cost dashboard database.

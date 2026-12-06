@@ -26,7 +26,8 @@ async function boot() {
   genOptions(); editEstimate();
   const m = (location.hash || '').slice(1);
   audSetup();
-  setMode({ dance: 'performance', images: 'image_gen', generate: 'text_to_video', edit: 'video_edit', audio: 'audio' }[m] || 'performance');
+  tplSetup();
+  setMode({ templates: 'templates', dance: 'performance', images: 'image_gen', generate: 'text_to_video', edit: 'video_edit', audio: 'audio' }[m] || 'performance');
   $('provider').innerHTML = '<option value="auto">Auto</option>' + S.cfg.providers.filter(p => p.tasks.includes('performance'))
     .map(p => `<option value="${esc(p.id)}" ${p.available ? '' : 'disabled'}>${esc(p.name)}${p.available ? '' : ' (not set up)'}</option>`).join('');
   await refresh();
@@ -35,6 +36,8 @@ async function boot() {
 
 /* ---------- modes ---------- */
 const MODES = {
+  templates: { form: 'tplForm', title: 'Templates', hash: 'templates',
+    hint: 'Pick a finished flow, fill a few fields and it runs every step on its own: shots, edit, sound, formats. Each step lands in the library, so you can redo any part.' },
   audio: { form: 'audForm', title: 'Audio', hash: 'audio',
     hint: 'Voiceovers in 49 voices, music and sound effects. Mix them onto any clip from the Sound button in the monitor.' },
   image_gen: { form: 'imgForm', title: 'New images', hash: 'images',
@@ -631,6 +634,96 @@ async function upAction(btn, path, body) {
 $('upGo').onclick = () => upAction($('upGo'), `/api/jobs/${S.sel}/upscale-video`, { resolution: $('upRes').value, flavor: $('upFlavor').value, creativity: Number($('upCreat').value), fps_boost: $('upBoost').checked });
 $('fpsGo').onclick = () => upAction($('fpsGo'), `/api/jobs/${S.sel}/framerate`, { fps: $('fpsSel').value });
 
+/* ---------- templates ---------- */
+S.tpls = []; S.tpl = null; S.tplVals = {};
+async function tplSetup() {
+  try { S.tpls = await api('/api/templates'); } catch { return; }
+  $('tplCards').innerHTML = S.tpls.map(t => `<li><button type="button" data-id="${esc(t.id)}"><b>${esc(t.title)}</b><small>${esc(t.length)}</small><span>${esc(t.what)}</span></button></li>`).join('');
+  refreshRuns();
+}
+$('tplCards').addEventListener('click', e => { const b = e.target.closest('button[data-id]'); if (b) pickTpl(b.dataset.id); });
+function pickTpl(id) {
+  S.tpl = S.tpls.find(t => t.id === id); S.tplVals = {};
+  for (const b of $('tplCards').querySelectorAll('button')) b.classList.toggle('on', b.dataset.id === id);
+  $('tplBody').hidden = false; $('tplWhat').textContent = S.tpl.what; $('tplErr').hidden = true;
+  const voices = (S.cfg.providers.find(p => p.tasks.includes('tts') && p.available && p.id !== 'mock') || S.cfg.providers.find(p => p.tasks.includes('tts')))?.options?.tts?.voices || ['Maya'];
+  const langs = (S.cfg.providers.find(p => p.tasks.includes('dub') && p.available && p.id !== 'mock') || S.cfg.providers.find(p => p.tasks.includes('dub')))?.options?.dub?.languages || {};
+  const langOpts = Object.entries(langs).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('');
+  $('tplFields').innerHTML = S.tpl.fields.map(f => {
+    const req = f.required ? ' <small>(required)</small>' : '';
+    if (f.type === 'image' || f.type === 'video') return `<label class="drop wide tf" data-id="${f.id}"><input type="file" accept="${f.type === 'image' ? 'image/jpeg,image/png,image/webp' : 'video/*'}"><span class="drop-text"><b>${esc(f.label)}${req}</b><small class="tf-name">Choose a file</small></span></label>`;
+    if (f.type === 'textarea') return `<label>${esc(f.label)}${req}<textarea rows="2" data-id="${f.id}" placeholder="${esc(f.placeholder || '')}"></textarea></label>`;
+    if (f.type === 'select') return `<label>${esc(f.label)}<select data-id="${f.id}">${f.options.map(o => `<option>${esc(o)}</option>`).join('')}</select></label>`;
+    if (f.type === 'voice') return `<label>${esc(f.label)}<select data-id="${f.id}">${voices.map(o => `<option ${o === 'Serene' ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`;
+    if (f.type === 'number') return `<label>${esc(f.label)}<input type="number" min="0" step="0.1" data-id="${f.id}"></label>`;
+    if (f.type === 'checkbox') return `<label class="switch"><input type="checkbox" data-id="${f.id}"><span>${esc(f.label)}</span></label>`;
+    if (f.type === 'langs') return `<fieldset class="langs" data-id="${f.id}"><legend class="sub">${esc(f.label)}${req}</legend>${Object.entries(langs).map(([k, v]) => `<label class="switch tiny"><input type="checkbox" value="${esc(k)}"><span>${esc(v)}</span></label>`).join('')}</fieldset>`;
+    if (f.type === 'languages') return `<div class="langlines" data-id="${f.id}"><p class="sub">${esc(f.label)}</p><ul></ul><button type="button" class="linkbtn addlang">+ Add a language</button><template>${langOpts}</template></div>`;
+    return `<label>${esc(f.label)}${req}<input data-id="${f.id}" placeholder="${esc(f.placeholder || '')}"></label>`;
+  }).join('');
+  tplQuote();
+}
+function tplValues() {
+  const v = { ...S.tplVals };
+  for (const el of $('tplFields').querySelectorAll('[data-id]')) {
+    const id = el.dataset.id;
+    if (el.classList.contains('tf')) continue;
+    if (el.classList.contains('langs')) v[id] = [...el.querySelectorAll('input:checked')].map(x => x.value);
+    else if (el.classList.contains('langlines')) { const o = {}; for (const li of el.querySelectorAll('li')) { const l = li.querySelector('select').value, t = li.querySelector('input').value.trim(); if (t) o[l] = t; } v[id] = o; }
+    else if (el.type === 'checkbox') v[id] = el.checked;
+    else if (el.type === 'number') { if (el.value !== '') v[id] = Number(el.value); }
+    else if (el.value.trim() !== '') v[id] = el.value.trim();
+  }
+  v.project_code = $('tplProject').value.trim(); v.board = $('tplBoard').value || null;
+  return v;
+}
+let quoteTimer;
+function tplQuote() {
+  clearTimeout(quoteTimer);
+  quoteTimer = setTimeout(async () => {
+    if (!S.tpl) return;
+    try {
+      const q = await post(`/api/templates/${S.tpl.id}/quote`, { fields: tplValues() });
+      $('tplQuote').innerHTML = `<b>about $${q.usd.toFixed(2)}</b> · ${q.lines.map(l => `${esc(l.label)} ${Math.round(l.credits)} cr`).join(' · ')}<br>Editing, mixing and formats are free (done on this machine).`;
+    } catch (x) { $('tplQuote').textContent = x.message; }
+  }, 300);
+}
+$('tplFields').addEventListener('input', tplQuote);
+$('tplFields').addEventListener('change', async e => {
+  const drop = e.target.closest('.tf');
+  if (drop && e.target.files?.[0]) {
+    const f = e.target.files[0]; drop.querySelector('.tf-name').textContent = 'Uploading…';
+    try { const a = await uploadFile(f); S.tplVals[drop.dataset.id] = a.id; drop.querySelector('.tf-name').textContent = `${f.name}${a.seconds ? ` · ${Number(a.seconds).toFixed(1)} s` : ''}`; }
+    catch (x) { drop.querySelector('.tf-name').textContent = x.message; }
+  }
+  tplQuote();
+});
+$('tplFields').addEventListener('click', e => {
+  if (!e.target.classList.contains('addlang')) return;
+  const box = e.target.closest('.langlines');
+  box.querySelector('ul').insertAdjacentHTML('beforeend', `<li><select>${box.querySelector('template').innerHTML}</select><input placeholder="The adapted line in that language"><button type="button" class="linkbtn rmlang">Remove</button></li>`);
+});
+$('tplFields').addEventListener('click', e => { if (e.target.classList.contains('rmlang')) { e.target.closest('li').remove(); tplQuote(); } });
+$('tplForm').addEventListener('submit', async e => {
+  e.preventDefault(); $('tplErr').hidden = true;
+  $('tplGo').disabled = true; $('tplGo').textContent = 'Starting…';
+  try { await post(`/api/templates/${S.tpl.id}/run`, { fields: tplValues() }); await refreshRuns(); $('runsPanel').scrollIntoView({ behavior: 'smooth' }); }
+  catch (x) { $('tplErr').textContent = x.message; $('tplErr').hidden = false; }
+  $('tplGo').disabled = false; $('tplGo').textContent = 'Run template';
+});
+const RUN_ST = { running: 'Running', done: 'Done', failed: 'Failed' };
+async function refreshRuns() {
+  let runs; try { runs = await api('/api/runs'); } catch { return; }
+  $('runsPanel').hidden = !runs.length;
+  const title = id => S.tpls.find(t => t.id === id)?.title || id;
+  $('runList').innerHTML = runs.slice(0, 8).map(r => `<li class="run run-${esc(r.status)}">
+    <div class="run-head"><b>${esc(title(r.recipe))}</b><span class="status st-${r.status === 'done' ? 'succeeded' : r.status === 'failed' ? 'failed' : 'running'}">${RUN_ST[r.status] || esc(r.status)}</span><small>${when(r.created_at)}${r.project_code ? ' · ' + esc(r.project_code) : ''}</small></div>
+    <ol class="steps">${r.steps.map(s => `<li class="s-${esc(s.status)}"><i></i>${esc(s.title)}${s.note ? ` <small>${esc(s.note)}</small>` : ''}${s.jobs.length ? ` ${s.jobs.map(j => `<button type="button" class="linkbtn openjob" data-id="${esc(j)}">view</button>`).join(' ')}` : ''}</li>`).join('')}</ol>
+    ${r.error ? `<p class="err">${esc(r.error)}</p>` : ''}
+    ${r.outputs.length ? `<div class="files">${r.outputs.map(o => `<a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.label)}</a>`).join('')}</div>` : ''}</li>`).join('');
+}
+$('runList').addEventListener('click', e => { const b = e.target.closest('.openjob'); if (b) { S.sel = b.dataset.id; S.shown = ''; libKey = ''; refresh(); document.querySelector('.monitor').scrollIntoView({ behavior: 'smooth' }); } });
+
 /* ---------- moodboards ---------- */
 S.boards = []; S.bd = null;
 async function loadBoards() {
@@ -755,6 +848,7 @@ async function refresh() {
   }
   showMonitor();
   spend();
+  if (S.tpls.length) refreshRuns();
 }
 for (const id of ['fProject', 'fStatus', 'fKind', 'fStar']) $(id).addEventListener('change', () => { libKey = ''; refresh(); });
 // hover to play, like a contact sheet

@@ -7,6 +7,7 @@ import subprocess
 import time
 
 from ..config import OUTPUTS
+from .audio import DUB_LANGS, VOICES
 from .base import Estimate, PollResult, Provider
 
 RENDER_SECONDS = 12
@@ -55,7 +56,7 @@ class MockProvider(Provider):
         return {"text_to_video": gen, "image_to_video": gen, "video_edit": {"min_seconds": 2, "max_seconds": 30},
                 "image_gen": {"aspects": ["9:16", "3:4", "1:1", "4:3", "16:9"], "max_refs": 4, "ref_style": "tag_subject",
                               "qualities": [], "default_quality": None, "strength": "Offline demo."},
-                "tts": {"voices": ["Maya", "James"], "expressive": False}, "dub": {"languages": {"fr": "French", "de": "German"}}}
+                "tts": {"voices": VOICES, "expressive": False}, "dub": {"languages": DUB_LANGS}}
 
     def estimate(self, task_type, params, inputs):
         return Estimate(seconds=inputs.get("reference_seconds") or 5, credits=0, usd=0,
