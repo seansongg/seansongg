@@ -46,6 +46,9 @@ class GeminiEditProvider(RunwayProvider):
             return r.json()["id"]
 
 
+IMAGE_TASKS = {"photo_edit", "image_gen", "image_upscale"}
+
+
 def output_suffix(task_type: str) -> str:
-    return ".png" if task_type == "photo_edit" else ".mp4"
+    return ".png" if task_type in IMAGE_TASKS else ".mp4"
 

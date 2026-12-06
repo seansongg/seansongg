@@ -102,6 +102,15 @@ From https://docs.dev.runwayml.com (read 2026-12-05):
 Request formats for these models were read from the API's own validation messages (no paid calls),
 see `app/providers/generate.py`.
 
+## Images (Midjourney-style)
+
+Four images per prompt by default, each its own take so it can be reviewed, varied, upscaled or
+animated on its own. Five models, chosen by what they're best at: Nano Banana 2 (default; keeps
+people and products consistent with references), Nano Banana Pro (detail), GPT Image 2 (long
+instructions), Ideogram 4.5 (lettering), Seedream 5.5 (fast, cheapest), plus Runway Gen-4 Image
+(@tag references). Actions: **Vary** (four more using the image as a reference), **Upscale 2×**
+(Magnific), **Animate** (opens it as the first frame of a video), **Use as reference**.
+
 ## Next
 
 - Sign-in, per-team budgets, and pushing `usage_events` to the cost dashboard database.

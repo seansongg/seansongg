@@ -14,7 +14,7 @@ import httpx
 from . import assets, finishing, media, store
 from .config import OUTPUTS, POLL_SECONDS, RUNWAY
 from .providers import PROVIDERS
-from .providers.image_edit import output_suffix
+from .providers.image_edit import IMAGE_TASKS, output_suffix
 from .providers.runway import RunwayProvider
 
 log = logging.getLogger("studio.worker")
@@ -51,9 +51,9 @@ async def _download(src: str, dest: Path) -> None:
 
 async def _finish(job: dict, src: str) -> tuple[str, dict]:
     """Save the result; returns (output name, extra fields for job.inputs)."""
-    if job["task_type"] == "photo_edit":
-        # a cleaned photo becomes a new asset, ready to use as the dancer
-        tmp = OUTPUTS / f"{job['id']}{output_suffix('photo_edit')}"
+    if job["task_type"] in IMAGE_TASKS:
+        # images become assets, ready to use as a dancer, a first frame or a reference
+        tmp = OUTPUTS / f"{job['id']}{output_suffix(job['task_type'])}"
         await _download(src, tmp)
         a = assets.register(tmp, origin=job["inputs"].get("asset"))
         return a["id"], {"result_asset": a}
@@ -108,7 +108,7 @@ async def poll(job: dict) -> None:
 async def backfill_posters() -> None:
     """Older finished clips get a gallery poster once (added after the first release)."""
     for j in store.list_jobs(500):
-        if j["status"] == "succeeded" and j["task_type"] != "photo_edit" and j.get("output_path") \
+        if j["status"] == "succeeded" and j["task_type"] not in IMAGE_TASKS and j.get("output_path") \
                 and not j["inputs"].get("thumb") and (OUTPUTS / j["output_path"]).exists():
             thumb = OUTPUTS / f"{j['id']}_thumb.jpg"
             if await asyncio.to_thread(finishing.poster, OUTPUTS / j["output_path"], thumb):

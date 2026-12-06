@@ -12,6 +12,15 @@ from .base import Estimate, PollResult, Provider
 RENDER_SECONDS = 12
 
 
+def _test_image(job: dict) -> str:
+    """A different test card per take, so a grid of four looks like four images."""
+    out = OUTPUTS / f"mock_{job['id']}.png"
+    hue = ((job.get("take") or 1) * 70) % 360
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=768x1024",
+                    "-vf", f"hue=h={hue}", "-frames:v", "1", str(out)], check=True, timeout=60)
+    return str(out)
+
+
 def _test_pattern(job: dict) -> str:
     """A colour-bar clip of the requested length and shape, so downstream steps see a real video."""
     w, h = (int(v) for v in job["params"].get("ratio", "720:1280").split(":"))
@@ -27,11 +36,13 @@ class MockProvider(Provider):
     id = "mock"
     name = "Mock (offline demo)"
     model = "mock-1"
-    tasks = {"performance", "photo_edit", "text_to_video", "image_to_video", "video_edit"}
+    tasks = {"performance", "photo_edit", "text_to_video", "image_to_video", "video_edit", "image_gen", "image_upscale"}
 
     def options(self) -> dict:
         gen = {"durations": [4, 6, 8], "ratios": ["720:1280", "1280:720"], "audio": False}
-        return {"text_to_video": gen, "image_to_video": gen, "video_edit": {"min_seconds": 2, "max_seconds": 30}}
+        return {"text_to_video": gen, "image_to_video": gen, "video_edit": {"min_seconds": 2, "max_seconds": 30},
+                "image_gen": {"aspects": ["9:16", "3:4", "1:1", "4:3", "16:9"], "max_refs": 4, "ref_style": "tag_subject",
+                              "qualities": [], "default_quality": None, "strength": "Offline demo."}}
 
     def estimate(self, task_type, params, inputs):
         return Estimate(seconds=inputs.get("reference_seconds") or 5, credits=0, usd=0,
@@ -42,6 +53,8 @@ class MockProvider(Provider):
         inp = job["inputs"]
         if job["task_type"] in ("text_to_video", "image_to_video"):
             out = _test_pattern(job)  # a generated clip, not the still image
+        elif job["task_type"] == "image_gen":
+            out = _test_image(job)
         else:
             out = inp.get("image") or inp.get("reference") or inp.get("character")
         _tasks[tid] = {"start": time.time(), "output": out}

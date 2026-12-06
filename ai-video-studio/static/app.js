@@ -21,10 +21,11 @@ async function boot() {
   $('taskTabs').innerHTML = Object.entries(S.cfg.tasks).filter(([, t]) => !t.hidden).map(([id, t]) =>
     `<button type="button" data-mode="${esc(id)}" aria-pressed="false">${esc(t.label)}</button>`).join('');
   $('taskTabs').addEventListener('click', e => { const b = e.target.closest('button[data-mode]'); if (b) setMode(b.dataset.mode); });
-  fillProviders('genProvider', 'text_to_video'); fillProviders('editProvider', 'video_edit');
+  fillProviders('genProvider', 'text_to_video'); fillProviders('editProvider', 'video_edit'); fillProviders('imgProvider', 'image_gen');
+  imgOptions();
   genOptions(); editEstimate();
   const m = (location.hash || '').slice(1);
-  setMode(['dance', 'generate', 'edit'].includes(m) ? { dance: 'performance', generate: 'text_to_video', edit: 'video_edit' }[m] : 'performance');
+  setMode({ dance: 'performance', images: 'image_gen', generate: 'text_to_video', edit: 'video_edit' }[m] || 'performance');
   $('provider').innerHTML = '<option value="auto">Auto</option>' + S.cfg.providers.filter(p => p.tasks.includes('performance'))
     .map(p => `<option value="${esc(p.id)}" ${p.available ? '' : 'disabled'}>${esc(p.name)}${p.available ? '' : ' (not set up)'}</option>`).join('');
   await refresh();
@@ -33,6 +34,8 @@ async function boot() {
 
 /* ---------- modes ---------- */
 const MODES = {
+  image_gen: { form: 'imgForm', title: 'New images', hash: 'images',
+    hint: 'Explore an idea four images at a time, keep products and people consistent with references, then vary, upscale or animate the best.' },
   performance: { form: 'form', title: 'New dance video', hash: 'dance',
     hint: 'A photo of a person plus a reference dance video. The person performs the reference moves, with the song.' },
   text_to_video: { form: 'genForm', title: 'New video from a prompt', hash: 'generate',
@@ -376,18 +379,121 @@ $('presetChips').addEventListener('click', e => {
 for (const id of ['bSubject', 'bAction', 'bSetting']) $(id).addEventListener('input', compose);
 for (const id of ['bCamera', 'bLight', 'bLens', 'bStyle']) $(id).addEventListener('change', compose);
 
+/* ---------- images ---------- */
+S.refs = [];
+const STARTERS = {
+  'Packshot': 'Packshot of [product] on a seamless soft grey backdrop, softbox studio light, subtle floor reflection, high-end catalogue look',
+  'Poster with headline': 'Minimal poster with the headline "[HEADLINE]" in bold modern sans serif, [subject] below, generous white space, print quality',
+  'Lifestyle': '[product] in use in a bright Scandinavian living room, natural window light, candid, editorial lifestyle photography',
+  'Portrait': 'Close portrait of [person], soft directional light, 85mm, shallow depth of field, natural skin texture, editorial',
+  'Flat lay': 'Top-down flat lay of [items] arranged neatly on [surface], soft even light, crisp shadows, styled for social',
+  'Moodboard tile': '[theme] mood: textures, colours and objects, cinematic still, film grain',
+};
+$('imgStarters').innerHTML = Object.keys(STARTERS).map(k => `<button type="button" class="chip">${esc(k)}</button>`).join('');
+$('imgStarters').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) { $('imgPrompt').value = STARTERS[b.textContent]; $('imgPrompt').focus(); } });
+function imgProv() { return chosen('imgProvider', 'image_gen'); }
+function imgOptions() {
+  const p = imgProv(); if (!p) return;
+  const o = p.options.image_gen || {};
+  const cur = $('imgAspect').value;
+  const names = { '1:1': 'Square 1:1', '4:5': 'Portrait 4:5', '3:4': 'Portrait 3:4', '2:3': 'Portrait 2:3', '9:16': 'Vertical 9:16', '5:4': 'Landscape 5:4', '4:3': 'Landscape 4:3', '3:2': 'Landscape 3:2', '16:9': 'Wide 16:9', '21:9': 'Cinema 21:9' };
+  $('imgAspect').innerHTML = (o.aspects || ['1:1']).map(a => `<option value="${esc(a)}">${esc(names[a] || a)}</option>`).join('');
+  $('imgAspect').value = (o.aspects || []).includes(cur) ? cur : ((o.aspects || []).includes('4:5') ? '4:5' : (o.aspects || ['1:1'])[0]);
+  $('imgQualityRow').hidden = !(o.qualities || []).length;
+  $('imgQuality').innerHTML = (o.qualities || []).map(q => `<option ${q === o.default_quality ? 'selected' : ''}>${esc(q)}</option>`).join('');
+  $('imgStrength').textContent = o.strength || '';
+  const style = o.ref_style;
+  $('refHelp').textContent = !o.max_refs ? 'This model takes no references.'
+    : `Up to ${o.max_refs}. ` + (style === 'tag' ? 'Name each one and use @name in the prompt, e.g. "@hero standing in @studio".'
+      : style === 'tag_subject' ? 'Mark people as "Person" so their face stays the same.' : 'Refer to them in order: the first image, the second image…');
+  drawRefs(); imgEstimate();
+}
+function drawRefs() {
+  const o = imgProv()?.options.image_gen || {};
+  $('refList').innerHTML = S.refs.map((r, i) => `<li data-i="${i}"><img src="${esc(r.url)}" alt="">
+    ${o.ref_style !== 'order' ? `<input class="tag" value="${esc(r.tag)}" aria-label="Reference name" maxlength="16">` : `<span class="sub">#${i + 1}</span>`}
+    ${o.ref_style === 'tag_subject' ? `<label class="switch tiny"><input type="checkbox" class="person" ${r.person ? 'checked' : ''}><span>Person</span></label>` : ''}
+    <button type="button" class="linkbtn rm" aria-label="Remove">Remove</button></li>`).join('');
+  $('refList').classList.toggle('over', o.max_refs != null && S.refs.length > o.max_refs);
+}
+$('refList').addEventListener('input', e => { const li = e.target.closest('li'); if (!li) return; const r = S.refs[li.dataset.i];
+  if (e.target.classList.contains('tag')) r.tag = e.target.value.replace(/[^A-Za-z0-9_]/g, '').slice(0, 16);
+  if (e.target.classList.contains('person')) r.person = e.target.checked; });
+$('refList').addEventListener('click', e => { if (e.target.classList.contains('rm')) { S.refs.splice(Number(e.target.closest('li').dataset.i), 1); drawRefs(); imgEstimate(); } });
+async function addRefAsset(a) {
+  const n = S.refs.length + 1;
+  S.refs.push({ asset: a.id, url: a.url, tag: `ref${n}`, person: false });
+  drawRefs(); imgEstimate();
+}
+$('refFiles').addEventListener('change', async e => {
+  for (const f of e.target.files) { try { await addRefAsset(await uploadFile(f)); } catch (x) { $('imgErr').textContent = x.message; $('imgErr').hidden = false; } }
+  e.target.value = '';
+});
+async function imgEstimate() {
+  try {
+    const q = $('imgQualityRow').hidden ? '' : `&quality=${encodeURIComponent($('imgQuality').value)}`;
+    const e = await api(`/api/estimate?task_type=image_gen&provider=${encodeURIComponent($('imgProvider').value)}&refs=${S.refs.length}${q}`);
+    const n = Number($('imgCount').value);
+    $('imgEstimate').innerHTML = `<b>${e.usd == null ? '–' : '$' + (e.usd * n).toFixed(2)}</b> for ${n} image${n > 1 ? 's' : ''} on ${esc(e.provider_name)}<br>${esc(e.note)}`;
+  } catch (x) { $('imgEstimate').textContent = x.message; }
+}
+$('imgProvider').addEventListener('change', imgOptions);
+for (const id of ['imgCount', 'imgQuality']) $(id).addEventListener('change', imgEstimate);
+async function runImages(body) {
+  const j = await post('/api/images', body);
+  S.sel = j.id; S.shown = ''; libKey = ''; await refresh();
+}
+$('imgForm').addEventListener('submit', async e => {
+  e.preventDefault(); $('imgErr').hidden = true;
+  const prompt = $('imgPrompt').value.trim();
+  if (prompt.length < 3) { $('imgErr').textContent = 'Describe the image first.'; $('imgErr').hidden = false; return; }
+  $('imgGo').disabled = true; $('imgGo').textContent = 'Starting…';
+  try {
+    await runImages({ provider: $('imgProvider').value, prompt, aspect: $('imgAspect').value, count: Number($('imgCount').value),
+      quality: $('imgQualityRow').hidden ? null : $('imgQuality').value,
+      refs: S.refs.map(r => ({ asset: r.asset, tag: r.tag || null, person: r.person })), project_code: $('imgProject').value.trim() });
+  } catch (x) { $('imgErr').textContent = x.message; $('imgErr').hidden = false; }
+  $('imgGo').disabled = false; $('imgGo').textContent = 'Generate images';
+});
+function imgActionErr(m) { $('imgActErr').textContent = m; $('imgActErr').hidden = !m; }
+$('imgVary').onclick = async () => {
+  const j = S.jobs.find(x => x.id === S.sel); imgActionErr('');
+  try {
+    await runImages({ provider: j.provider === 'mock' ? 'auto' : j.provider, prompt: j.params.prompt, aspect: j.params.aspect || '1:1', count: 4,
+      quality: j.params.quality || null, refs: [{ asset: j.inputs.result_asset.id, tag: 'base', person: false }], project_code: j.project_code || '', parent_id: j.id });
+  } catch (x) { imgActionErr(x.message); }
+};
+$('imgUpscale').onclick = async () => {
+  imgActionErr('');
+  try { const n = await post(`/api/jobs/${S.sel}/upscale`, { scale: 2 }); S.sel = n.id; S.shown = ''; libKey = ''; await refresh(); } catch (x) { imgActionErr(x.message); }
+};
+$('imgAnimate').onclick = () => {
+  const j = S.jobs.find(x => x.id === S.sel);
+  S.genImg = j.inputs.result_asset;
+  $('genImgPreview').innerHTML = `<img src="${esc(S.genImg.url)}" alt="First frame">`; $('genImgPreview').classList.add('has');
+  $('genImgLabel').textContent = 'First frame'; $('genImgClear').hidden = false;
+  if (!$('genPrompt').value) $('genPrompt').value = `${j.params.prompt}. Subtle, natural motion, slow camera push-in.`;
+  setMode('text_to_video'); genOptions(); window.scrollTo({ top: 0, behavior: 'smooth' });
+};
+$('imgAsRef').onclick = () => {
+  const j = S.jobs.find(x => x.id === S.sel);
+  addRefAsset(j.inputs.result_asset); setMode('image_gen'); window.scrollTo({ top: 0, behavior: 'smooth' });
+};
+
 /* ---------- library + monitor ---------- */
 const label = s => ({ queued: 'Queued', running: 'Generating', succeeded: 'Done', failed: 'Failed', cancelled: 'Cancelled' }[s] || s);
 const when = iso => new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-const outUrl = j => j.task_type === 'photo_edit' ? j.inputs.result_asset?.url : `/files/outputs/${j.output_path}`;
-const KIND = { photo_edit: 'Photo clean-up', performance: 'Dance', text_to_video: 'Text to video', image_to_video: 'Image to video', video_edit: 'Video edit', sequence: 'Edit' };
+const IMG_TASKS = ['photo_edit', 'image_gen', 'image_upscale'];
+const isImg = j => IMG_TASKS.includes(j.task_type);
+const outUrl = j => isImg(j) ? j.inputs.result_asset?.url : `/files/outputs/${j.output_path}`;
+const KIND = { image_gen: 'Image', image_upscale: 'Upscaled image', photo_edit: 'Photo clean-up', performance: 'Dance', text_to_video: 'Text to video', image_to_video: 'Image to video', video_edit: 'Video edit', sequence: 'Edit' };
 const REVIEW = { draft: 'Draft', review: 'In review', approved: 'Approved', rejected: 'Rejected' };
-const isVideo = j => j.status === 'succeeded' && j.task_type !== 'photo_edit';
+const isVideo = j => j.status === 'succeeded' && !isImg(j);
 
 function filtered() {
   const p = $('fProject').value, st = $('fStatus').value, k = $('fKind').value, star = $('fStar').checked;
   return S.jobs.filter(j => (!p || (j.project_code || '') === p) && (!st || (j.review_status || 'draft') === st)
-    && (!k || (k === 'gen' ? ['text_to_video', 'image_to_video'].includes(j.task_type) : j.task_type === k)) && (!star || j.starred));
+    && (!k || (k === 'gen' ? ['text_to_video', 'image_to_video'].includes(j.task_type) : k === 'img' ? ['image_gen', 'image_upscale'].includes(j.task_type) : j.task_type === k)) && (!star || j.starred));
 }
 let libKey = '';
 async function refresh() {
@@ -404,7 +510,7 @@ async function refresh() {
     libKey = key;
     $('jobs').innerHTML = list.length ? list.map(j => {
       const done = j.status === 'succeeded';
-      const media = done && j.task_type === 'photo_edit' ? `<img src="${esc(outUrl(j))}" alt="">`
+      const media = done && isImg(j) ? `<img src="${esc(outUrl(j))}" alt="" loading="lazy">`
         : done ? `<video src="${esc(outUrl(j))}" ${j.inputs.thumb ? `poster="/files/outputs/${esc(j.inputs.thumb)}"` : ''} muted loop playsinline preload="none"></video>`
         : (j.inputs.character_url ? `<img src="${esc(j.inputs.character_url)}" alt="">` : `<span class="ph">${label(j.status)}</span>`);
       const pct = j.status === 'running' ? `<i class="prog" style="width:${Math.round((j.progress || 0) * 100)}%"></i>` : '';
@@ -440,16 +546,20 @@ function showMonitor() {
   const cost = j.est_usd != null ? ` · est. $${Number(j.est_usd).toFixed(2)}` : '';
   $('monMeta').textContent = `${j.provider} / ${j.model}${cost}${j.project_code ? ' · ' + j.project_code : ''}${j.group_id ? ` · take ${j.take}` : ''}${j.error ? ' · ' + j.error : ''}`;
   const key = j.id + j.status; if (key === S.shown) return; S.shown = key;
-  const photo = j.task_type === 'photo_edit', seq = j.task_type === 'sequence';
+  const photo = j.task_type === 'photo_edit' || j.task_type === 'image_upscale', seq = j.task_type === 'sequence', img = j.task_type === 'image_gen';
   const gen = j.task_type === 'text_to_video' || j.task_type === 'image_to_video';
   const refFig = $('scrRef').closest('figure'); refFig.hidden = seq;
-  $('scrRef').innerHTML = seq ? '' : photo ? `<img src="${esc(j.inputs.character_url)}" alt="Original">`
+  if (img) {
+    const refs = j.params.refs || [];
+    $('scrRef').innerHTML = `<div class="prompt">${esc(j.params.prompt)}${refs.length ? `<div class="refthumbs">${refs.map(r => `<img src="${esc(r.url)}" alt="">`).join('')}</div>` : ''}</div>`;
+  }
+  if (!img) $('scrRef').innerHTML = seq ? '' : photo ? `<img src="${esc(j.inputs.character_url)}" alt="Original">`
     : gen ? (j.inputs.character_url ? `<img src="${esc(j.inputs.character_url)}" alt="First frame">` : `<p class="prompt">${esc(j.params.prompt)}</p>`)
     : `<video src="${esc(j.inputs.reference_url)}" muted loop autoplay playsinline></video>`;
-  refFig.querySelector('figcaption').textContent = photo ? 'Original' : gen ? (j.inputs.continues ? 'Continues from the last frame' : j.inputs.character_url ? 'First frame' : 'Prompt') : j.task_type === 'video_edit' ? 'Original clip' : 'Reference (what the model saw)';
-  $('outCap').textContent = photo ? 'Cleaned photo' : seq ? j.params.prompt : j.task_type === 'video_edit' ? `Edited: ${j.params.prompt}` : (j.inputs.audio ? 'Result, with the song' : 'Result');
+  refFig.querySelector('figcaption').textContent = img ? 'Prompt and references' : photo ? 'Original' : gen ? (j.inputs.continues ? 'Continues from the last frame' : j.inputs.character_url ? 'First frame' : 'Prompt') : j.task_type === 'video_edit' ? 'Original clip' : 'Reference (what the model saw)';
+  $('outCap').textContent = img ? `${j.model}${j.group_id ? ` · image ${j.take}` : ''}` : j.task_type === 'image_upscale' ? 'Upscaled' : photo ? 'Cleaned photo' : seq ? j.params.prompt : j.task_type === 'video_edit' ? `Edited: ${j.params.prompt}` : (j.inputs.audio ? 'Result, with the song' : 'Result');
   $('scrOut').innerHTML = j.status === 'succeeded'
-    ? (photo ? `<img src="${esc(outUrl(j))}" alt="Cleaned">` : `<video src="${esc(outUrl(j))}" controls loop autoplay playsinline></video>`)
+    ? (photo || img ? `<img src="${esc(outUrl(j))}" alt="Result">` : `<video src="${esc(outUrl(j))}" controls loop autoplay playsinline></video>`)
     : `<span class="empty">${['failed', 'cancelled'].includes(j.status) ? label(j.status) : 'Generating…'}</span>`;
   const links = [];
   if (isVideo(j) && j.inputs.compare) links.push(`<a href="/files/outputs/${esc(j.inputs.compare)}" target="_blank" rel="noopener">Side-by-side with the ${j.task_type === 'video_edit' ? 'original' : 'reference'}</a>`);
@@ -462,11 +572,22 @@ function showMonitor() {
   $('starBtn').setAttribute('aria-pressed', !!j.starred);
   $('noteInput').value = j.note || '';
   $('actions').hidden = !isVideo(j);
+  const imgDone = j.status === 'succeeded' && (img || j.task_type === 'image_upscale' || j.task_type === 'photo_edit') && j.inputs.result_asset;
+  $('imgActions').hidden = !imgDone; imgActionErr('');
+  $('imgVary').hidden = !img; $('imgUpscale').hidden = j.task_type === 'image_upscale';
+  if (imgDone) $('imgDl').href = outUrl(j);
+  // the other images made in the same set, to compare side by side
+  const set = j.group_id ? S.jobs.filter(x => x.group_id === j.group_id).sort((a, b) => a.take - b.take) : [];
+  $('setStrip').hidden = set.length < 2;
+  $('setStrip').innerHTML = set.map(x => `<button type="button" data-id="${esc(x.id)}" class="${x.id === j.id ? 'on' : ''}" aria-label="Take ${x.take}">${
+    x.status === 'succeeded' ? (isImg(x) ? `<img src="${esc(outUrl(x))}" alt="">` : (x.inputs.thumb ? `<img src="/files/outputs/${esc(x.inputs.thumb)}" alt="">` : `<span>${x.take}</span>`)) : `<span>${label(x.status)}</span>`}</button>`).join('');
   $('dlLink').href = isVideo(j) ? outUrl(j) : '#';
   for (const id of ['continuePanel', 'deliverPanel']) $(id).hidden = true;
   $('dFiles').innerHTML = (j.inputs.deliveries || []).map(fileLi).join('');
   if (j.inputs.deliveries?.length) $('deliverPanel').hidden = false;
 }
+
+$('setStrip').addEventListener('click', e => { const b = e.target.closest('button[data-id]'); if (b) { S.sel = b.dataset.id; S.shown = ''; libKey = ''; refresh(); } });
 
 /* review */
 async function saveReview(data) {

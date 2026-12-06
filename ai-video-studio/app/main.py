@@ -79,6 +79,27 @@ class EditReq(BaseModel):
     takes: int = Field(1, ge=1, le=4)
 
 
+class ImageRef(BaseModel):
+    asset: str
+    tag: str | None = None
+    person: bool = False
+
+
+class ImageReq(BaseModel):
+    provider: str = "auto"
+    prompt: str = Field(min_length=3, max_length=3000)
+    aspect: str = "1:1"
+    count: int = Field(4, ge=1, le=4)
+    quality: str | None = None
+    refs: list[ImageRef] = Field(default_factory=list, max_length=16)
+    project_code: str = ""
+    parent_id: str | None = None      # set by "Vary"
+
+
+class UpscaleReq(BaseModel):
+    scale: int = Field(2, ge=2, le=4)
+
+
 class ReviewReq(BaseModel):
     review_status: str | None = Field(None, pattern="^(draft|review|approved|rejected)$")
     starred: bool | None = None
@@ -182,12 +203,13 @@ async def run_checks(req: CheckReq):
 
 @app.get("/api/estimate")
 def estimate(task_type: str = "performance", provider: str = "auto", seconds: float | None = None,
-             duration: int | None = None, audio: bool = True):
+             duration: int | None = None, audio: bool = True, quality: str | None = None, refs: int = 0):
     try:
         p = pick(task_type, provider)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
-    e = p.estimate(task_type, {"duration": duration, "audio": audio}, {"reference_seconds": seconds})
+    e = p.estimate(task_type, {"duration": duration, "audio": audio, "quality": quality, "refs": [{}] * refs},
+                   {"reference_seconds": seconds})
     return {"provider": p.id, "provider_name": p.name, **e.__dict__}
 
 
@@ -519,3 +541,51 @@ async def make_sequence(req: SequenceReq):
     store.update_job(job["id"], status="succeeded", progress=1, output_path=out.name, est_seconds=secs,
                      inputs=json.dumps(extra))
     return store.get_job(job["id"])
+
+
+
+# ---------- images ----------
+@app.post("/api/images")
+async def images(req: ImageReq):
+    try:
+        prov = pick("image_gen", req.provider)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    refs = []
+    for r in req.refs:
+        a = assets.get(r.asset)
+        if a["kind"] != "image":
+            raise HTTPException(400, "References must be images.")
+        refs.append({"asset": a["id"], "path": a["path"], "url": a["url"], "tag": r.tag, "person": r.person})
+    params = {"prompt": req.prompt, "aspect": req.aspect, "quality": req.quality,
+              "refs": [{"tag": r["tag"], "person": r["person"], "url": r["url"]} for r in refs]}
+    try:
+        prov.check("image_gen", params)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    inputs = {"refs": refs, "character_url": refs[0]["url"] if refs else None}
+    est = prov.estimate("image_gen", params, inputs)
+    return _launch(req.count, task_type="image_gen", provider=prov.id, model=prov.model, params=params,
+                   inputs=inputs, est_credits=est.credits, est_usd=est.usd,
+                   project_code=req.project_code or None, parent_id=req.parent_id)
+
+
+@app.post("/api/jobs/{jid}/upscale")
+async def upscale(jid: str, req: UpscaleReq):
+    j = store.get_job(jid)
+    ra = (j or {}).get("inputs", {}).get("result_asset")
+    if not j or j["status"] != "succeeded" or not ra:
+        raise HTTPException(400, "Pick a finished image.")
+    a = assets.get(ra["id"])
+    try:
+        prov = pick("image_upscale")
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    params = {"scale": req.scale, "prompt": f"Upscale x{req.scale}"}
+    inputs = {"image": a["path"], "width": a.get("width"), "height": a.get("height"), "character_url": a["url"]}
+    est = prov.estimate("image_upscale", params, inputs)
+    job = store.create_job(task_type="image_upscale", provider=prov.id, model=prov.model, params=params,
+                           inputs=inputs, est_credits=est.credits, est_usd=est.usd,
+                           project_code=j.get("project_code"), parent_id=jid)
+    asyncio.create_task(worker.submit(job))
+    return job

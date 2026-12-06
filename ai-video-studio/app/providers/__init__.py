@@ -3,13 +3,14 @@ from ..config import ROUTING
 from .base import Provider
 from .generate import AlephProvider, Gen45Provider, VeoProvider
 from .image_edit import GeminiEditProvider
+from .images import IMAGE_PROVIDERS
 from .kling import KlingProvider
 from .mock import MockProvider
 from .runway import RunwayProvider
 
 PROVIDERS: dict[str, Provider] = {
     p.id: p for p in (KlingProvider(), RunwayProvider(), GeminiEditProvider(), Gen45Provider(),
-                      VeoProvider(), AlephProvider(), MockProvider())
+                      VeoProvider(), AlephProvider(), *IMAGE_PROVIDERS, MockProvider())
 }
 
 

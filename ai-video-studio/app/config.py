@@ -28,6 +28,8 @@ TASKS = {
         "label": "Dance / motion transfer",
         "hint": "A photo of a person plus a reference dance video. The person performs the reference moves.",
     },
+    "image_gen": {"label": "Images", "hint": "Generate images from a prompt and references."},
+    "image_upscale": {"label": "Upscale", "hint": "Enlarge an image.", "hidden": True},
     "text_to_video": {"label": "Text / image to video", "hint": "A prompt, optionally with a first frame."},
     "image_to_video": {"label": "Image to video", "hint": "Animate a still image.", "hidden": True},
     "video_edit": {"label": "Edit a video", "hint": "Change an existing clip with a written instruction."},
@@ -44,6 +46,8 @@ ROUTING = {
     "text_to_video": ["gen45", "veo", "mock"],
     "image_to_video": ["gen45", "veo", "mock"],
     "video_edit": ["aleph", "mock"],
+    "image_gen": ["nano2", "seedream", "gptimage", "ideogram", "nanopro", "gen4img", "mock"],
+    "image_upscale": ["magnific", "mock"],
 }
 
 # Runway Dev API. Facts from https://docs.dev.runwayml.com (read 2026-12-05):
