@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import assets, checks, finishing, media, store, worker
+from . import assets, boards, checks, finishing, media, store, worker
 from .config import BRAND, DATA, INPUTS, OUTPUTS, ROOT, RUNWAY, TASKS
 from .providers import PROVIDERS, pick
 
@@ -67,6 +67,7 @@ class GenReq(BaseModel):
     audio: bool = True
     project_code: str = ""
     takes: int = Field(1, ge=1, le=4)
+    board: str | None = None
 
 
 class EditReq(BaseModel):
@@ -77,6 +78,7 @@ class EditReq(BaseModel):
     prompt: str = Field(min_length=3, max_length=1000)
     project_code: str = ""
     takes: int = Field(1, ge=1, le=4)
+    board: str | None = None
 
 
 class ImageRef(BaseModel):
@@ -94,6 +96,20 @@ class ImageReq(BaseModel):
     refs: list[ImageRef] = Field(default_factory=list, max_length=16)
     project_code: str = ""
     parent_id: str | None = None      # set by "Vary"
+    board: str | None = None
+
+
+class BoardReq(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=60)
+    project_code: str | None = Field(None, max_length=40)
+    notes: str | None = Field(None, max_length=600)
+    items: list[dict] | None = None   # [{asset, role}]
+
+
+class BoardAddReq(BaseModel):
+    asset: str | None = None
+    job: str | None = None            # add a finished image from the library
+    role: str = "style"
 
 
 class UpscaleReq(BaseModel):
@@ -287,7 +303,9 @@ async def generate(req: GenReq):
         prov = pick(task, req.provider)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
-    params = {"prompt": req.prompt, "duration": req.duration, "ratio": req.ratio, "audio": req.audio}
+    board = boards.get(req.board) if req.board else None
+    params = {"prompt": boards.apply(req.prompt, board)[:1000], "duration": req.duration,
+              "ratio": req.ratio, "audio": req.audio, "board": board["name"] if board else None}
     try:
         prov.check(task, params)
     except ValueError as e:
@@ -336,7 +354,8 @@ async def edit(req: EditReq):
     inputs = {"reference": str(clip), "reference_url": f"/files/inputs/{clip.name}",
               "reference_seconds": media.probe(clip).get("seconds") or round(end - req.start, 2),
               "audio": str(song) if has_song else None, "source_reference": a["id"], "segment": [req.start, end]}
-    params = {"prompt": req.prompt}
+    board = boards.get(req.board) if req.board else None
+    params = {"prompt": boards.apply(req.prompt, board)[:1000], "board": board["name"] if board else None}
     est = prov.estimate("video_edit", params, inputs)
     return _launch(req.takes, task_type="video_edit", provider=prov.id, model=prov.model, params=params,
                    inputs=inputs, est_seconds=est.seconds, est_credits=est.credits, est_usd=est.usd,
@@ -557,7 +576,13 @@ async def images(req: ImageReq):
         if a["kind"] != "image":
             raise HTTPException(400, "References must be images.")
         refs.append({"asset": a["id"], "path": a["path"], "url": a["url"], "tag": r.tag, "person": r.person})
-    params = {"prompt": req.prompt, "aspect": req.aspect, "quality": req.quality,
+    prompt = req.prompt
+    board = boards.get(req.board) if req.board else None
+    if board:
+        room = prov.options().get("image_gen", {}).get("max_refs", 0) - len(refs)
+        refs += boards.refs_for(board, room)
+        prompt = boards.apply(prompt, board)[:3000]
+    params = {"prompt": prompt, "aspect": req.aspect, "quality": req.quality, "board": board["name"] if board else None,
               "refs": [{"tag": r["tag"], "person": r["person"], "url": r["url"]} for r in refs]}
     try:
         prov.check("image_gen", params)
@@ -589,3 +614,45 @@ async def upscale(jid: str, req: UpscaleReq):
                            project_code=j.get("project_code"), parent_id=jid)
     asyncio.create_task(worker.submit(job))
     return job
+
+
+
+# ---------- moodboards ----------
+@app.get("/api/boards")
+def list_boards():
+    return boards.all_boards()
+
+
+@app.post("/api/boards")
+def new_board(req: BoardReq):
+    if not req.name:
+        raise HTTPException(400, "Give the board a name.")
+    return boards.create(req.name, req.project_code or "", req.notes or "")
+
+
+@app.put("/api/boards/{bid}")
+def edit_board(bid: str, req: BoardReq):
+    return boards.update(bid, **req.model_dump())
+
+
+@app.delete("/api/boards/{bid}")
+def remove_board(bid: str):
+    boards.delete(bid)
+    return {"ok": True}
+
+
+@app.post("/api/boards/{bid}/items")
+def add_to_board(bid: str, req: BoardAddReq):
+    aid = req.asset
+    if req.job:
+        j = store.get_job(req.job)
+        aid = ((j or {}).get("inputs", {}).get("result_asset") or {}).get("id")
+        if not aid and j and j["status"] == "succeeded" and j.get("inputs", {}).get("thumb"):
+            # a video: keep its poster frame as the reference
+            src = OUTPUTS / j["inputs"]["thumb"]
+            copy = OUTPUTS / f"board_{uuid.uuid4().hex[:8]}.jpg"
+            copy.write_bytes(src.read_bytes())
+            aid = assets.register(copy, origin=req.job)["id"]
+    if not aid:
+        raise HTTPException(400, "Nothing to add.")
+    return boards.add_item(bid, aid, req.role)

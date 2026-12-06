@@ -100,7 +100,7 @@ $('genForm').addEventListener('submit', async e => {
   $('genGo').disabled = true; $('genGo').textContent = 'Starting…';
   try {
     const j = await post('/api/generate', { provider: $('genProvider').value, prompt, image: S.genImg?.id || null,
-      duration: Number($('genDuration').value), ratio: $('genRatio').value, audio: $('genAudio').checked, project_code: $('genProject').value.trim(), takes: Number($('genTakes').value) });
+      duration: Number($('genDuration').value), ratio: $('genRatio').value, audio: $('genAudio').checked, project_code: $('genProject').value.trim(), takes: Number($('genTakes').value), board: $('genBoard').value || null });
     S.sel = j.id; S.shown = ''; await refresh();
   } catch (x) { $('genErr').textContent = x.message; $('genErr').hidden = false; }
   $('genGo').disabled = false; $('genGo').textContent = 'Generate';
@@ -145,7 +145,7 @@ $('editForm').addEventListener('submit', async e => {
   $('editGo').disabled = true; $('editGo').textContent = 'Preparing…';
   try {
     const j = await post('/api/edit', { provider: $('editProvider').value, video: S.editVid.id, start: s, end: en,
-      prompt: $('editPrompt').value.trim(), project_code: $('editProject').value.trim(), takes: Number($('editTakes').value) });
+      prompt: $('editPrompt').value.trim(), project_code: $('editProject').value.trim(), takes: Number($('editTakes').value), board: $('editBoard').value || null });
     S.sel = j.id; S.shown = ''; await refresh();
   } catch (x) { $('editErr').textContent = x.message; $('editErr').hidden = false; }
   $('editGo').textContent = 'Edit video'; editReady();
@@ -432,7 +432,10 @@ $('refFiles').addEventListener('change', async e => {
 async function imgEstimate() {
   try {
     const q = $('imgQualityRow').hidden ? '' : `&quality=${encodeURIComponent($('imgQuality').value)}`;
-    const e = await api(`/api/estimate?task_type=image_gen&provider=${encodeURIComponent($('imgProvider').value)}&refs=${S.refs.length}${q}`);
+    const max = imgProv()?.options.image_gen?.max_refs ?? 0;
+    const boardN = (S.boards || []).find(b => b.id === $('imgBoard')?.value)?.items.length || 0;
+    const nrefs = Math.min(max, S.refs.length + boardN);
+    const e = await api(`/api/estimate?task_type=image_gen&provider=${encodeURIComponent($('imgProvider').value)}&refs=${nrefs}${q}`);
     const n = Number($('imgCount').value);
     $('imgEstimate').innerHTML = `<b>${e.usd == null ? '–' : '$' + (e.usd * n).toFixed(2)}</b> for ${n} image${n > 1 ? 's' : ''} on ${esc(e.provider_name)}<br>${esc(e.note)}`;
   } catch (x) { $('imgEstimate').textContent = x.message; }
@@ -451,7 +454,7 @@ $('imgForm').addEventListener('submit', async e => {
   try {
     await runImages({ provider: $('imgProvider').value, prompt, aspect: $('imgAspect').value, count: Number($('imgCount').value),
       quality: $('imgQualityRow').hidden ? null : $('imgQuality').value,
-      refs: S.refs.map(r => ({ asset: r.asset, tag: r.tag || null, person: r.person })), project_code: $('imgProject').value.trim() });
+      refs: S.refs.map(r => ({ asset: r.asset, tag: r.tag || null, person: r.person })), project_code: $('imgProject').value.trim(), board: $('imgBoard').value || null });
   } catch (x) { $('imgErr').textContent = x.message; $('imgErr').hidden = false; }
   $('imgGo').disabled = false; $('imgGo').textContent = 'Generate images';
 });
@@ -460,7 +463,7 @@ $('imgVary').onclick = async () => {
   const j = S.jobs.find(x => x.id === S.sel); imgActionErr('');
   try {
     await runImages({ provider: j.provider === 'mock' ? 'auto' : j.provider, prompt: j.params.prompt, aspect: j.params.aspect || '1:1', count: 4,
-      quality: j.params.quality || null, refs: [{ asset: j.inputs.result_asset.id, tag: 'base', person: false }], project_code: j.project_code || '', parent_id: j.id });
+      quality: j.params.quality || null, refs: [{ asset: j.inputs.result_asset.id, tag: 'base', person: false }], project_code: j.project_code || '', parent_id: j.id, board: $('imgBoard').value || null });
   } catch (x) { imgActionErr(x.message); }
 };
 $('imgUpscale').onclick = async () => {
@@ -478,6 +481,82 @@ $('imgAnimate').onclick = () => {
 $('imgAsRef').onclick = () => {
   const j = S.jobs.find(x => x.id === S.sel);
   addRefAsset(j.inputs.result_asset); setMode('image_gen'); window.scrollTo({ top: 0, behavior: 'smooth' });
+};
+
+/* ---------- moodboards ---------- */
+S.boards = []; S.bd = null;
+async function loadBoards() {
+  try { S.boards = await api('/api/boards'); } catch { return; }
+  for (const sel of document.querySelectorAll('.boardSel')) {
+    const cur = sel.value;
+    sel.innerHTML = '<option value="">None</option>' + S.boards.map(b => `<option value="${esc(b.id)}">${esc(b.name)}${b.project_code ? ' · ' + esc(b.project_code) : ''}</option>`).join('');
+    sel.value = S.boards.some(b => b.id === cur) ? cur : '';
+  }
+  $('boardAddSel').innerHTML = S.boards.length ? S.boards.map(b => `<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('') : '<option value="">Create a board first</option>';
+  boardNotes();
+}
+function boardNotes() {
+  for (const pre of ['img', 'gen', 'edit']) {
+    const b = S.boards.find(x => x.id === $(pre + 'Board').value);
+    $(pre + 'BoardNote').innerHTML = b ? `${b.items.length} image${b.items.length === 1 ? '' : 's'}${b.notes ? ' · look: ' + esc(b.notes) : ''}${pre !== 'img' && b.items.length ? ' (video uses the look notes)' : ''}` : '';
+  }
+  imgEstimate();
+}
+for (const pre of ['img', 'gen', 'edit']) {
+  $(pre + 'Board').addEventListener('change', boardNotes);
+  // a project code with its own board picks that board
+  $(pre + 'Project').addEventListener('change', () => {
+    const b = S.boards.find(x => x.project_code && x.project_code.toLowerCase() === $(pre + 'Project').value.trim().toLowerCase());
+    if (b) { $(pre + 'Board').value = b.id; boardNotes(); }
+  });
+}
+document.addEventListener('click', e => { if (e.target.closest('.manageBoards')) openBoards(); });
+async function openBoards() { await loadBoards(); drawBdList(); $('boardsDlg').showModal(); }
+function drawBdList() {
+  $('bdList').innerHTML = S.boards.map(b => `<li><button type="button" data-id="${esc(b.id)}" class="${S.bd?.id === b.id ? 'on' : ''}">
+    <span class="bd-thumbs">${b.items.slice(0, 3).map(i => `<img src="${esc(i.url)}" alt="">`).join('')}</span><b>${esc(b.name)}</b><small>${b.items.length} · ${esc(b.project_code || 'no project')}</small></button></li>`).join('') || '<li class="sub">No boards yet.</li>';
+}
+function editBoard(b) {
+  S.bd = JSON.parse(JSON.stringify(b)); $('bdEdit').hidden = false; $('bdMsg').textContent = '';
+  $('bdName').value = b.name; $('bdProject').value = b.project_code || ''; $('bdNotes').value = b.notes || '';
+  drawBdItems(); drawBdList();
+}
+function drawBdItems() {
+  $('bdItems').innerHTML = S.bd.items.map((it, i) => `<li data-i="${i}"><img src="${esc(it.url)}" alt="">
+    <select class="role">${['style', 'product', 'person', 'location'].map(r => `<option ${r === it.role ? 'selected' : ''}>${r}</option>`).join('')}</select>
+    <button type="button" class="linkbtn rm">Remove</button></li>`).join('') || '<li class="sub">Add images: product shots, the talent, locations, or style frames.</li>';
+}
+$('bdList').addEventListener('click', e => { const b = e.target.closest('button[data-id]'); if (b) editBoard(S.boards.find(x => x.id === b.dataset.id)); });
+$('bdItems').addEventListener('change', e => { if (e.target.classList.contains('role')) S.bd.items[e.target.closest('li').dataset.i].role = e.target.value; });
+$('bdItems').addEventListener('click', e => { if (e.target.classList.contains('rm')) { S.bd.items.splice(Number(e.target.closest('li').dataset.i), 1); drawBdItems(); } });
+$('bdNew').onclick = async () => {
+  const name = $('bdNewName').value.trim(); if (!name) return;
+  try { const b = await post('/api/boards', { name }); $('bdNewName').value = ''; await loadBoards(); editBoard(b); } catch (x) { $('bdMsg').textContent = x.message; }
+};
+$('bdFiles').addEventListener('change', async e => {
+  for (const f of e.target.files) { try { const a = await uploadFile(f); S.bd.items.push({ asset: a.id, role: 'style', url: a.url }); } catch (x) { $('bdMsg').textContent = x.message; } }
+  e.target.value = ''; drawBdItems();
+});
+$('bdSave').onclick = async () => {
+  try {
+    const b = await api(`/api/boards/${S.bd.id}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+      name: $('bdName').value.trim() || S.bd.name, project_code: $('bdProject').value.trim(), notes: $('bdNotes').value.trim(),
+      items: S.bd.items.map(i => ({ asset: i.asset, role: i.role })) }) });
+    await loadBoards(); editBoard(b); $('bdMsg').textContent = 'Saved.';
+  } catch (x) { $('bdMsg').textContent = x.message; }
+};
+$('bdDelete').onclick = async () => {
+  if ($('bdDelete').dataset.armed !== '1') { $('bdDelete').dataset.armed = '1'; $('bdDelete').textContent = 'Click again to delete'; return; }
+  await api(`/api/boards/${S.bd.id}`, { method: 'DELETE' }); $('bdDelete').dataset.armed = ''; $('bdDelete').textContent = 'Delete board';
+  S.bd = null; $('bdEdit').hidden = true; await loadBoards(); drawBdList();
+};
+document.addEventListener('click', e => { if (e.target.closest('.addBoard')) { $('boardAddPanel').hidden = !$('boardAddPanel').hidden; $('boardAddMsg').textContent = ''; } });
+$('boardAddGo').onclick = async () => {
+  const bid = $('boardAddSel').value; if (!bid) { openBoards(); return; }
+  try {
+    const b = await post(`/api/boards/${bid}/items`, { job: S.sel, role: $('boardAddRole').value });
+    $('boardAddMsg').textContent = `Added to ${b.name} (${b.items.length} images).`; loadBoards();
+  } catch (x) { $('boardAddMsg').textContent = x.message; }
 };
 
 /* ---------- library + monitor ---------- */
@@ -582,7 +661,7 @@ function showMonitor() {
   $('setStrip').innerHTML = set.map(x => `<button type="button" data-id="${esc(x.id)}" class="${x.id === j.id ? 'on' : ''}" aria-label="Take ${x.take}">${
     x.status === 'succeeded' ? (isImg(x) ? `<img src="${esc(outUrl(x))}" alt="">` : (x.inputs.thumb ? `<img src="/files/outputs/${esc(x.inputs.thumb)}" alt="">` : `<span>${x.take}</span>`)) : `<span>${label(x.status)}</span>`}</button>`).join('');
   $('dlLink').href = isVideo(j) ? outUrl(j) : '#';
-  for (const id of ['continuePanel', 'deliverPanel']) $(id).hidden = true;
+  for (const id of ['continuePanel', 'deliverPanel', 'boardAddPanel']) $(id).hidden = true;
   $('dFiles').innerHTML = (j.inputs.deliveries || []).map(fileLi).join('');
   if (j.inputs.deliveries?.length) $('deliverPanel').hidden = false;
 }
@@ -701,5 +780,5 @@ function setupFormats() {
   $('seqFormat').innerHTML = f.map(v => `<option>${esc(v)}</option>`).join('');
 }
 
-boot().then(setupFormats).catch(e => { $('estimate').textContent = 'Could not reach the server: ' + e.message; });
+boot().then(setupFormats).then(loadBoards).catch(e => { $('estimate').textContent = 'Could not reach the server: ' + e.message; });
 }

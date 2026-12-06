@@ -111,6 +111,8 @@
           <label id="imgQualityRow" hidden>Quality <select id="imgQuality"></select></label>
           <label>Project code <input id="imgProject" placeholder="Optional" autocomplete="off"></label>
         </div>
+<div class="boardpick"><label>Moodboard <select class="boardSel" id="imgBoard"><option value="">None</option></select></label><button type="button" class="linkbtn manageBoards">Manage boards</button></div>
+        <p class="sub boardNote" id="imgBoardNote"></p>
         <div class="estimate" id="imgEstimate"></div>
         <p class="err" id="imgErr" hidden></p>
         <button class="go" type="submit" id="imgGo">Generate images</button>
@@ -152,6 +154,8 @@
           <label>Project code <input id="genProject" placeholder="Optional" autocomplete="off"></label>
           <label>Takes <select id="genTakes"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
         </div>
+<div class="boardpick"><label>Moodboard <select class="boardSel" id="genBoard"><option value="">None</option></select></label><button type="button" class="linkbtn manageBoards">Manage boards</button></div>
+        <p class="sub boardNote" id="genBoardNote"></p>
         <label class="switch" id="genAudioRow" hidden><input type="checkbox" id="genAudio" checked><span>Generate sound (Veo doubles the price)</span></label>
         <div class="estimate" id="genEstimate"></div>
         <p class="err" id="genErr" hidden></p>
@@ -187,6 +191,8 @@
           <label>Project code <input id="editProject" placeholder="Optional" autocomplete="off"></label>
           <label>Takes <select id="editTakes"><option selected>1</option><option>2</option><option>3</option></select></label>
         </div>
+<div class="boardpick"><label>Moodboard <select class="boardSel" id="editBoard"><option value="">None</option></select></label><button type="button" class="linkbtn manageBoards">Manage boards</button></div>
+        <p class="sub boardNote" id="editBoardNote"></p>
         <div class="estimate" id="editEstimate"></div>
         <p class="err" id="editErr" hidden></p>
         <button class="go" type="submit" id="editGo" disabled>Edit video</button>
@@ -219,6 +225,7 @@
       <button type="button" class="btn ghost" data-panel="continuePanel">Continue this shot</button>
       <button type="button" class="btn ghost" data-panel="deliverPanel">Deliver</button>
       <button type="button" class="btn ghost" id="addToEdit">Add to edit</button>
+      <button type="button" class="btn ghost addBoard">Add to board</button>
       <a class="btn ghost" id="dlLink" download>Download</a>
     </div>
     <div class="set" id="setStrip" hidden></div>
@@ -227,9 +234,16 @@
       <button type="button" class="btn ghost" id="imgUpscale">Upscale 2×</button>
       <button type="button" class="btn ghost" id="imgAnimate">Animate</button>
       <button type="button" class="btn ghost" id="imgAsRef">Use as reference</button>
+      <button type="button" class="btn ghost addBoard">Add to board</button>
       <a class="btn ghost" id="imgDl" download>Download</a>
     </div>
     <p class="err" id="imgActErr" hidden></p>
+    <div class="subpanel" id="boardAddPanel" hidden>
+      <div class="inline gap"><select id="boardAddSel" aria-label="Board"></select>
+        <select id="boardAddRole" aria-label="Role"><option value="style">Style</option><option value="product">Product</option><option value="person">Person</option><option value="location">Location</option></select>
+        <button type="button" class="btn" id="boardAddGo">Add</button></div>
+      <p class="sub" id="boardAddMsg"></p>
+    </div>
     <div class="subpanel" id="continuePanel" hidden>
       <p class="sub">Starts the next shot from this clip's last frame, so the scene carries on.</p>
       <textarea id="contPrompt" rows="3" placeholder="What happens next, e.g. the camera rises to reveal the city skyline"></textarea>
@@ -289,6 +303,32 @@
     <p class="err" id="seqErr" hidden></p>
   </div>
 </aside>
+
+<dialog id="boardsDlg" class="wide">
+  <div class="bd-wrap">
+    <div class="bd-list">
+      <h2>Moodboards</h2>
+      <ul id="bdList"></ul>
+      <div class="inline"><input id="bdNewName" placeholder="New board name" maxlength="60"><button type="button" class="btn" id="bdNew">Create</button></div>
+    </div>
+    <div class="bd-edit" id="bdEdit" hidden>
+      <div class="row two">
+        <label>Name <input id="bdName" maxlength="60"></label>
+        <label>Project code <input id="bdProject" maxlength="40" placeholder="Picks this board automatically"></label>
+      </div>
+      <label>Look notes <textarea id="bdNotes" rows="3" maxlength="600" placeholder="e.g. muted earth tones, soft window light, 35mm film grain, lots of negative space"></textarea></label>
+      <p class="sub">Images: people and products keep their identity; style and location set the mood. Image models use as many as they accept, people and products first.</p>
+      <ul class="bd-items" id="bdItems"></ul>
+      <div class="inline gap">
+        <label class="btn ghost filebtn">Add images<input type="file" id="bdFiles" accept="image/jpeg,image/png,image/webp" multiple></label>
+        <button type="button" class="btn" id="bdSave">Save</button>
+        <button type="button" class="linkbtn" id="bdDelete">Delete board</button>
+        <span class="sub" id="bdMsg"></span>
+      </div>
+    </div>
+  </div>
+  <form method="dialog" class="inline gap"><button class="btn ghost">Close</button></form>
+</dialog>
 
 <dialog id="kit">
   <form method="dialog" id="kitForm">

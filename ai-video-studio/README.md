@@ -111,6 +111,14 @@ instructions), Ideogram 4.5 (lettering), Seedream 5.5 (fast, cheapest), plus Run
 (@tag references). Actions: **Vary** (four more using the image as a reference), **Upscale 2×**
 (Magnific), **Animate** (opens it as the first frame of a video), **Use as reference**.
 
+## Moodboards
+
+A board is a named set of images (each marked style, product, person or location) plus look
+notes, usually one per project; typing a project code picks its board. When generating:
+images get the board's pictures as references (people and products first, up to what the model
+accepts) and the look notes in the prompt; videos and edits get the look notes. Any finished
+image, or a video's poster frame, can be added to a board from the monitor.
+
 ## Next
 
 - Sign-in, per-team budgets, and pushing `usage_events` to the cost dashboard database.
