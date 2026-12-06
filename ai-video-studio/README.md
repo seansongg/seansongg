@@ -84,8 +84,19 @@ From https://docs.dev.runwayml.com (read 2026-12-05):
 | 3 | Kling 4, 20 s | Rejected by moderation (`SAFETY.INPUT.MULTIMODAL`) and still charged 376 credits. |
 | 4 | Kling 4, 20 s, new reference | Good, with the song. |
 
+## Phase 2: more than dance
+
+- **Text / image to video:** Gen-4.5 (2-10 s, 12 credits/s, the default) and Veo 3.1 (4/6/8 s,
+  optional sound, 1080p, 20-40 credits/s). Add a still to use it as the first frame.
+- **Edit a video:** Aleph 2 changes an existing 2-30 s clip from a written instruction (night,
+  season, remove a logo, change clothes). The original sound is put back and a side-by-side is built.
+- **Spend panel:** totals, by model, project and month, and money lost on rejected jobs, from
+  the same `usage_events` log the CSV export uses.
+
+Request formats for these models were read from the API's own validation messages (no paid calls),
+see `app/providers/generate.py`.
+
 ## Next
 
-- Text-to-video and image-to-video adapters (the same Runway key reaches Veo 3.1, Gen-4.5,
-  Seedance, Wan), and video editing with Aleph 2.
 - Sign-in, per-team budgets, and pushing `usage_events` to the cost dashboard database.
+- More adapters behind the same tabs (Seedance, Wan, Kling text-to-video) and upscaling.

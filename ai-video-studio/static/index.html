@@ -19,7 +19,7 @@
 <main class="wrap">
   <section class="compose panel" aria-labelledby="composeTitle">
     <h2 id="composeTitle">New dance video</h2>
-    <p class="hint">A photo of a person plus a reference dance video. The person performs the reference moves, with the song.</p>
+    <p class="hint" id="composeHint">A photo of a person plus a reference dance video. The person performs the reference moves, with the song.</p>
 
     <form id="form">
       <fieldset class="step">
@@ -87,6 +87,70 @@
         <button class="go" id="go" type="submit" disabled>Generate</button>
       </fieldset>
     </form>
+
+    <form id="genForm" hidden>
+      <fieldset class="step">
+        <legend><span class="n">1</span> Describe the shot</legend>
+        <label for="genPrompt" class="sr">Prompt</label>
+        <textarea id="genPrompt" rows="5" placeholder="e.g. Slow push-in on a glass perfume bottle on wet black stone, soft rim light, drops of water, macro, 35mm film look"></textarea>
+        <p class="sub">Write what the camera sees: subject, action, setting, light, camera move.</p>
+      </fieldset>
+      <fieldset class="step">
+        <legend><span class="n">2</span> First frame <small>(optional)</small></legend>
+        <label class="drop" id="dropGenImg">
+          <input type="file" id="genImage" accept="image/jpeg,image/png,image/webp">
+          <span class="drop-media" id="genImgPreview"></span>
+          <span class="drop-text"><b id="genImgLabel">Add a still to animate</b><small>Without one, the video is made from the prompt alone.</small></span>
+        </label>
+        <button type="button" class="linkbtn" id="genImgClear" hidden>Remove the still</button>
+      </fieldset>
+      <fieldset class="step">
+        <legend><span class="n">3</span> Generate</legend>
+        <div class="row two">
+          <label>Model <select id="genProvider"></select></label>
+          <label>Length <select id="genDuration"></select></label>
+          <label>Frame <select id="genRatio"></select></label>
+          <label>Project code <input id="genProject" placeholder="Optional" autocomplete="off"></label>
+        </div>
+        <label class="switch" id="genAudioRow" hidden><input type="checkbox" id="genAudio" checked><span>Generate sound (Veo doubles the price)</span></label>
+        <div class="estimate" id="genEstimate"></div>
+        <p class="err" id="genErr" hidden></p>
+        <button class="go" type="submit" id="genGo">Generate</button>
+      </fieldset>
+    </form>
+
+    <form id="editForm" hidden>
+      <fieldset class="step">
+        <legend><span class="n">1</span> Video to edit</legend>
+        <label class="drop wide">
+          <input type="file" id="editVideo" accept="video/*">
+          <span class="drop-text"><b>Add a video</b><small>2 to 30 seconds is edited. The sound is kept and put back.</small></span>
+        </label>
+        <div class="refedit" id="editPreview" hidden>
+          <div class="stage" id="editStage"><video id="editVid" muted playsinline controls></video></div>
+          <p class="sub" id="editInfo"></p>
+          <div class="row two">
+            <label>Start <output id="eStartOut">0.0 s</output><input type="range" id="eStart" min="0" step="0.1" value="0"></label>
+            <label>End <output id="eEndOut">0.0 s</output><input type="range" id="eEnd" min="0" step="0.1" value="0"></label>
+          </div>
+        </div>
+      </fieldset>
+      <fieldset class="step">
+        <legend><span class="n">2</span> What should change</legend>
+        <textarea id="editPrompt" rows="4" placeholder="e.g. Make it night with warm street lights; remove the logo on the cup; change the jacket to red"></textarea>
+        <div class="chips" id="editChips"></div>
+      </fieldset>
+      <fieldset class="step">
+        <legend><span class="n">3</span> Edit</legend>
+        <div class="row two">
+          <label>Model <select id="editProvider"></select></label>
+          <label>Project code <input id="editProject" placeholder="Optional" autocomplete="off"></label>
+        </div>
+        <div class="estimate" id="editEstimate"></div>
+        <p class="err" id="editErr" hidden></p>
+        <button class="go" type="submit" id="editGo" disabled>Edit video</button>
+      </fieldset>
+    </form>
   </section>
 
   <section class="monitor panel" aria-labelledby="monTitle">
@@ -106,6 +170,16 @@
   <section class="history panel" aria-labelledby="histTitle">
     <div class="mon-head"><h2 id="histTitle">Generations</h2><a class="csv" href="/api/usage.csv">Usage CSV</a></div>
     <ul class="jobs" id="jobs"><li class="none">Nothing generated yet.</li></ul>
+  </section>
+
+  <section class="spend panel" aria-labelledby="spendTitle">
+    <div class="mon-head"><h2 id="spendTitle">Spend</h2><span class="sub" id="spendNote"></span></div>
+    <div class="kpis" id="kpis"></div>
+    <div class="spend-grid">
+      <div><h3>By model</h3><div class="bars" id="byModel"></div></div>
+      <div><h3>By project</h3><div class="bars" id="byProject"></div></div>
+      <div><h3>By month</h3><div class="bars" id="byMonth"></div></div>
+    </div>
   </section>
 </main>
 <script src="/static/app.js"></script>

@@ -60,7 +60,9 @@ async def _finish(job: dict, src: str) -> tuple[str, dict]:
 
     raw = OUTPUTS / f"{job['id']}.mp4"
     await _download(src, raw)
-    extra, name = {}, raw.name
+    extra, name = {"raw": raw.name}, raw.name
+    if job["task_type"] not in ("performance", "video_edit"):
+        return name, extra  # generated clips come back finished (Veo adds its own sound)
     audio = job["inputs"].get("audio")
     ref = job["inputs"].get("reference")
     try:
@@ -76,7 +78,6 @@ async def _finish(job: dict, src: str) -> tuple[str, dict]:
     except Exception as e:  # noqa: BLE001 - the raw video is still good; note what went wrong
         log.exception("finishing failed")
         extra["finish_error"] = str(e)[:300]
-    extra["raw"] = raw.name
     return name, extra
 
 

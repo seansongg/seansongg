@@ -28,8 +28,9 @@ TASKS = {
         "label": "Dance / motion transfer",
         "hint": "A photo of a person plus a reference dance video. The person performs the reference moves.",
     },
-    "text_to_video": {"label": "Text to video", "hint": "Prompt only."},
-    "image_to_video": {"label": "Image to video", "hint": "Animate a still image."},
+    "text_to_video": {"label": "Text / image to video", "hint": "A prompt, optionally with a first frame."},
+    "image_to_video": {"label": "Image to video", "hint": "Animate a still image.", "hidden": True},
+    "video_edit": {"label": "Edit a video", "hint": "Change an existing clip with a written instruction."},
 }
 
 # Which provider "Auto" picks for each task, in order of preference.
@@ -39,8 +40,10 @@ ROUTING = {
     # which is built for facial and upper-body performance.
     "performance": ["kling", "runway", "mock"],
     "photo_edit": ["gemini_edit", "mock"],
-    "text_to_video": ["mock"],
-    "image_to_video": ["mock"],
+    # Gen-4.5 first: 12 credits/s against Veo's 20-40. Veo when sound or 1080p is needed.
+    "text_to_video": ["gen45", "veo", "mock"],
+    "image_to_video": ["gen45", "veo", "mock"],
+    "video_edit": ["aleph", "mock"],
 }
 
 # Runway Dev API. Facts from https://docs.dev.runwayml.com (read 2026-12-05):

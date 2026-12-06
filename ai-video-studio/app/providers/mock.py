@@ -3,11 +3,23 @@
 It "renders" for about 12 seconds and returns the reference video as the output,
 so the whole flow (upload, queue, progress, result, usage log) can be tried without a key.
 """
+import subprocess
 import time
 
+from ..config import OUTPUTS
 from .base import Estimate, PollResult, Provider
 
 RENDER_SECONDS = 12
+
+
+def _test_pattern(job: dict) -> str:
+    """A colour-bar clip of the requested length and shape, so downstream steps see a real video."""
+    w, h = (int(v) for v in job["params"].get("ratio", "720:1280").split(":"))
+    out = OUTPUTS / f"mock_{job['id']}.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                    f"testsrc2=size={w}x{h}:rate=24", "-t", str(job["params"].get("duration", 4)),
+                    "-pix_fmt", "yuv420p", str(out)], check=True, timeout=120)
+    return str(out)
 _tasks: dict[str, dict] = {}
 
 
@@ -15,7 +27,11 @@ class MockProvider(Provider):
     id = "mock"
     name = "Mock (offline demo)"
     model = "mock-1"
-    tasks = {"performance", "photo_edit", "text_to_video", "image_to_video"}
+    tasks = {"performance", "photo_edit", "text_to_video", "image_to_video", "video_edit"}
+
+    def options(self) -> dict:
+        gen = {"durations": [4, 6, 8], "ratios": ["720:1280", "1280:720"], "audio": False}
+        return {"text_to_video": gen, "image_to_video": gen, "video_edit": {"min_seconds": 2, "max_seconds": 30}}
 
     def estimate(self, task_type, params, inputs):
         return Estimate(seconds=inputs.get("reference_seconds") or 5, credits=0, usd=0,
@@ -24,7 +40,10 @@ class MockProvider(Provider):
     async def submit(self, job):
         tid = "mock_" + job["id"]
         inp = job["inputs"]
-        out = inp.get("image") or inp.get("reference") or inp.get("character")
+        if job["task_type"] in ("text_to_video", "image_to_video"):
+            out = _test_pattern(job)  # a generated clip, not the still image
+        else:
+            out = inp.get("image") or inp.get("reference") or inp.get("character")
         _tasks[tid] = {"start": time.time(), "output": out}
         return tid
 

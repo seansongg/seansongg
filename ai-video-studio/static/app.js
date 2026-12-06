@@ -19,11 +19,154 @@ async function boot() {
   document.documentElement.style.setProperty('--brand', b.primary);
   document.documentElement.style.setProperty('--accent', b.accent);
   $('taskTabs').innerHTML = Object.entries(S.cfg.tasks).filter(([, t]) => !t.hidden).map(([id, t]) =>
-    `<button type="button" aria-pressed="${id === 'performance'}" ${id === 'performance' ? '' : 'disabled title="Adapter not connected yet"'}>${esc(t.label)}${id === 'performance' ? '' : ' · soon'}</button>`).join('');
+    `<button type="button" data-mode="${esc(id)}" aria-pressed="false">${esc(t.label)}</button>`).join('');
+  $('taskTabs').addEventListener('click', e => { const b = e.target.closest('button[data-mode]'); if (b) setMode(b.dataset.mode); });
+  fillProviders('genProvider', 'text_to_video'); fillProviders('editProvider', 'video_edit');
+  genOptions(); editEstimate();
+  const m = (location.hash || '').slice(1);
+  setMode(['dance', 'generate', 'edit'].includes(m) ? { dance: 'performance', generate: 'text_to_video', edit: 'video_edit' }[m] : 'performance');
   $('provider').innerHTML = '<option value="auto">Auto</option>' + S.cfg.providers.filter(p => p.tasks.includes('performance'))
     .map(p => `<option value="${esc(p.id)}" ${p.available ? '' : 'disabled'}>${esc(p.name)}${p.available ? '' : ' (not set up)'}</option>`).join('');
   await refresh();
   setInterval(refresh, 4000);
+}
+
+/* ---------- modes ---------- */
+const MODES = {
+  performance: { form: 'form', title: 'New dance video', hash: 'dance',
+    hint: 'A photo of a person plus a reference dance video. The person performs the reference moves, with the song.' },
+  text_to_video: { form: 'genForm', title: 'New video from a prompt', hash: 'generate',
+    hint: 'Describe a shot, optionally with a still as the first frame.' },
+  video_edit: { form: 'editForm', title: 'Edit a video', hash: 'edit',
+    hint: 'Change an existing clip with a written instruction: time of day, objects, clothes, style.' },
+};
+function setMode(mode) {
+  const m = MODES[mode]; if (!m) return;
+  for (const [k, v] of Object.entries(MODES)) $(v.form).hidden = k !== mode;
+  $('composeTitle').textContent = m.title; $('composeHint').textContent = m.hint;
+  for (const b of $('taskTabs').querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.mode === mode);
+  try { history.replaceState(null, '', '#' + m.hash); } catch {}
+}
+function fillProviders(sel, task) {
+  $(sel).innerHTML = '<option value="auto">Auto</option>' + S.cfg.providers.filter(p => p.tasks.includes(task))
+    .map(p => `<option value="${esc(p.id)}" ${p.available ? '' : 'disabled'}>${esc(p.name)}${p.available ? '' : ' (not set up)'}</option>`).join('');
+}
+function chosen(sel, task) {
+  const v = $(sel).value;
+  if (v !== 'auto') return S.cfg.providers.find(p => p.id === v);
+  const route = S.cfg.providers.filter(p => p.tasks.includes(task) && p.available);
+  // same order as the server's routing: real vendors before the mock
+  return route.find(p => p.id !== 'mock') || route[0];
+}
+
+/* ---------- text / image to video ---------- */
+S.genImg = null;
+function genOptions() {
+  const task = S.genImg ? 'image_to_video' : 'text_to_video';
+  const p = chosen('genProvider', task); if (!p) return;
+  const o = p.options[task] || { durations: [5], ratios: ['720:1280'] };
+  const keep = (sel, vals, fmtv, def) => { const cur = $(sel).value; $(sel).innerHTML = vals.map(v => `<option value="${esc(v)}">${esc(fmtv(v))}</option>`).join(''); $(sel).value = vals.map(String).includes(cur) ? cur : def; };
+  keep('genDuration', o.durations, v => `${v} s`, String(o.durations.includes(5) ? 5 : o.durations[o.durations.length - 1]));
+  keep('genRatio', o.ratios, v => ({ '720:1280': 'Vertical 9:16', '1280:720': 'Landscape 16:9', '1080:1920': 'Vertical 9:16 HD', '1920:1080': 'Landscape 16:9 HD', '960:960': 'Square', '832:1104': 'Portrait 3:4', '1104:832': 'Landscape 4:3', '1584:672': 'Cinema 21:9' }[v] || v), o.ratios[0]);
+  $('genAudioRow').hidden = !o.audio;
+  genEstimate();
+}
+async function genEstimate() {
+  const task = S.genImg ? 'image_to_video' : 'text_to_video';
+  try {
+    const e = await api(`/api/estimate?task_type=${task}&provider=${encodeURIComponent($('genProvider').value)}&duration=${$('genDuration').value}&audio=${$('genAudio').checked}`);
+    $('genEstimate').innerHTML = `<b>${e.usd == null ? '–' : '$' + e.usd.toFixed(2)}</b> · ${esc($('genDuration').value)} s on ${esc(e.provider_name)}${e.credits ? ` · ${Math.round(e.credits)} credits` : ''}<br>${esc(e.note)}`;
+  } catch (x) { $('genEstimate').textContent = x.message; }
+}
+for (const id of ['genProvider']) $(id).addEventListener('change', genOptions);
+for (const id of ['genDuration', 'genAudio']) $(id).addEventListener('change', genEstimate);
+$('genImage').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  $('genImgLabel').textContent = 'Uploading…';
+  try {
+    S.genImg = await uploadFile(f);
+    $('genImgPreview').innerHTML = `<img src="${esc(S.genImg.url)}" alt="First frame">`; $('genImgPreview').classList.add('has');
+    $('genImgLabel').textContent = 'First frame'; $('genImgClear').hidden = false; genOptions();
+  } catch (x) { $('genImgLabel').textContent = x.message; }
+});
+$('genImgClear').onclick = () => { S.genImg = null; $('genImage').value = ''; $('genImgPreview').innerHTML = ''; $('genImgPreview').classList.remove('has'); $('genImgLabel').textContent = 'Add a still to animate'; $('genImgClear').hidden = true; genOptions(); };
+$('genForm').addEventListener('submit', async e => {
+  e.preventDefault(); $('genErr').hidden = true;
+  const prompt = $('genPrompt').value.trim();
+  if (prompt.length < 3) { $('genErr').textContent = 'Describe the shot first.'; $('genErr').hidden = false; return; }
+  $('genGo').disabled = true; $('genGo').textContent = 'Starting…';
+  try {
+    const j = await post('/api/generate', { provider: $('genProvider').value, prompt, image: S.genImg?.id || null,
+      duration: Number($('genDuration').value), ratio: $('genRatio').value, audio: $('genAudio').checked, project_code: $('genProject').value.trim() });
+    S.sel = j.id; S.shown = ''; await refresh();
+  } catch (x) { $('genErr').textContent = x.message; $('genErr').hidden = false; }
+  $('genGo').disabled = false; $('genGo').textContent = 'Generate';
+});
+
+/* ---------- video edit ---------- */
+S.editVid = null;
+const EDIT_IDEAS = ['Make it night with warm street lights', 'Change the season to snowy winter', 'Remove the logo', 'Make it look like 35mm film', 'Change the jacket to red'];
+$('editChips').innerHTML = EDIT_IDEAS.map(t => `<button type="button" class="chip">${esc(t)}</button>`).join('');
+$('editChips').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) { $('editPrompt').value = b.textContent; editReady(); } });
+function eSeg() { return [Number($('eStart').value), Number($('eEnd').value)]; }
+function editReady() { $('editGo').disabled = !(S.editVid && $('editPrompt').value.trim().length >= 3); }
+$('editPrompt').addEventListener('input', editReady);
+async function editEstimate() {
+  if (!S.editVid) { $('editEstimate').textContent = 'Add a video to see the cost.'; return; }
+  const [s, en] = eSeg();
+  $('eStartOut').textContent = fmt(s); $('eEndOut').textContent = `${fmt(en)} · ${(en - s).toFixed(1)} s long`;
+  try {
+    const e = await api(`/api/estimate?task_type=video_edit&provider=${encodeURIComponent($('editProvider').value)}&seconds=${(en - s).toFixed(2)}`);
+    $('editEstimate').innerHTML = `<b>${e.usd == null ? '–' : '$' + e.usd.toFixed(2)}</b> · ${(en - s).toFixed(1)} s on ${esc(e.provider_name)}<br>${esc(e.note)}`;
+  } catch (x) { $('editEstimate').textContent = x.message; }
+}
+$('editProvider').addEventListener('change', editEstimate);
+for (const id of ['eStart', 'eEnd']) $(id).addEventListener('input', () => { $('editVid').currentTime = Number($(id).value); editEstimate(); });
+$('editVideo').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  $('editPreview').hidden = false; $('editInfo').textContent = 'Uploading and reading the video…';
+  try {
+    S.editVid = await uploadFile(f);
+    const a = S.editVid, d = a.seconds || 0;
+    $('editStage').style.aspectRatio = `${a.width} / ${a.height}`; $('editStage').style.setProperty('--ar', a.width / a.height);
+    $('editVid').src = a.url;
+    for (const id of ['eStart', 'eEnd']) $(id).max = d.toFixed(1);
+    $('eStart').value = 0; $('eEnd').value = Math.min(d, 10).toFixed(1);
+    $('editInfo').textContent = `${fmt(d)} · ${a.width}×${a.height} · ${a.has_audio && a.audio_db > -60 ? 'sound kept' : 'no sound'}`;
+    editEstimate(); editReady();
+  } catch (x) { $('editInfo').textContent = x.message; }
+});
+$('editForm').addEventListener('submit', async e => {
+  e.preventDefault(); $('editErr').hidden = true;
+  const [s, en] = eSeg();
+  $('editGo').disabled = true; $('editGo').textContent = 'Preparing…';
+  try {
+    const j = await post('/api/edit', { provider: $('editProvider').value, video: S.editVid.id, start: s, end: en,
+      prompt: $('editPrompt').value.trim(), project_code: $('editProject').value.trim() });
+    S.sel = j.id; S.shown = ''; await refresh();
+  } catch (x) { $('editErr').textContent = x.message; $('editErr').hidden = false; }
+  $('editGo').textContent = 'Edit video'; editReady();
+});
+
+/* ---------- spend ---------- */
+const money = v => '$' + Number(v || 0).toFixed(2);
+function bars(el, groups, label = g => g.key) {
+  const max = Math.max(0.01, ...groups.map(g => g.usd));
+  el.innerHTML = groups.length ? groups.map(g => `<div class="bar-row"><span class="bl">${esc(label(g))}</span>
+    <span class="bt"><i style="width:${(g.usd / max * 100).toFixed(1)}%"></i></span><span class="bv">${money(g.usd)}</span></div>`).join('')
+    : '<p class="sub">Nothing yet.</p>';
+}
+async function spend() {
+  try {
+    const d = await api('/api/spend');
+    $('kpis').innerHTML = [
+      ['Spent', money(d.total_usd), `${Math.round(d.total_credits)} credits`],
+      ['Jobs', d.jobs, `${d.succeeded} succeeded`],
+      ['Lost on rejected jobs', money(d.wasted_usd), 'charged with no output'],
+    ].map(([k, v, n]) => `<div class="kpi"><span>${k}</span><b>${v}</b><small>${n}</small></div>`).join('');
+    bars($('byModel'), d.by_model); bars($('byProject'), d.by_project); bars($('byMonth'), d.by_month);
+    $('spendNote').textContent = 'From this studio’s usage log';
+  } catch { /* panel stays as it was */ }
 }
 
 /* ---------- uploads ---------- */
@@ -201,6 +344,7 @@ $('form').addEventListener('submit', async e => {
 const label = s => ({ queued: 'Queued', running: 'Generating', succeeded: 'Done', failed: 'Failed', cancelled: 'Cancelled' }[s] || s);
 const when = iso => new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const outUrl = j => j.task_type === 'photo_edit' ? j.inputs.result_asset?.url : `/files/outputs/${j.output_path}`;
+const KIND = { photo_edit: 'Photo clean-up', performance: 'Dance video', text_to_video: 'Text to video', image_to_video: 'Image to video', video_edit: 'Video edit' };
 
 async function refresh() {
   try { S.jobs = await api('/api/jobs'); } catch { return; }
@@ -212,13 +356,14 @@ async function refresh() {
     const done = j.status === 'succeeded';
     const thumb = done && j.task_type === 'photo_edit' ? `<img src="${esc(outUrl(j))}" alt="">`
       : done ? `<video src="${esc(outUrl(j))}" muted preload="metadata"></video>`
-      : `<img src="${esc(j.inputs.character_url || '')}" alt="">`;
-    const kind = j.task_type === 'photo_edit' ? 'Photo clean-up' : (j.inputs.test ? '3 s test' : 'Dance video');
+      : (j.inputs.character_url ? `<img src="${esc(j.inputs.character_url)}" alt="">` : '');
+    const kind = j.inputs.test ? '3 s test' : (KIND[j.task_type] || j.task_type);
     const cost = j.est_usd != null ? ` · $${Number(j.est_usd).toFixed(2)}` : '';
     return `<li data-id="${esc(j.id)}" class="${j.id === S.sel ? 'sel' : ''}"><span class="thumb">${thumb}</span>
       <span><b class="st-${esc(j.status)}">${label(j.status)}${pct}</b><small>${kind} · ${esc(j.model)}${cost}</small><small>${when(j.created_at)}</small></span></li>`;
   }).join('') : '<li class="none">Nothing generated yet.</li>';
   showMonitor();
+  spend();
 }
 
 function showMonitor() {
@@ -232,16 +377,19 @@ function showMonitor() {
   $('monMeta').textContent = `${j.provider} / ${j.model}${cost}${j.project_code ? ' · ' + j.project_code : ''}${j.error ? ' · ' + j.error : ''}`;
   const key = j.id + j.status; if (key === S.shown) return; S.shown = key;
   const photo = j.task_type === 'photo_edit';
+  const gen = j.task_type === 'text_to_video' || j.task_type === 'image_to_video';
   $('scrRef').innerHTML = photo ? `<img src="${esc(j.inputs.character_url)}" alt="Original">`
+    : gen ? (j.inputs.character_url ? `<img src="${esc(j.inputs.character_url)}" alt="First frame">` : `<p class="prompt">${esc(j.params.prompt)}</p>`)
     : `<video src="${esc(j.inputs.reference_url)}" muted loop autoplay playsinline></video>`;
-  $('outCap').textContent = photo ? 'Cleaned photo' : (j.inputs.audio ? 'Result, with the song' : 'Result');
+  $('scrRef').closest('figure').querySelector('figcaption').textContent = photo ? 'Original' : gen ? (j.inputs.character_url ? 'First frame' : 'Prompt') : j.task_type === 'video_edit' ? 'Original clip' : 'Reference (what the model saw)';
+  $('outCap').textContent = photo ? 'Cleaned photo' : j.task_type === 'video_edit' ? `Edited: ${j.params.prompt}` : (j.inputs.audio ? 'Result, with the song' : 'Result');
   $('scrOut').innerHTML = j.status === 'succeeded'
     ? (photo ? `<img src="${esc(outUrl(j))}" alt="Cleaned">` : `<video src="${esc(outUrl(j))}" controls loop autoplay playsinline></video>`)
     : `<span class="empty">${['failed', 'cancelled'].includes(j.status) ? label(j.status) : 'Generating…'}</span>`;
   const links = [];
   if (j.status === 'succeeded' && !photo) {
     links.push(`<a href="${esc(outUrl(j))}" download>Download</a>`);
-    if (j.inputs.compare) links.push(`<a href="/files/outputs/${esc(j.inputs.compare)}" target="_blank" rel="noopener">Side-by-side with the reference</a>`);
+    if (j.inputs.compare) links.push(`<a href="/files/outputs/${esc(j.inputs.compare)}" target="_blank" rel="noopener">Side-by-side with the ${j.task_type === 'video_edit' ? 'original' : 'reference'}</a>`);
     if (j.inputs.test) links.push('Test passed. Press Generate to make the full length.');
   }
   if (j.inputs.finish_error) links.push('Finishing step failed: ' + esc(j.inputs.finish_error));

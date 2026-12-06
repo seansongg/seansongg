@@ -30,6 +30,14 @@ class Provider(ABC):
     model: str
     tasks: set[str]
 
+    def options(self) -> dict:
+        """Per-task choices the UI offers (durations, ratios, sound). Empty when fixed."""
+        return {}
+
+    def check(self, task_type: str, params: dict) -> None:
+        """Raise ValueError if params are outside what the vendor accepts."""
+        return None
+
     def available(self) -> tuple[bool, str]:
         """(usable now?, reason shown in the UI when not)."""
         return True, ""
