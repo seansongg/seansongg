@@ -302,7 +302,8 @@ def _features(text: str) -> list[dict]:
     out = []
     for ln in _lines(text):
         t, _, b = ln.partition(":")
-        out.append({"title": t.strip(), "body": b.strip()})
+        cap = lambda x: x[:1].upper() + x[1:]
+        out.append({"title": cap(t.strip()), "body": cap(b.strip())})
     return out
 
 
