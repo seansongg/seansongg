@@ -627,7 +627,7 @@ async def _make_video(rid: str, formats: list[str], music_job: str | None) -> No
             secs = await asyncio.to_thread(listing.slideshow, imgs, st, fmt, Path(tmp), music, work,
                                            durs, 0.6, f.get("video_end_line", ""), opener,
                                            (f.get("life_headline", ""), f.get("life_line", "")),
-                                           Path(assets.get(f.get("video_end_photo") or f["product_photo"])["path"]))
+                                           Path(assets.get(f["video_end_photo"])["path"]) if f.get("video_end_photo") else None)
             shutil.rmtree(work, ignore_errors=True)
             a = assets.register(Path(tmp), origin=f"run:{rid}")
             vids.append({"format": fmt, "url": a["url"], "asset": a["id"], "seconds": round(secs, 1)})
