@@ -226,8 +226,44 @@ def main_image(photo: Path, fill: float = 0.85) -> tuple[Image.Image, dict]:
 
 # ---------------------------------------------------------------- secondary layouts
 
+def _photo_on_paper(st: Style, photo: Path, w: int, h: int) -> Image.Image | None:
+    """For a product shot on a plain, even backdrop: keep the whole photo (and its real shadow), shift its
+    colours so the backdrop becomes exactly the paper colour, and melt the edges into the paper.
+    Returns None when the backdrop isn't plain enough for this."""
+    im = ImageOps.exif_transpose(Image.open(photo)).convert("RGB")
+    a = np.asarray(im).astype(np.float32)
+    b = max(4, min(a.shape[:2]) // 30)
+    border = np.concatenate([a[:b].reshape(-1, 3), a[-b:].reshape(-1, 3), a[:, :b].reshape(-1, 3), a[:, -b:].reshape(-1, 3)])
+    bg = np.median(border, axis=0)
+    if np.percentile(np.abs(border - bg).sum(1), 90) > 30 or bg.min() < 150:
+        return None
+    paper = np.array(st.paper, np.float32)
+    a = np.clip(a * (paper / np.maximum(bg, 1)), 0, 255)
+    # pixels that are just backdrop (incl. its slight vignette) become exactly paper; the product and its
+    # real shadow, which are darker, stay. Soft, so the shadow keeps its falloff.
+    blur = cv2.GaussianBlur(a, (0, 0), 3)
+    d = np.clip((paper - blur).mean(axis=2), 0, None)                 # how much darker than paper
+    alpha = np.clip((d - 3) / 18, 0, 1)[..., None]
+    a = paper * (1 - alpha) + a * alpha
+    im = Image.fromarray(a.astype(np.uint8))
+    sc = min(w / im.width, h / im.height)
+    im = im.resize((round(im.width * sc), round(im.height * sc)), Image.LANCZOS)
+    f = int(min(im.size) * 0.08)                     # feather the edges into the paper
+    m = np.ones((im.height, im.width), np.float32)
+    ramp = np.linspace(0, 1, f, dtype=np.float32)
+    m[:f] *= ramp[:, None]; m[-f:] *= ramp[::-1][:, None]
+    m[:, :f] *= ramp[None, :]; m[:, -f:] *= ramp[::-1][None, :]
+    tile = Image.new("RGB", (w, h), st.paper)
+    tile.paste(im, ((w - im.width) // 2, (h - im.height) // 2), Image.fromarray((m * 255).astype(np.uint8)))
+    return tile
+
+
 def _product_on(st: Style, photo: Path, w: int, h: int) -> Image.Image:
-    """The product cut out and placed on the paper colour; falls back to a cropped photo."""
+    """The product placed on the paper colour: the whole photo blended in when its backdrop is plain,
+    otherwise cut out; falls back to a cropped photo."""
+    plain = _photo_on_paper(st, photo, w, h)
+    if plain is not None:
+        return plain
     tile = Image.new("RGB", (w, h), st.paper)
     try:
         im, mask, _ = cutout(photo)
