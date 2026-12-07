@@ -524,14 +524,19 @@ def _still_clip(img: Path, out: Path, size: tuple[int, int], paper: tuple, secon
     xy = "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
     if reveal:
         fx, fy = reveal
-        e = f"(1-pow(1-min(on/{int(frames * 0.85)},1),3))"          # ease-out, then hold
-        z = f"2.2-1.2*{e}"
+        t = f"(on/{frames})"
+        e = f"({t}*{t}*(3-2*{t}))"                                   # ease in and out, no hold
+        z = f"1.45-0.45*{e}"
         # keep the focus point where it sits in the full image while zooming out, clamped to the frame
         xy = (f"x='max(0,min(iw-iw/zoom,iw*{fx}-iw/zoom*{fx}))':y='max(0,min(ih-ih/zoom,ih*{fy}-ih/zoom*{fy}))'")
     col = "#%02x%02x%02x" % paper
     with Image.open(img) as im:
         iw, ih = im.size
-    if abs(iw / ih - w / h) < 0.02:
+    if reveal:
+        # the opening photo fills the frame (cropped to shape), no bars
+        vf = (f"scale={w * 2}:{h * 2}:force_original_aspect_ratio=increase,crop={w * 2}:{h * 2},"
+              f"zoompan=z='{z}':{xy}:d={frames}:s={w}x{h}:fps=30,format=yuv420p")
+    elif abs(iw / ih - w / h) < 0.02:
         # same shape as the frame (end cards): zoom the whole frame, keep its proportions
         vf = (f"scale={w * 2}:{h * 2},zoompan=z='{z}':{xy}"
               f":d={frames}:s={w}x{h}:fps=30,format=yuv420p")
@@ -581,17 +586,50 @@ def end_card_image(st: Style, size: tuple[int, int], line: str = "") -> Image.Im
     return c
 
 
+def _caption_overlay(st: Style, size: tuple[int, int], headline: str, line: str, out: Path) -> None:
+    """A transparent frame with a paper band at the bottom carrying the headline, for fading in over video."""
+    w, h = size
+    c = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(c)
+    sc = min(w, h) / S
+    f, lines = _fit(d, headline, st, "serif", int(104 * sc), int(w * 0.86), max_lines=1, min_size=int(60 * sc))
+    fs = st.font("light", int(44 * sc))
+    sub = _wrap(d, line, fs, int(w * 0.86))[:1] if line else []
+    band = int((60 + 112 + (66 if sub else 0) + 50) * sc)
+    d.rectangle([0, h - band, w, h], fill=st.paper + (242,))
+    y = _text_block(d, (w // 2, h - band + int(50 * sc)), lines, f, st.ink + (255,), int(112 * sc))
+    if sub:
+        _text_block(d, (w // 2, y + int(6 * sc)), sub, fs, st.muted + (255,), int(56 * sc))
+    c.save(out)
+
+
 def slideshow(images: list[Path], st: Style, fmt: str, out: Path, music: Path | None, work: Path,
-              seconds: float = 3.6, crossfade: float = 0.6, end_line: str = "", reveal_first: tuple | None = None) -> float:
-    """The listing images as a video: each one pushes in slowly, crossfades to the next, logo end card last."""
+              seconds: float = 3.6, crossfade: float = 0.6, end_line: str = "", opener: Path | None = None,
+              opener_text: tuple = ("", "")) -> float:
+    """The listing images as a video: each one pushes in slowly, crossfades to the next, logo end card last.
+
+    opener: a text-free scene photo shown first, full frame, pulling back from the product (the hook).
+    Slides get shorter to make room for it, so the length stays the same."""
     from . import finishing
     size = VIDEO_FORMATS[fmt]
     work.mkdir(parents=True, exist_ok=True)
     clips = []
+    if opener:
+        # one shot: the scene pulls back from the product while the headline band fades in
+        raw = work / f"openraw_{fmt.replace(':', 'x')}.mp4"
+        _still_clip(opener, raw, size, st.paper, 4.2, True, reveal=product_focus(opener, band=False))
+        clip = raw
+        if opener_text[0]:
+            ov = work / f"opencap_{fmt.replace(':', 'x')}.png"
+            _caption_overlay(st, size, opener_text[0], opener_text[1], ov)
+            clip = work / f"open_{fmt.replace(':', 'x')}.mp4"
+            finishing._run(finishing.FF + ["-i", str(raw), "-loop", "1", "-i", str(ov), "-filter_complex",
+                                           "[1]format=rgba,fade=in:st=2.0:d=0.9:alpha=1[o];[0][o]overlay=0:0:shortest=1,format=yuv420p",
+                                           "-t", "4.2", "-c:v", "libx264", "-crf", "17", str(clip)], "Opening shot")
+        clips.append(clip)
     for i, img in enumerate(images):
         clip = work / f"c{i}_{fmt.replace(':', 'x')}.mp4"
-        _still_clip(img, clip, size, _bar_colour(img, st), seconds, zoom_in=(i % 2 == 0),
-                    reveal=reveal_first if i == 0 else None)
+        _still_clip(img, clip, size, _bar_colour(img, st), seconds, zoom_in=(i % 2 == 0))
         clips.append(clip)
     card = work / f"card_{fmt.replace(':', 'x')}.png"
     end_card_image(st, size, end_line).save(card)
@@ -609,10 +647,11 @@ def video_order(slots: list[str]) -> list[str]:
     return first + [k for k in slots if k not in first + last] + last
 
 
-def product_focus(img: Path) -> tuple:
+def product_focus(img: Path, band: bool = True) -> tuple:
     """Where the product sits in a scene image's picture area (fractions), for the opening reveal."""
     a = np.asarray(Image.open(img).convert("L").resize((200, 200)), float)
-    a = a[:150]                                             # ignore the headline band
+    if band:
+        a = a[:150]                                         # ignore the headline band
     dark = a < np.percentile(a, 12)                         # velvet and key read darkest
     ys, xs = np.where(dark)
     if not len(xs):

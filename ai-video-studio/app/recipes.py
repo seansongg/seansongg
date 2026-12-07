@@ -613,14 +613,19 @@ async def _make_video(rid: str, formats: list[str], music_job: str | None) -> No
         by = {o["slot"]: Path(assets.get(o["asset"])["path"]) for o in run["outputs"] if o.get("slot") and o.get("asset")}
         order = listing.video_order(list(by))
         imgs = [by[k] for k in order]
-        reveal = listing.product_focus(by["lifestyle"]) if order and order[0] == "lifestyle" else None
+        scene = (f.get("_scenes") or {}).get("life")
+        opener = Path(assets.get(scene)["path"]) if scene and order and order[0] == "lifestyle" else None
+        if opener:   # the opening shot replaces the lifestyle slide (same scene, with its headline faded in)
+            order = order[1:]
+            imgs = [by[k] for k in order]
         vids = []
         for fmt in formats:
             fd, tmp = tempfile.mkstemp(suffix=".mp4")
             os.close(fd)
             work = Path(tempfile.mkdtemp())
             secs = await asyncio.to_thread(listing.slideshow, imgs, st, fmt, Path(tmp), music, work,
-                                           3.6, 0.6, f.get("video_end_line", ""), reveal)
+                                           3.6, 0.6, f.get("video_end_line", ""), opener,
+                                           (f.get("life_headline", ""), f.get("life_line", "")))
             shutil.rmtree(work, ignore_errors=True)
             a = assets.register(Path(tmp), origin=f"run:{rid}")
             vids.append({"format": fmt, "url": a["url"], "asset": a["id"], "seconds": round(secs, 1)})
