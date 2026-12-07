@@ -69,6 +69,7 @@ class GenReq(BaseModel):
     project_code: str = ""
     takes: int = Field(1, ge=1, le=4)
     board: str | None = None
+    brand: bool = False               # add the brand kit's look and people line
 
 
 class EditReq(BaseModel):
@@ -98,6 +99,7 @@ class ImageReq(BaseModel):
     project_code: str = ""
     parent_id: str | None = None      # set by "Vary"
     board: str | None = None
+    brand: bool = False               # add the brand kit's look and people line
 
 
 class BoardReq(BaseModel):
@@ -203,6 +205,7 @@ class BrandReq(BaseModel):
     people_age: str | None = Field(None, pattern="^(any|20s|30s-40s|50\\+)$")
     people_style: str | None = Field(None, pattern="^(|refined|casual|sporty|rugged|minimal)$")
     people_notes: str | None = Field(None, max_length=300)
+    scene_look: str | None = Field(None, max_length=600)
     logo: str | None = None           # asset id; "" removes it
 
 
@@ -352,7 +355,10 @@ async def generate(req: GenReq):
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
     board = boards.get(req.board) if req.board else None
-    params = {"prompt": boards.apply(req.prompt, board)[:1000], "duration": req.duration,
+    text = boards.apply(req.prompt, board)
+    if req.brand:
+        text = text.rstrip(". ") + ". " + listing.brand_prompt(brand(), short=True)
+    params = {"prompt": text[:1000], "brand": req.brand, "duration": req.duration,
               "ratio": req.ratio, "audio": req.audio, "board": board["name"] if board else None}
     try:
         prov.check(task, params)
@@ -512,6 +518,9 @@ def get_brand():
                 b[k] = None
     b["people_summary"] = listing.people_summary(b)
     b["people_prompt"] = listing.people_prompt(b)
+    b["brand_prompt"] = listing.brand_prompt(b)
+    b["brand_prompt_short"] = listing.brand_prompt(b, short=True)
+    b["default_look"] = listing.DEFAULT_LOOK
     return b
 
 
@@ -641,6 +650,8 @@ async def images(req: ImageReq):
         room = prov.options().get("image_gen", {}).get("max_refs", 0) - len(refs)
         refs += boards.refs_for(board, room)
         prompt = boards.apply(prompt, board)[:3000]
+    if req.brand:
+        prompt = (prompt.rstrip(". ") + ". " + listing.brand_prompt(brand()))[:3000]
     params = {"prompt": prompt, "aspect": req.aspect, "quality": req.quality, "board": board["name"] if board else None,
               "refs": [{"tag": r["tag"], "person": r["person"], "url": r["url"]} for r in refs]}
     try:
@@ -914,8 +925,9 @@ async def _import_video(asset_id: str, project_code: str = "") -> dict:
 
 
 recipes.bind({
-    "generate": lambda prompt, image=None, duration=5, ratio="720:1280", project_code="", board=None:
-        generate(GenReq(prompt=prompt, image=image, duration=duration, ratio=ratio, project_code=project_code, board=board)),
+    "generate": lambda prompt, image=None, duration=5, ratio="720:1280", project_code="", board=None, brand=False:
+        generate(GenReq(prompt=prompt, image=image, duration=duration, ratio=ratio, project_code=project_code, board=board,
+                        brand=brand)),
     "audio": lambda kind, **kw: make_audio(AudioReq(kind=kind, **kw)),
     "sequence": lambda ids, fmt, xf, project="": make_sequence(SequenceReq(clips=ids, format=fmt, crossfade=xf, project_code=project)),
     "mix": lambda jid, layers, original=1.0: mix_audio(jid, MixReq(original=original, layers=[MixLayer(**l) for l in layers])),
@@ -924,9 +936,9 @@ recipes.bind({
     "dance": lambda photo, video, start, end, crop, test, project="":
         create_job(JobReq(character=photo, reference=video, start=start, end=end, crop=Crop(**crop),
                           test_seconds=test, project_code=project)),
-    "images": lambda prompt, refs, aspect="4:5", project_code="", board=None:
+    "images": lambda prompt, refs, aspect="4:5", project_code="", board=None, brand=False:
         images(ImageReq(prompt=prompt, refs=[ImageRef(**r) for r in refs], aspect=aspect, count=1,
-                        project_code=project_code, board=board)),
+                        project_code=project_code, board=board, brand=brand)),
     "upscale": lambda jid: upscale(jid, UpscaleReq()),
     "dub": lambda jid, lang: dub(jid, DubReq(lang=lang)),
     "import_video": _import_video,

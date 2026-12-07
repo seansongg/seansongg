@@ -174,7 +174,7 @@ async def run_product_launch(ctx: Ctx, f: dict) -> None:
     s = ctx.step("Three product shots from the photo")
     jobs = []
     for title, prompt in CAMERA_SHOTS:
-        j = await ctx.act["generate"](prompt.format(name=name), image=f["product_photo"], duration=5,
+        j = await ctx.act["generate"](prompt.format(name=name), image=f["product_photo"], duration=5, brand=True,
                                       ratio="720:1280", project_code=project, board=board)
         jobs.append(ctx.add_job(s, j))
     shots = await ctx.wait([j["id"] for j in jobs])
@@ -223,7 +223,7 @@ async def run_social_3cut(ctx: Ctx, f: dict) -> None:
     project, board = f.get("project_code", ""), f.get("board") or None
     prompts = [p for p in (f.get("shot1"), f.get("shot2"), f.get("shot3")) if p and p.strip()]
     s = ctx.step(f"{len(prompts)} shots from the prompts")
-    jobs = [ctx.add_job(s, await ctx.act["generate"](p, duration=4, ratio="720:1280", project_code=project, board=board))
+    jobs = [ctx.add_job(s, await ctx.act["generate"](p, duration=4, ratio="720:1280", project_code=project, board=board, brand=True))
             for p in prompts]
     shots = await ctx.wait([j["id"] for j in jobs])
     ctx.done(s)
@@ -264,7 +264,7 @@ async def run_lookbook(ctx: Ctx, f: dict) -> None:
     s = ctx.step(f"{len(scenes)} scenes with the same subject")
     jobs = []
     for sc in scenes:
-        j = await ctx.act["images"](sc, refs=refs, aspect=f.get("aspect") or "4:5", project_code=f.get("project_code", ""),
+        j = await ctx.act["images"](sc, refs=refs, aspect=f.get("aspect") or "4:5", project_code=f.get("project_code", ""), brand=True,
                                     board=f.get("board") or None)
         jobs.append(ctx.add_job(s, j))
     imgs = await ctx.wait([j["id"] for j in jobs])
@@ -319,10 +319,7 @@ def _report(lines: list[dict]) -> str:
     return " | ".join(f"{mark.get(c['level'], c['level'])}: {c['text']}" for c in lines)
 
 
-LISTING_LOOK = ("Premium brand photography for an online store: styled, calm and aspirational. Everything in frame "
-                "is clean, new and well kept: spotless surfaces, freshly washed and polished car paint, tidy room, "
-                "neat, well-kept hands, no clutter, dust, scratches or wear. Soft natural light, restrained neutral "
-                "colours, shallow depth of field")
+LISTING_LOOK = listing.DEFAULT_LOOK
 
 # One listing = up to five slots. Each slot can be recomposed on its own (text changes, free) and the
 # generated scenes behind it can be redone one at a time.
@@ -355,7 +352,7 @@ def _scene_prompt(key: str, f: dict, brand: dict) -> str:
     name = f["product_name"].strip()
     people = listing.people_prompt(brand) if not f.get("people") else f["people"].strip().rstrip(".") + "."
     # Art direction: without it the model defaults to "realistic", i.e. dusty cars and worn tables.
-    look = ((f.get("look") or LISTING_LOOK).strip().rstrip(".") + ". " + people + " The product exactly as in the "
+    look = ((f.get("look") or brand.get("scene_look") or LISTING_LOOK).strip().rstrip(".") + ". " + people + " The product exactly as in the "
             "reference image: same shape, colour, materials and hardware. No text, no logos, no watermarks")
     if key == "life":
         return f"{name} in a calm, well-styled home setting where it would really be used, seen whole, {look}"
@@ -520,6 +517,13 @@ def get_run(rid: str) -> dict:
             except Exception:  # noqa: BLE001 - a deleted picture just shows as missing
                 pass
     d["scene_urls"] = urls
+    if d.get("recipe") == "amazon_listing":
+        try:
+            d["product_url"] = assets.get(d["fields"]["product_photo"])["url"]
+            imgs = {o["slot"]: assets.get(o["asset"])["path"] for o in d["outputs"] if o.get("slot") and o.get("asset")}
+            d["set_checks"] = listing.set_checks(imgs) if imgs else []
+        except Exception:  # noqa: BLE001 - a missing file shouldn't hide the run
+            d["set_checks"] = []
     return d
 
 

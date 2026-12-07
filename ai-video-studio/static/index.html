@@ -118,6 +118,7 @@
         <p class="sub boardNote" id="imgBoardNote"></p>
         <div class="estimate" id="imgEstimate"></div>
         <p class="err" id="imgErr" hidden></p>
+<div class="brandsw"><label class="switch"><input type="checkbox" id="imgBrand"><span>Use the brand look</span></label><button type="button" class="linkbtn brandsw-edit">Brand kit</button><p class="sub brandsw-text" id="imgBrandText"></p></div>
         <button class="go" type="submit" id="imgGo">Generate images</button>
       </fieldset>
     </form>
@@ -223,6 +224,7 @@
         <label class="switch" id="genAudioRow" hidden><input type="checkbox" id="genAudio" checked><span>Generate sound (Veo doubles the price)</span></label>
         <div class="estimate" id="genEstimate"></div>
         <p class="err" id="genErr" hidden></p>
+<div class="brandsw"><label class="switch"><input type="checkbox" id="genBrand"><span>Use the brand look</span></label><button type="button" class="linkbtn brandsw-edit">Brand kit</button><p class="sub brandsw-text" id="genBrandText"></p></div>
         <button class="go" type="submit" id="genGo">Generate</button>
       </fieldset>
     </form>
@@ -450,11 +452,12 @@
   <div class="lk">
     <header class="lk-head">
       <div><h2 id="lkTitle">Listing review</h2><p class="sub" id="lkSub"></p></div>
+      <details class="lk-set" id="lkSet"><summary id="lkSetSum">Whole set</summary><ul class="notes" id="lkSetList"></ul></details>
       <div class="inline"><a class="btn" id="lkZip" download>Download all (ZIP)</a><button type="button" class="btn ghost" id="lkClose">Close</button></div>
     </header>
     <div class="lk-body">
       <ol class="lk-thumbs" id="lkThumbs" aria-label="Images in upload order"></ol>
-      <figure class="lk-stage"><img id="lkImg" alt=""><figcaption><span id="lkCap"></span> <button type="button" class="linkbtn" id="lkPhone" aria-pressed="false">Phone size</button></figcaption></figure>
+      <figure class="lk-stage"><div class="lk-cmp" id="lkCmp" hidden><figure><img id="lkCmpA" alt=""><figcaption>Your product photo</figcaption></figure><figure><img id="lkCmpB" alt=""><figcaption id="lkCmpCap">Generated picture</figcaption></figure></div><img id="lkImg" alt=""><figcaption><span id="lkCap"></span> <button type="button" class="linkbtn" id="lkPhone" aria-pressed="false">Phone size</button></figcaption></figure>
       <aside class="lk-side">
         <h3>Checks</h3>
         <ul class="notes" id="lkChecks"></ul>
@@ -491,8 +494,9 @@
       <label>Text colour <input type="color" id="kInk"></label>
     </div>
 
-    <h3 class="kit-h">People in the scenes</h3>
-    <p class="sub">Who appears in generated scenes, hands included. Set it once for the brand; a template can override it for one run.</p>
+    <h3 class="kit-h">Look and people in generated scenes</h3>
+    <p class="sub">Added to scenes in templates, and in the Images and Video tabs when "Use the brand look" is on.</p>
+    <label>Scene look <small>(optional)</small><textarea id="kLook" rows="3" maxlength="600"></textarea></label>
     <div class="row three">
       <label>Who <select id="kGender"><option value="any">Anyone</option><option value="men">Men</option><option value="women">Women</option><option value="mixed">Men and women</option></select></label>
       <label>Age <select id="kAge"><option value="any">Any</option><option value="20s">20s</option><option value="30s-40s">30s to 40s</option><option value="50+">50 and over</option></select></label>

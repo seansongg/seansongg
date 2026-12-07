@@ -120,7 +120,7 @@ $('genForm').addEventListener('submit', async e => {
   $('genGo').disabled = true; $('genGo').textContent = 'Starting…';
   try {
     const j = await post('/api/generate', { provider: $('genProvider').value, prompt, image: S.genImg?.id || null,
-      duration: Number($('genDuration').value), ratio: $('genRatio').value, audio: $('genAudio').checked, project_code: $('genProject').value.trim(), takes: Number($('genTakes').value), board: $('genBoard').value || null });
+      duration: Number($('genDuration').value), ratio: $('genRatio').value, audio: $('genAudio').checked, project_code: $('genProject').value.trim(), takes: Number($('genTakes').value), board: $('genBoard').value || null, brand: $('genBrand').checked });
     S.sel = j.id; S.shown = ''; await refresh();
   } catch (x) { $('genErr').textContent = x.message; $('genErr').hidden = false; }
   $('genGo').disabled = false; $('genGo').textContent = 'Generate';
@@ -474,7 +474,8 @@ $('imgForm').addEventListener('submit', async e => {
   try {
     await runImages({ provider: $('imgProvider').value, prompt, aspect: $('imgAspect').value, count: Number($('imgCount').value),
       quality: $('imgQualityRow').hidden ? null : $('imgQuality').value,
-      refs: S.refs.map(r => ({ asset: r.asset, tag: r.tag || null, person: r.person })), project_code: $('imgProject').value.trim(), board: $('imgBoard').value || null });
+      refs: S.refs.map(r => ({ asset: r.asset, tag: r.tag || null, person: r.person })), project_code: $('imgProject').value.trim(), board: $('imgBoard').value || null,
+      brand: $('imgBrand').checked });
   } catch (x) { $('imgErr').textContent = x.message; $('imgErr').hidden = false; }
   $('imgGo').disabled = false; $('imgGo').textContent = 'Generate images';
 });
@@ -693,6 +694,18 @@ function pickTpl(id) {
   renderPeople();
   tplQuote();
 }
+/* "Use the brand look" in the Images and Video tabs: on by default once the brand kit sets people or a look */
+let brandSwInit = false;
+async function renderBrandSwitches() {
+  if (!S.brand) { try { S.brand = await api('/api/brand'); } catch { return; } }
+  const b = S.brand, set = !!(b.people_prompt || b.scene_look);
+  if (!brandSwInit) { $('imgBrand').checked = $('genBrand').checked = set; brandSwInit = true; }
+  $('imgBrandText').textContent = $('imgBrand').checked ? 'Adds: ' + b.brand_prompt : '';
+  $('genBrandText').textContent = $('genBrand').checked ? 'Adds: ' + b.brand_prompt_short : '';
+}
+for (const id of ['imgBrand', 'genBrand']) $(id).addEventListener('change', renderBrandSwitches);
+document.addEventListener('click', async e => { if (e.target.classList.contains('brandsw-edit')) { await loadKit(); $('kit').showModal(); } });
+renderBrandSwitches();
 async function renderPeople() {
   const el = $('tplFields').querySelector('.ppl-sum'); if (!el) return;
   if (!S.brand) { try { S.brand = await api('/api/brand'); } catch { return; } }
@@ -809,6 +822,13 @@ function renderListing() {
     <button type="button" class="lk-t" data-slot="${esc(x.slot)}"><img src="${esc(x.url)}" alt=""><span><b>${i + 1}</b> ${esc(x.label.replace(/^\d+ /, ''))}</span><i class="dot d-${worst(x.checks)}"></i></button>
     <span class="lk-mv"><button type="button" data-mv="-1" aria-label="Move up">↑</button><button type="button" data-mv="1" aria-label="Move down">↓</button></span></li>`).join('');
   $('lkImg').src = o.url; $('lkCap').textContent = o.label; $('lkOne').href = o.url;
+  const sc = r.set_checks || [];
+  $('lkSetList').innerHTML = sc.map(c => `<li class="n-${esc((LK_LEVEL[c.level] || 'Note').toLowerCase())}"><b>${esc(LK_LEVEL[c.level] || 'Note')}</b>${esc(c.text)}</li>`).join('');
+  const nw = sc.filter(c => c.level === 'warn' || c.level === 'block').length;
+  $('lkSetSum').textContent = nw ? `Whole set: ${nw} to check` : 'Whole set';
+  if (S.lkCmp && !(r.scene_urls || {})[S.lkCmp]) S.lkCmp = null;
+  $('lkCmp').hidden = !S.lkCmp; $('lkImg').hidden = !!S.lkCmp;
+  if (S.lkCmp) { $('lkCmpA').src = r.product_url || ''; $('lkCmpB').src = r.scene_urls[S.lkCmp]; $('lkCmpCap').textContent = S.lkCmp === 'life' ? 'Generated scene' : 'Generated step ' + (Number(S.lkCmp.slice(-1)) + 1); }
   $('lkChecks').innerHTML = (o.checks || []).length ? o.checks.map(c => `<li class="n-${esc((LK_LEVEL[c.level] || 'Note').toLowerCase())}"><b>${esc(LK_LEVEL[c.level] || 'Note')}</b>${esc(c.text)}</li>`).join('')
     : '<li class="n-ok"><b>OK</b>No problems found in the wording.</li>';
   const defs = Object.fromEntries((S.tpls.find(t => t.id === 'amazon_listing')?.fields || []).map(x => [x.id, x]));
@@ -821,7 +841,7 @@ function renderListing() {
   const keys = (LK_SCENES[o.slot] || []).filter(k => k === 'life' || Number(k.slice(-1)) < (f.steps || '').split('\n').filter(x => x.trim()).length);
   $('lkScenes').innerHTML = keys.length ? `<h3>Pictures</h3><div class="lk-scenes">${keys.map(k => {
       const a = (r.scene_urls || {})[k]; const label = k === 'life' ? 'Scene' : 'Step ' + (Number(k.slice(-1)) + 1);
-      return `<div class="lk-sc">${a ? `<img src="${esc(a)}" alt="">` : '<span class="ph">none</span>'}
+      return `<div class="lk-sc ${S.lkCmp === k ? 'on' : ''}">${a ? `<button type="button" class="lk-cmpbtn" data-k="${esc(k)}" title="Compare with your product photo"><img src="${esc(a)}" alt=""></button>` : '<span class="ph">none</span>'}
         <span>${esc(label)}</span>${busy[k] ? '<em>Making…</em>' : `<button type="button" class="btn ghost lk-new" data-k="${esc(k)}">New picture · ~7 cr</button>`}</div>`;
     }).join('')}</div>` : '';
   clearTimeout(lkTimer);
@@ -838,7 +858,7 @@ $('lkThumbs').addEventListener('click', async e => {
     [order[i], order[j]] = [order[j], order[i]];
     return lkOrder(order);
   }
-  const t = e.target.closest('.lk-t'); if (t) { S.lkSlot = t.dataset.slot; lkErr(''); renderListing(); }
+  const t = e.target.closest('.lk-t'); if (t) { S.lkSlot = t.dataset.slot; S.lkCmp = null; lkErr(''); renderListing(); }
 });
 let lkDrag = null;
 $('lkThumbs').addEventListener('dragstart', e => { lkDrag = e.target.closest('li')?.dataset.slot; });
@@ -858,6 +878,8 @@ $('lkEdit').addEventListener('click', async e => {
   try { S.lk = await post(`/api/runs/${S.lk.id}/slots/${S.lkSlot}`, { changes }); renderListing(); } catch (x) { lkErr(x.message); e.target.disabled = false; e.target.textContent = 'Update this image · free'; }
 });
 $('lkScenes').addEventListener('click', async e => {
+  const cb = e.target.closest('.lk-cmpbtn');
+  if (cb) { S.lkCmp = S.lkCmp === cb.dataset.k ? null : cb.dataset.k; return renderListing(); }
   const b = e.target.closest('.lk-new'); if (!b) return;
   b.disabled = true; lkErr('');
   try { S.lk = await post(`/api/runs/${S.lk.id}/scenes/${b.dataset.k}`, {}); renderListing(); } catch (x) { lkErr(x.message); b.disabled = false; }
@@ -1150,6 +1172,7 @@ async function loadKit() {
   $('kPaper').value = b.listing_paper || '#f6f6f4'; $('kInk').value = b.listing_ink || '#1f2123';
   $('kGender').value = b.people_gender || 'any'; $('kAge').value = b.people_age || 'any'; $('kStyle').value = b.people_style || '';
   $('kPeopleNotes').value = b.people_notes || '';
+  $('kLook').value = b.scene_look || ''; $('kLook').placeholder = b.default_look || '';
   $('kPeoplePrompt').textContent = b.people_prompt ? 'Added to scene prompts: ' + b.people_prompt : '';
   S.brand = b;
 }
@@ -1174,8 +1197,8 @@ $('kSave').onclick = async () => {
       primary: $('kPrimary').value, accent: $('kAccent').value, logo: S.kitLogo || '',
       font_display: S.kitFont.display, font_text: S.kitFont.text, listing_paper: $('kPaper').value, listing_ink: $('kInk').value,
       people_gender: $('kGender').value, people_age: $('kAge').value, people_style: $('kStyle').value,
-      people_notes: $('kPeopleNotes').value.trim() }) });
-    S.brand = b; renderPeople();
+      people_notes: $('kPeopleNotes').value.trim(), scene_look: $('kLook').value.trim() }) });
+    S.brand = b; renderPeople(); renderBrandSwitches();
     $('brandName').textContent = b.name; document.title = b.name;
     document.documentElement.style.setProperty('--brand', b.primary); document.documentElement.style.setProperty('--accent', b.accent);
     $('kit').close();

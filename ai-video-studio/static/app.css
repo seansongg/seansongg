@@ -459,3 +459,15 @@ dialog.full{width:min(1400px,96vw);max-width:none;height:min(920px,94vh);padding
 /* phone-size preview: the image at about the width a phone search page shows it */
 dialog.phone .lk-stage{place-items:center}
 dialog.phone .lk-stage img{width:400px;height:400px;max-width:100%;object-fit:contain;image-rendering:auto}
+.brandsw{display:grid;grid-template-columns:auto auto;justify-content:space-between;align-items:center;gap:4px 12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2);margin:8px 0 12px}
+.brandsw-text{grid-column:1/-1;margin:0;font-size:12px;line-height:1.45;max-height:6.5em;overflow:auto}
+.brandsw-text:empty{display:none}
+.lk-head{position:relative}
+.lk-set{flex-basis:100%;order:3;font-size:13px}
+.lk-set summary{cursor:pointer;color:var(--muted);font-size:13px}
+.lk-set .notes{margin-top:8px}
+.lk-cmp{display:grid;grid-template-columns:1fr 1fr;gap:14px;min-height:0;height:100%}
+.lk-cmp figure{margin:0;display:grid;grid-template-rows:minmax(0,1fr) auto;gap:6px;min-height:0}
+.lk-cmp img{width:100%;height:100%;object-fit:contain;min-height:0;background:#fff;border-radius:8px}
+.lk-cmpbtn{padding:0;border:0;background:none;cursor:zoom-in;display:block;width:100%}
+.lk-sc.on img{outline:2px solid var(--accent);outline-offset:2px}

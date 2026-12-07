@@ -331,18 +331,22 @@ def steps(images: list[Path], st: Style, headline: str, sub: str, captions: list
 
 
 def lifestyle(image: Path, st: Style, headline: str, line: str = "") -> Image.Image:
-    """A scene on the top three quarters, headline band below."""
+    """A scene over most of the frame and a headline band below; the band is only as tall as its text,
+    so the picture gets the rest."""
     st.start()
     c = Image.new("RGB", (S, S), st.paper)
     d = ImageDraw.Draw(c)
+    f, lines = _fit(d, headline, st, "serif", 104, S - 240, max_lines=2, min_size=64)
+    fs = st.font("light", 44)
+    sub = _wrap(d, line, fs, S - 240)[:2] if line else []
+    band = 60 + len(lines) * 112 + (10 + len(sub) * 56 if sub else 0) + 40 + (90 if st.logo else 0) + 40
+    pic_h = S - band
     img = ImageOps.exif_transpose(Image.open(image)).convert("RGB")
-    c.paste(_cover(img, S, 1520, (0.5, 0.45)), (0, 0))
-    f, lines = _fit(d, headline, st, "serif", 104, S - 240, max_lines=1, min_size=64)
-    y = _text_block(d, (S // 2, 1580), lines, f, st.ink, 110)
-    if line:
-        fs = st.font("light", 44)
-        _text_block(d, (S // 2, y + 10), _wrap(d, line, fs, S - 240)[:1], fs, st.muted, 54)
-    _logo(c, st, 1880, 200)
+    c.paste(_cover(img, S, pic_h, (0.5, 0.45)), (0, 0))
+    y = _text_block(d, (S // 2, pic_h + 60), lines, f, st.ink, 112)
+    if sub:
+        y = _text_block(d, (S // 2, y + 10), sub, fs, st.muted, 56)
+    _logo(c, st, y + 40, 200)
     return c
 
 
@@ -536,6 +540,30 @@ def people_prompt(b: dict) -> str:
     return out + "."
 
 
+DEFAULT_LOOK = ("Premium brand photography for an online store: styled, calm and aspirational. Everything in frame "
+                "is clean, new and well kept: spotless surfaces, freshly washed and polished car paint, tidy room, "
+                "neat, well-kept hands, no clutter, dust, scratches or wear. Soft natural light, restrained neutral "
+                "colours, shallow depth of field")
+SHORT_LOOK = "Clean, premium and well kept: spotless surfaces, tidy rooms, soft natural light, restrained colours"
+
+
+def brand_prompt(b: dict, short: bool = False) -> str:
+    """What the brand kit adds to a generation prompt: the scene look, then who appears.
+
+    short=True is for video prompts, which have a 1,000-character limit.
+    """
+    look = (b.get("scene_look") or "").strip().rstrip(".")
+    if short:
+        look = look[:220] if look else SHORT_LOOK
+        who = PEOPLE["gender"].get(b.get("people_gender") or "any", "")
+        age = PEOPLE["age"].get(b.get("people_age") or "any", "")
+        style = (b.get("people_style") or "").replace("refined", "refined and well groomed")
+        ppl = " ".join(x for x in (who, age) if x)
+        tail = f". When people appear: {ppl}{', ' + style if style else ''}" if (ppl or style) else ""
+        return look + tail + "."
+    return (look or DEFAULT_LOOK) + ". " + people_prompt(b)
+
+
 def people_summary(b: dict) -> str:
     parts = [b.get("people_gender") or "any gender", b.get("people_age") or "any age", b.get("people_style") or "no style set"]
     return ", ".join(parts) + (f"; {b['people_notes']}" if b.get("people_notes") else "")
@@ -550,6 +578,39 @@ RISKY = [
     (r"\b(fda|ce|fcc|rohs|certified|approved)\b", "Certification named: only if you hold the certificate."),
     (r"\b(free shipping|sale|discount|cheapest|\d+% off)\b", "Price or promo wording is not allowed in images."),
 ]
+
+
+def set_checks(images: dict) -> list[dict]:
+    """Feedback on the whole set rather than one image: what's missing and whether it all looks alike.
+
+    images: slot -> path, in upload order.
+    """
+    out = []
+    slots = list(images)
+    secondary = [k for k in slots if k != "main"]
+    if len(secondary) < 5:
+        out.append({"level": "info", "text": f"{len(slots)} images. There is room for more: strong listings usually fill six or more slots."})
+    missing = {"lifestyle": "No lifestyle image: show it where it lives.",
+               "steps": "No how-to image: showing it in use answers 'does it work?'.",
+               "size": "No size image: buyers check fit before they buy.",
+               "layers": "No inside view: the feature that sets it apart isn't drawn."}
+    for k, why in missing.items():
+        if k not in slots:
+            out.append({"level": "info", "text": why})
+    stats = {}
+    for k, p in images.items():
+        g = np.asarray(Image.open(p).convert("L").resize((200, 200)), float)
+        stats[k] = (g.mean(), g.std())
+    if len(stats) >= 3:
+        means = [m for m, _ in stats.values()]
+        if max(means) - min(means) < 35:
+            out.append({"level": "warn", "text": "Every image has about the same brightness, so the gallery reads as one "
+                                                 "flat tone. One darker, high-contrast close-up would stand out."})
+        if not any(k in slots for k in ("lifestyle", "steps")):
+            out.append({"level": "warn", "text": "No picture shows the product in use or at home."})
+    if not out:
+        out.append({"level": "ok", "text": "The set covers the usual image types and has some range in tone."})
+    return out
 
 
 PHONE_W = 400          # roughly how wide a listing image shows on a phone search page
