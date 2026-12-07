@@ -534,11 +534,12 @@ def _still_clip(img: Path, out: Path, size: tuple[int, int], paper: tuple, secon
                                    "-c:v", "libx264", "-crf", "17", "-pix_fmt", "yuv420p", str(out)], "Image clip")
 
 
-def _edge_colour(img: Path) -> tuple:
-    """The colour along an image's left and right edges, so the bars beside it in 16:9 don't show a seam."""
+def _bar_colour(img: Path, st: Style) -> tuple:
+    """Colour of the bars beside a square image in 16:9: white for a pure-white image (the main image),
+    otherwise the brand's paper colour. Never a colour sampled from a photo, which can come out muddy."""
     a = np.asarray(Image.open(img).convert("RGB").resize((200, 200)))
     edge = np.concatenate([a[:, :3].reshape(-1, 3), a[:, -3:].reshape(-1, 3)])
-    return tuple(int(v) for v in np.median(edge, axis=0))
+    return (255, 255, 255) if (edge.min(axis=1) > 245).mean() > 0.95 else st.paper
 
 
 def _trim(lg: Image.Image) -> Image.Image:
@@ -578,7 +579,7 @@ def slideshow(images: list[Path], st: Style, fmt: str, out: Path, music: Path | 
     clips = []
     for i, img in enumerate(images):
         clip = work / f"c{i}_{fmt.replace(':', 'x')}.mp4"
-        _still_clip(img, clip, size, _edge_colour(img), seconds, zoom_in=(i % 2 == 0))
+        _still_clip(img, clip, size, _bar_colour(img, st), seconds, zoom_in=(i % 2 == 0))
         clips.append(clip)
     card = work / f"card_{fmt.replace(':', 'x')}.png"
     end_card_image(st, size, end_line).save(card)
