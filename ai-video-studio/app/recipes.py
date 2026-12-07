@@ -627,7 +627,7 @@ async def _make_video(rid: str, formats: list[str], music_job: str | None) -> No
             secs = await asyncio.to_thread(listing.slideshow, imgs, st, fmt, Path(tmp), music, work,
                                            durs, 0.6, f.get("video_end_line", ""), opener,
                                            (f.get("life_headline", ""), f.get("life_line", "")),
-                                           Path(assets.get(f["product_photo"])["path"]))
+                                           Path(assets.get(f.get("video_end_photo") or f["product_photo"])["path"]))
             shutil.rmtree(work, ignore_errors=True)
             a = assets.register(Path(tmp), origin=f"run:{rid}")
             vids.append({"format": fmt, "url": a["url"], "asset": a["id"], "seconds": round(secs, 1)})
@@ -721,6 +721,7 @@ RECIPES = {
             {"id": "size_headline", "type": "text", "label": "Size headline (optional)", "placeholder": "Sized for keys, phones and cards."},
             {"id": "generate_scenes", "type": "checkbox", "label": "Generate the lifestyle and step scenes (about 7 credits each)"},
             {"id": "people", "type": "people", "label": "People in the scenes"},
+            {"id": "video_end_photo", "type": "image", "label": "Product photo for the video's last frame (optional; plain background, e.g. with a key inside)"},
             {"id": "look", "type": "textarea", "label": "Look for generated scenes (optional; a moodboard's look notes are added too)", "placeholder": "Premium and clean: spotless surfaces, polished car, tidy room, soft natural light"},
         ],
         "sections": [
@@ -737,7 +738,7 @@ RECIPES = {
             {"id": "size", "title": "Size image", "hint": "The product cut out with its measurements.",
              "toggle": "make_size", "fields": ["size", "size_headline", "size_photo"]},
             {"id": "scenes", "title": "Scenes and people", "hint": "Only used when the studio generates pictures.",
-             "fields": ["generate_scenes", "people", "look"]},
+             "fields": ["generate_scenes", "people", "look", "video_end_photo"]},
         ],
         "run": run_amazon_listing,
     },

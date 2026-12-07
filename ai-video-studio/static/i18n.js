@@ -107,6 +107,7 @@
     'Added to scenes in templates, and in the Images and Video tabs when "Use the brand look" is on.': '템플릿의 장면에 들어가고, 이미지·영상 탭에서는 "브랜드 룩 적용"을 켜면 들어가요.',
     'Whole set': '세트 전체', 'Your product photo': '제품 사진', 'Generated picture': '생성된 사진', 'Generated scene': '생성된 장면', 'Compare with your product photo': '제품 사진과 비교',
     'Make video': '영상 만들기', 'Making video…': '영상 만드는 중…', 'Remake video': '영상 다시 만들기',
+    "Product photo for the video's last frame (optional; plain background, e.g. with a key inside)": '영상 마지막 컷 제품 사진 (선택; 단색 배경, 예: 키가 들어 있는 모습)',
     'Done': '완료', 'Running': '진행 중', 'Failed': '실패', 'OK': '통과', 'Check': '확인', 'Fix': '수정', 'Note': '참고', 'view': '보기', 'Template runs': '템플릿 실행 기록',
     // dance
     'New dance video': '새 댄스 영상',
