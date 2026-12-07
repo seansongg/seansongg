@@ -487,6 +487,26 @@
   <div class="inline gap"><button type="button" class="btn" id="fixGo">Check cost</button><button type="button" class="btn ghost" id="fixCancel">Cancel</button></div>
 </dialog>
 
+<dialog id="prodDlg" class="wide" aria-labelledby="prodTitle">
+  <h2 id="prodTitle">Product cards</h2>
+  <p class="sub">Tell the studio once what the real product looks like. Generated scenes and fixes get the close-ups as references and the facts in the prompt, and the wording check flags copy that contradicts a fact.</p>
+  <div class="prod">
+    <ul class="prod-list" id="prodList"></ul>
+    <div class="prod-form">
+      <label>Product name <input id="pName" maxlength="80" placeholder="Thorne &amp; Vale key box, grey"></label>
+      <label>Outer size <input id="pSize" maxlength="60" placeholder="19 x 12 x 7 cm"></label>
+      <label>Facts that must stay true, one per line<textarea id="pFacts" rows="4" placeholder="Two layers of signal-blocking fabric&#10;Silver chrome latch: closed, it is an upright two-piece clasp&#10;Seamless vegan suede, no stitching"></textarea></label>
+      <label>Never show, one per line<textarea id="pAvoid" rows="3" placeholder="A curved U-shaped latch&#10;Visible stitching"></textarea></label>
+      <p class="sub"><b>Close-ups of real parts</b> (up to 6; the first 3 go with each picture)</p>
+      <ul class="prod-photos" id="pPhotos"></ul>
+      <label class="drop wide"><input type="file" id="pAdd" accept="image/jpeg,image/png,image/webp"><span class="drop-text"><b>Add a close-up</b><small>e.g. the latch, closed</small></span></label>
+      <p class="err" id="pErr" hidden></p>
+      <div class="inline gap"><button type="button" class="btn" id="pSave">Save card</button><button type="button" class="btn ghost" id="pNew">New card</button><button type="button" class="linkbtn" id="pDel" hidden>Delete this card</button></div>
+    </div>
+  </div>
+  <form method="dialog" class="inline gap"><button class="btn ghost">Close</button></form>
+</dialog>
+
 <dialog id="kit" class="wide">
   <form method="dialog" id="kitForm">
     <h2>Brand kit</h2>
@@ -521,6 +541,9 @@
     </div>
     <label>More about them <small>(optional)</small><textarea id="kPeopleNotes" rows="2" maxlength="300" placeholder="e.g. neutral styling a woman would also like; no wedding ring; slim steel watch"></textarea></label>
     <p class="sub kit-prompt" id="kPeoplePrompt"></p>
+    <h3 class="kit-h">Products</h3>
+    <p class="sub">What each real product looks like: close-ups of its parts, facts that must stay true, and what pictures must never show.</p>
+    <button type="button" class="btn ghost prod-manage">Product cards…</button>
     <div class="inline gap"><button type="button" class="btn" id="kSave">Save</button><button class="btn ghost">Close</button></div>
   </form>
 </dialog>

@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 import tempfile
 from pathlib import Path
 
-from . import assets, listing, store
+from . import assets, listing, products, store
 from .providers.audio import DUB_LANGS
 
 ACT: dict = {}            # name -> async callable, filled by bind()
@@ -353,8 +353,10 @@ def _scene_prompt(key: str, f: dict, brand: dict) -> str:
     name = f["product_name"].strip()
     people = listing.people_prompt(brand) if not f.get("people") else f["people"].strip().rstrip(".") + "."
     # Art direction: without it the model defaults to "realistic", i.e. dusty cars and worn tables.
+    card = products.get(f.get("product_card"))
     look = ((f.get("look") or brand.get("scene_look") or LISTING_LOOK).strip().rstrip(".") + ". " + people + " The product exactly as in the "
-            "reference image: same shape, colour, materials and hardware. No text, no logos, no watermarks")
+            "reference image: same shape, colour, materials and hardware. "
+            + (products.prompt(card, products.refs(card)) + " " if card else "") + "No text, no logos, no watermarks")
     if key == "life":
         return f"{name} in a calm, well-styled home setting where it would really be used, seen whole, {look}"
     c = _lines(f.get("steps"))[int(key[-1])]
@@ -362,6 +364,17 @@ def _scene_prompt(key: str, f: dict, brand: dict) -> str:
             f"this step, with only hands in view: {c} If the step is about the {name}, it is exactly the product in "
             f"the reference. If the step is about something else (a car door, a phone), show that thing and leave the "
             f"product out. Natural light, {look}")
+
+
+def _scene_refs(f: dict) -> list[dict]:
+    """The product photo plus the product card's part close-ups."""
+    card = products.get(f.get("product_card"))
+    return [{"asset": f["product_photo"], "tag": "product", "person": False}] + \
+        [{"asset": r["asset"], "tag": r["tag"], "person": False} for r in products.refs(card)]
+
+
+def _checks(texts: list[str], f: dict) -> list[dict]:
+    return listing.text_checks(texts) + products.fact_checks(texts, products.get(f.get("product_card")))
 
 
 def _slot_texts(slot: str, f: dict) -> list[str]:
@@ -382,7 +395,7 @@ def compose(slot: str, f: dict, scenes: dict, st: listing.Style):
     """Build one slot's image. Returns (PIL image, checks). Raises ValueError when it can't."""
     name = f["product_name"].strip()
     photo = assets.get(f["product_photo"])
-    checks = listing.text_checks(_slot_texts(slot, f))
+    checks = _checks(_slot_texts(slot, f), f)
     if slot == "main":
         img, notes = listing.main_image(Path(photo["path"]))
         return img, listing.main_checks(img, notes, bool((photo.get("origin") or "").startswith("job_")))
@@ -458,7 +471,7 @@ async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
     caps = _lines(f.get("steps"))[:3] if "steps" in want else []
 
     s = ctx.step("Check the wording")
-    words = listing.text_checks(sum((_slot_texts(k, f) for k in want), []))
+    words = _checks(sum((_slot_texts(k, f) for k in want), []), f)
     ctx.done(s, _report(words) if words else "No risky claims found.")
 
     scenes = {"life": f.get("lifestyle_photo") if "lifestyle" in want else None}
@@ -470,7 +483,7 @@ async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
                [f"step{i}" for i in range(len(caps)) if not scenes[f"step{i}"]]
         if keys:
             s = ctx.step(f"{len(keys)} scene(s) with the product as reference")
-            refs = [{"asset": f["product_photo"], "tag": "product", "person": False}]
+            refs = _scene_refs(f)
             jobs = [ctx.add_job(s, await ctx.act["images"](_scene_prompt(k, f, brand), refs=refs, aspect="1:1",
                                                             project_code=project, board=f.get("board") or None))
                     for k in keys]
@@ -615,7 +628,7 @@ async def regenerate_scene(rid: str, key: str) -> dict:
     if key.startswith("step") and int(key[-1]) >= len(_lines(f.get("steps"))):
         raise ValueError("There is no such step.")
     brand, _ = ACT["brand"]()
-    refs = [{"asset": f["product_photo"], "tag": "product", "person": False}]
+    refs = _scene_refs(f)
     j = await ACT["images"](_scene_prompt(key, f, brand), refs=refs, aspect="1:1",
                             project_code=f.get("project_code", ""), board=f.get("board") or None)
     f.setdefault("_busy", {})[key] = j["id"]
@@ -740,6 +753,7 @@ RECIPES = {
         "fields": [
             {"id": "product_photo", "type": "image", "label": "Product photo (real photo, plain background)", "required": True},
             {"id": "product_name", "type": "text", "label": "What the product is", "placeholder": "a grey suede signal-blocking key box", "required": True},
+            {"id": "product_card", "type": "product", "label": "Product card (real parts, facts, what never to show)"},
             {"id": "features", "type": "textarea", "label": "Benefits, one per line (Title: what it does)", "placeholder": "Double-layer lining: two layers of signal-blocking fabric\nSilver latch: holds the lid firmly shut"},
             {"id": "feat_headline", "type": "text", "label": "Benefits headline", "placeholder": "Two layers of shielding, not one."},
             {"id": "feat_footer", "type": "text", "label": "Benefits footer line (optional)", "placeholder": "Every box is signal-tested before it is packed."},
@@ -764,7 +778,7 @@ RECIPES = {
         ],
         "sections": [
             {"id": "product", "title": "Product", "hint": "The real photo becomes the main image on pure white.",
-             "fields": ["product_photo", "product_name"]},
+             "fields": ["product_photo", "product_name", "product_card"]},
             {"id": "benefits", "title": "Benefits image", "hint": "Your photo with up to four numbered benefits.",
              "toggle": "make_benefits", "fields": ["features", "feat_headline", "feat_footer"]},
             {"id": "layers", "title": "Inside view", "hint": "A drawn cross-section of the materials, with the signal stopping at the shielding.",

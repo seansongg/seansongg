@@ -669,6 +669,7 @@ function pickTpl(id) {
     if (f.type === 'image' || f.type === 'video') return `<label class="drop wide tf" data-id="${f.id}"><input type="file" accept="${f.type === 'image' ? 'image/jpeg,image/png,image/webp' : 'video/*'}"><span class="drop-text"><b>${esc(f.label)}${req}</b><small class="tf-name">Choose a file</small></span></label>`;
     if (f.type === 'textarea') return `<label>${esc(f.label)}${req}<textarea rows="2" data-id="${f.id}" placeholder="${esc(f.placeholder || '')}"></textarea></label>`;
     if (f.type === 'select') return `<label>${esc(f.label)}<select data-id="${f.id}">${f.options.map(o => `<option>${esc(o)}</option>`).join('')}</select></label>`;
+    if (f.type === 'product') return `<label>${esc(f.label)}<span class="prod-pick"><select data-id="${f.id}" class="prod-sel">${prodOptions()}</select><button type="button" class="btn ghost prod-manage">Edit cards…</button></span></label>`;
     if (f.type === 'voice') return `<label>${esc(f.label)}<select data-id="${f.id}">${voices.map(o => `<option ${o === 'Serene' ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`;
     if (f.type === 'number') return `<label>${esc(f.label)}<input type="number" min="0" step="0.1" data-id="${f.id}"></label>`;
     if (f.type === 'checkbox') return `<label class="switch"><input type="checkbox" data-id="${f.id}"><span>${esc(f.label)}</span></label>`;
@@ -907,6 +908,9 @@ const FX = { key: null, ref: null, quote: null, erase: false, drawing: false, la
 function openFix(key) {
   Object.assign(FX, { key, ref: null, quote: null, painted: false });
   $('fixText').value = ''; $('fixRef').value = ''; $('fixQuote').textContent = ''; fixErr('');
+  const card = S.products.find(p => p.id === S.lk.fields.product_card);
+  $('fixRefNote').textContent = card ? `From the product card "${card.name}": its close-ups and facts go along automatically, unless you add a photo here.`
+    : 'A close-up of the real part (a latch, a logo, a stitch) helps the AI copy its exact shape.';
   $('fixGo').textContent = 'Check cost'; $('fixGo').disabled = false;
   const img = $('fixImg');
   img.onload = () => {
@@ -967,6 +971,61 @@ $('fixGo').onclick = async () => {
     }
   } catch (x) { fixErr(x.message); }
   $('fixGo').disabled = false;
+};
+
+/* ---------- product cards ---------- */
+S.products = [];
+const PC = { id: null, photos: [] };
+function prodOptions(sel) {
+  const cur = sel ?? document.querySelector('.prod-sel')?.value ?? '';
+  return '<option value="">None</option>' + S.products.map(p => `<option value="${esc(p.id)}" ${p.id === cur ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
+}
+async function loadProducts() {
+  try { S.products = await api('/api/products'); } catch { return; }
+  for (const sel of document.querySelectorAll('.prod-sel')) { const cur = sel.value; sel.innerHTML = prodOptions(cur); }
+}
+function drawProdList() {
+  $('prodList').innerHTML = S.products.map(p => `<li><button type="button" data-id="${esc(p.id)}" class="${p.id === PC.id ? 'on' : ''}"><b>${esc(p.name)}</b><small>${p.photos.length} photo${p.photos.length === 1 ? '' : 's'} · ${p.facts.length} fact${p.facts.length === 1 ? '' : 's'}</small></button></li>`).join('')
+    || '<li class="sub">No cards yet.</li>';
+}
+function editProd(p) {
+  PC.id = p?.id || null; PC.photos = (p?.photos || []).map(x => ({ ...x }));
+  $('pName').value = p?.name || ''; $('pSize').value = p?.size || '';
+  $('pFacts').value = (p?.facts || []).join('\n'); $('pAvoid').value = (p?.avoid || []).join('\n');
+  $('pDel').hidden = !PC.id; pErr(''); drawProdPhotos(); drawProdList();
+}
+function drawProdPhotos() {
+  $('pPhotos').innerHTML = PC.photos.map((x, i) => `<li><img src="${esc(x.url || '')}" alt=""><input data-i="${i}" value="${esc(x.part)}" placeholder="Which part, e.g. latch, closed" maxlength="60"><button type="button" class="linkbtn" data-rm="${i}">Remove</button></li>`).join('');
+}
+function pErr(m) { $('pErr').textContent = m || ''; $('pErr').hidden = !m; }
+async function openProducts() { await loadProducts(); editProd(S.products.find(p => p.id === document.querySelector('.prod-sel')?.value) || S.products[0]); $('prodDlg').showModal(); }
+document.addEventListener('click', e => { if (e.target.closest('.prod-manage')) openProducts(); });
+$('prodList').addEventListener('click', e => { const b = e.target.closest('button[data-id]'); if (b) editProd(S.products.find(p => p.id === b.dataset.id)); });
+$('pPhotos').addEventListener('input', e => { const i = e.target.dataset.i; if (i !== undefined) PC.photos[i].part = e.target.value; });
+$('pPhotos').addEventListener('click', e => { const i = e.target.dataset.rm; if (i !== undefined) { PC.photos.splice(Number(i), 1); drawProdPhotos(); } });
+$('pAdd').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  if (PC.photos.length >= 6) return pErr('Up to 6 close-ups per card.');
+  pErr('');
+  try { const a = await uploadFile(f); PC.photos.push({ asset: a.id, url: a.url, part: '' }); drawProdPhotos(); $('pPhotos').querySelector(`[data-i="${PC.photos.length - 1}"]`)?.focus(); }
+  catch (x) { pErr(x.message); }
+});
+$('pNew').onclick = () => editProd(null);
+$('pSave').onclick = async () => {
+  const lines = v => v.split('\n').map(x => x.trim()).filter(Boolean);
+  if (!$('pName').value.trim()) return pErr('Give the product a name.');
+  if (PC.photos.some(x => !x.part.trim())) return pErr('Say which part each close-up shows.');
+  try {
+    const c = await post('/api/products', { id: PC.id, name: $('pName').value.trim(), size: $('pSize').value.trim(),
+      facts: lines($('pFacts').value), avoid: lines($('pAvoid').value), photos: PC.photos.map(x => ({ asset: x.asset, part: x.part.trim() })) });
+    await loadProducts(); editProd(S.products.find(p => p.id === c.id));
+    const sel = document.querySelector('.prod-sel'); if (sel && !sel.value) { sel.value = c.id; }
+    pErr(''); $('pSave').textContent = 'Saved'; setTimeout(() => { $('pSave').textContent = 'Save card'; }, 1500);
+  } catch (x) { pErr(x.message); }
+};
+$('pDel').onclick = async () => {
+  if (!PC.id || !confirm('Delete this product card?')) return;
+  await api('/api/products/' + PC.id, { method: 'DELETE' }); await loadProducts(); editProd(S.products[0]);
 };
 
 /* ---------- moodboards ---------- */
@@ -1296,5 +1355,5 @@ function setupFormats() {
   $('seqFormat').innerHTML = f.map(v => `<option>${esc(v)}</option>`).join('');
 }
 
-boot().then(setupFormats).then(loadBoards).catch(e => { $('estimate').textContent = 'Could not reach the server: ' + e.message; });
+boot().then(setupFormats).then(loadBoards).then(loadProducts).catch(e => { $('estimate').textContent = 'Could not reach the server: ' + e.message; });
 }

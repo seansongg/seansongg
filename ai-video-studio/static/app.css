@@ -481,3 +481,18 @@ dialog.phone .lk-stage img{width:400px;height:400px;max-width:100%;object-fit:co
 .fix-tools input[type=range]{width:140px}
 #fixErase[aria-pressed=true]{outline:2px solid var(--accent)}
 .lk-sc .lk-row{display:flex;gap:4px;flex-wrap:wrap}
+
+/* product cards */
+.prod{display:grid;grid-template-columns:200px 1fr;gap:16px;margin:12px 0}
+.prod-list{list-style:none;margin:0;padding:0;display:grid;gap:6px;align-content:start}
+.prod-list button{width:100%;text-align:left;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel-2);color:inherit;cursor:pointer}
+.prod-list button.on{outline:2px solid var(--accent)}
+.prod-list small{display:block;color:var(--muted)}
+.prod-form{display:grid;gap:8px}
+.prod-photos{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+.prod-photos li{display:grid;gap:4px}
+.prod-photos img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;background:var(--panel-2)}
+.prod-photos input{font-size:12px}
+.prod-pick{display:flex;gap:8px;align-items:end}
+.prod-pick select{flex:1}
+@media(max-width:700px){.prod{grid-template-columns:1fr}}

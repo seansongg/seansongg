@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import assets, boards, checks, finishing, listing, media, mixing, recipes, regions, store, worker
+from . import assets, boards, checks, finishing, listing, media, mixing, products, recipes, regions, store, worker
 from .config import BRAND, DATA, INPUTS, OUTPUTS, ROOT, RUNWAY, TASKS
 from .providers import PROVIDERS, pick
 
@@ -1106,7 +1106,11 @@ async def run_fix_scene(rid: str, key: str, req: FixReq):
         raise HTTPException(400, "This picture has nothing to fix yet.")
     if (run["fields"].get("_busy") or {}).get(key):
         raise HTTPException(409, "This picture is already being changed.")
-    j = photo_edit_job(scene, req.instruction, req.mask, req.refs, quote_only=req.quote_only)
+    # the product card's part photos and facts go along unless the user gave a photo of the part
+    card = products.get(run["fields"].get("product_card"))
+    refs = req.refs or [r["asset"] for r in products.refs(card)]
+    instruction = req.instruction.strip().rstrip(".") + (". " + products.prompt(card) if card else "")
+    j = photo_edit_job(scene, instruction, req.mask, refs, quote_only=req.quote_only)
     if req.quote_only:
         return j
     try:
@@ -1122,6 +1126,39 @@ async def run_undo_scene(rid: str, key: str):
         return recipes.undo_scene(rid, key)
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+
+class ProductPhoto(BaseModel):
+    asset: str
+    part: str = Field("", max_length=60)
+
+
+class ProductReq(BaseModel):
+    id: str | None = None
+    name: str = Field(min_length=1, max_length=80)
+    size: str = Field("", max_length=60)
+    facts: list[str] = Field(default_factory=list, max_length=20)
+    avoid: list[str] = Field(default_factory=list, max_length=20)
+    photos: list[ProductPhoto] = Field(default_factory=list, max_length=6)
+
+
+@app.get("/api/products")
+async def list_products():
+    return products.all_cards()
+
+
+@app.post("/api/products")
+async def save_product(req: ProductReq):
+    try:
+        return products.save(req.model_dump())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/products/{pid}")
+async def delete_product(pid: str):
+    products.delete(pid)
+    return {"ok": True}
 
 
 class VideoReq(BaseModel):
