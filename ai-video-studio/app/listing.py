@@ -227,34 +227,67 @@ def main_image(photo: Path, fill: float = 0.85) -> tuple[Image.Image, dict]:
 # ---------------------------------------------------------------- secondary layouts
 
 def _photo_on_paper(st: Style, photo: Path, w: int, h: int) -> Image.Image | None:
-    """For a product shot on a plain, even backdrop: keep the whole photo (and its real shadow), shift its
-    colours so the backdrop becomes exactly the paper colour, and melt the edges into the paper.
-    Returns None when the backdrop isn't plain enough for this."""
+    """For a product shot on a plain studio backdrop (even or softly graded): keep the whole photo and its
+    real shadow, but turn the backdrop into exactly the paper colour.
+
+    The backdrop colour is estimated at every point (the product is painted out of a low-res copy and
+    the rest smoothed), so a vignette or a grey-to-white sweep flattens to paper instead of showing as
+    a tinted rectangle. Returns None when the backdrop has real texture or objects in it."""
     im = ImageOps.exif_transpose(Image.open(photo)).convert("RGB")
     a = np.asarray(im).astype(np.float32)
     b = max(4, min(a.shape[:2]) // 30)
-    border = np.concatenate([a[:b].reshape(-1, 3), a[-b:].reshape(-1, 3), a[:, :b].reshape(-1, 3), a[:, -b:].reshape(-1, 3)])
-    bg = np.median(border, axis=0)
-    if np.percentile(np.abs(border - bg).sum(1), 90) > 30 or bg.min() < 150:
+    strips = [a[:b], a[-b:], a[:, :b], a[:, -b:]]
+    hf = np.concatenate([(s_ - cv2.GaussianBlur(s_, (0, 0), 6)).reshape(-1, 3) for s_ in strips])
+    border = np.concatenate([s_.reshape(-1, 3) for s_ in strips])
+    if np.percentile(np.abs(hf).sum(1), 75) > 20 or np.median(border, axis=0).min() < 140:
         return None
+    del border
+    # backdrop field: a smooth quadratic surface fitted to the border strips (studio sweeps and vignettes
+    # are smooth), evaluated across the whole frame
+    H, W_ = a.shape[:2]
+    yy, xx = np.mgrid[0:H, 0:W_]
+    edge = np.zeros((H, W_), bool)
+    edge[:b] = edge[-b:] = True
+    edge[:, :b] = edge[:, -b:] = True
+    sel = edge & (np.random.default_rng(0).random((H, W_)) < min(1.0, 40000 / edge.sum()))
+    X = lambda x, y: np.stack([np.ones_like(x), x, y, x * x, x * y, y * y], -1)
+    xs_, ys_ = xx[sel] / W_, yy[sel] / H
+    A, Y = X(xs_, ys_), a[sel]
+    keep = np.ones(len(A), bool)
+    for _ in range(3):           # refit without border pixels the product touches
+        coef, *_ = np.linalg.lstsq(A[keep], Y[keep], rcond=None)
+        res = np.abs(A @ coef - Y).sum(1)
+        keep = res < 24
+    if keep.mean() < 0.7:        # most of the border isn't a smooth backdrop
+        return None
+    field = (X(xx / W_, yy / H) @ coef).astype(np.float32)
     paper = np.array(st.paper, np.float32)
-    a = np.clip(a * (paper / np.maximum(bg, 1)), 0, 255)
-    # pixels that are just backdrop (incl. its slight vignette) become exactly paper; the product and its
-    # real shadow, which are darker, stay. Soft, so the shadow keeps its falloff.
-    blur = cv2.GaussianBlur(a, (0, 0), 3)
-    d = np.clip((paper - blur).mean(axis=2), 0, None)                 # how much darker than paper
-    alpha = np.clip((d - 3) / 18, 0, 1)[..., None]
+    a = np.clip(a * (paper / np.maximum(field, 1)), 0, 255)
+    # backdrop pixels become exactly paper; the product and its real shadow, which are darker, stay
+    d = np.clip((paper - cv2.GaussianBlur(a, (0, 0), 2)).mean(axis=2), 0, None)
+    alpha = np.clip((d - 4) / 16, 0, 1)
+    # near the photo's own edges, fade to paper so any backdrop the surface missed can't show a hard line
+    Hh, Ww = alpha.shape
+    fy = np.clip(np.minimum(np.arange(Hh), Hh - 1 - np.arange(Hh)) / (Hh * 0.14), 0, 1)
+    fx = np.clip(np.minimum(np.arange(Ww), Ww - 1 - np.arange(Ww)) / (Ww * 0.14), 0, 1)
+    edge_fade = np.minimum(fy[:, None], fx[None, :]) ** 1.5
+    prod_core = cv2.dilate((alpha > 0.6).astype(np.uint8), np.ones((9, 9), np.uint8)).astype(np.float32)
+    prod_core = cv2.GaussianBlur(prod_core, (0, 0), 6)
+    alpha = alpha * np.maximum(edge_fade, prod_core * (np.abs(paper - a).mean(axis=2) > 35))
+    # keep only what is attached to the product: drop stray specks of backdrop
+    n, lab, stats, _ = cv2.connectedComponentsWithStats((alpha > 0.5).astype(np.uint8))
+    if n > 1:
+        big = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+        r = max(9, int(min(alpha.shape) * 0.03)) | 1          # room for the product's own soft shadow
+        near = cv2.dilate((lab == big).astype(np.uint8), np.ones((r, r), np.uint8)).astype(np.float32)
+        alpha = alpha * cv2.GaussianBlur(near, (0, 0), r / 3)
+    alpha = alpha[..., None]
     a = paper * (1 - alpha) + a * alpha
     im = Image.fromarray(a.astype(np.uint8))
     sc = min(w / im.width, h / im.height)
     im = im.resize((round(im.width * sc), round(im.height * sc)), Image.LANCZOS)
-    f = int(min(im.size) * 0.08)                     # feather the edges into the paper
-    m = np.ones((im.height, im.width), np.float32)
-    ramp = np.linspace(0, 1, f, dtype=np.float32)
-    m[:f] *= ramp[:, None]; m[-f:] *= ramp[::-1][:, None]
-    m[:, :f] *= ramp[None, :]; m[:, -f:] *= ramp[::-1][None, :]
     tile = Image.new("RGB", (w, h), st.paper)
-    tile.paste(im, ((w - im.width) // 2, (h - im.height) // 2), Image.fromarray((m * 255).astype(np.uint8)))
+    tile.paste(im, ((w - im.width) // 2, (h - im.height) // 2))
     return tile
 
 
@@ -275,10 +308,6 @@ def _product_on(st: Style, photo: Path, w: int, h: int) -> Image.Image:
     sc = min(w * 0.92 / prod.width, h * 0.92 / prod.height)
     nw, nh = round(prod.width * sc), round(prod.height * sc)
     ox, oy = (w - nw) // 2, (h - nh) // 2
-    sh = Image.new("L", (w, h), 0)
-    ImageDraw.Draw(sh).ellipse([ox + nw * 0.08, oy + nh - nh * 0.03, ox + nw * 0.92, oy + nh + nh * 0.03], fill=70)
-    sh = Image.fromarray(cv2.GaussianBlur(np.asarray(sh), (0, 0), 16))
-    tile.paste(Image.new("RGB", (w, h), tuple(max(0, v - 40) for v in st.paper)), (0, 0), sh)
     tile.paste(prod.resize((nw, nh), Image.LANCZOS), (ox, oy), m.resize((nw, nh), Image.LANCZOS))
     return tile
 
