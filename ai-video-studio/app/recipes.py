@@ -518,6 +518,12 @@ def get_run(rid: str) -> dict:
             except Exception:  # noqa: BLE001 - a deleted picture just shows as missing
                 pass
     d["scene_urls"] = urls
+    busy = (d["fields"] or {}).get("_busy") or {}
+    for k, jid in list(busy.items()):   # a job lost to a restart would otherwise show "Making…" forever
+        j = store.get_job(jid)
+        if not j or j["status"] in ("failed", "cancelled"):
+            busy.pop(k)
+    d["scene_undo"] = {k: len(v) for k, v in ((d["fields"] or {}).get("_history") or {}).items() if v}
     if d.get("recipe") == "amazon_listing":
         try:
             d["product_url"] = assets.get(d["fields"]["product_photo"])["url"]
@@ -555,7 +561,12 @@ async def _regen(rid: str, key: str, job_id: str) -> None:
     busy = run["fields"].setdefault("_busy", {})
     busy.pop(key, None)
     if j["status"] == "succeeded":
-        run["fields"].setdefault("_scenes", {})[key] = j["inputs"]["result_asset"]["id"]
+        scenes = run["fields"].setdefault("_scenes", {})
+        if scenes.get(key):   # keep the earlier picture so the change can be undone
+            hist = run["fields"].setdefault("_history", {}).setdefault(key, [])
+            hist.append(scenes[key])
+            del hist[:-10]
+        scenes[key] = j["inputs"]["result_asset"]["id"]
         _save(run)
         try:
             await asyncio.to_thread(recompose, rid, SCENE_SLOT[key], {})
@@ -564,8 +575,35 @@ async def _regen(rid: str, key: str, job_id: str) -> None:
             run["error"] = str(e)
             _save(run)
     else:
-        run["error"] = f"New scene failed: {j.get('error') or j['status']}"
+        run["error"] = f"Picture change failed: {j.get('error') or j['status']}"
         _save(run)
+
+
+def track_scene_job(rid: str, key: str, job_id: str) -> dict:
+    """Wait for a job that changes one picture (e.g. a partial fix), then rebuild its image."""
+    run = get_run(rid)
+    if run["recipe"] != "amazon_listing" or key not in SCENE_SLOT:
+        raise ValueError("This run has no such picture.")
+    run["fields"].setdefault("_busy", {})[key] = job_id
+    run["error"] = None
+    _save(run)
+    t = asyncio.create_task(_regen(rid, key, job_id))
+    _tasks.add(t)
+    t.add_done_callback(_tasks.discard)
+    return run
+
+
+def undo_scene(rid: str, key: str) -> dict:
+    """Put the previous picture back and rebuild its image. Local, no credits."""
+    run = get_run(rid)
+    hist = (run["fields"].get("_history") or {}).get(key) or []
+    if run["recipe"] != "amazon_listing" or key not in SCENE_SLOT or not hist:
+        raise ValueError("There is no earlier picture to go back to.")
+    if (run["fields"].get("_busy") or {}).get(key):
+        raise ValueError("This picture is being changed; wait for it to finish.")
+    run["fields"]["_scenes"][key] = hist.pop()
+    _save(run)
+    return recompose(rid, SCENE_SLOT[key], {})
 
 
 async def regenerate_scene(rid: str, key: str) -> dict:

@@ -470,6 +470,23 @@
   </div>
 </dialog>
 
+<dialog id="fixDlg" class="wide" aria-labelledby="fixTitle">
+  <h2 id="fixTitle">Fix part of the picture</h2>
+  <p class="sub">Paint over only the part to change. Everything you don't paint is put back exactly as it was.</p>
+  <div class="fix-stage" id="fixStage"><img id="fixImg" alt=""><canvas id="fixCanvas" aria-label="Paint the part to change"></canvas></div>
+  <div class="inline gap fix-tools">
+    <label class="inline">Brush <input type="range" id="fixBrush" min="8" max="120" value="40"></label>
+    <button type="button" class="btn ghost" id="fixErase" aria-pressed="false">Eraser</button>
+    <button type="button" class="btn ghost" id="fixClear">Clear</button>
+  </div>
+  <label>What should change in the painted part?<textarea id="fixText" rows="2" placeholder="e.g. straighten the latch so it lies flat against the box"></textarea></label>
+  <label>Photo of the real part (optional)<input type="file" id="fixRef" accept="image/*"></label>
+  <p class="sub" id="fixRefNote">A close-up of the real part (a latch, a logo, a stitch) helps the AI copy its exact shape.</p>
+  <p class="sub" id="fixQuote"></p>
+  <p class="err" id="fixErr" hidden></p>
+  <div class="inline gap"><button type="button" class="btn" id="fixGo">Check cost</button><button type="button" class="btn ghost" id="fixCancel">Cancel</button></div>
+</dialog>
+
 <dialog id="kit" class="wide">
   <form method="dialog" id="kitForm">
     <h2>Brand kit</h2>

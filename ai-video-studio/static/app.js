@@ -847,7 +847,7 @@ function renderListing() {
   $('lkScenes').innerHTML = keys.length ? `<h3>Pictures</h3><div class="lk-scenes">${keys.map(k => {
       const a = (r.scene_urls || {})[k]; const label = k === 'life' ? 'Scene' : 'Step ' + (Number(k.slice(-1)) + 1);
       return `<div class="lk-sc ${S.lkCmp === k ? 'on' : ''}">${a ? `<button type="button" class="lk-cmpbtn" data-k="${esc(k)}" title="Compare with your product photo"><img src="${esc(a)}" alt=""></button>` : '<span class="ph">none</span>'}
-        <span>${esc(label)}</span>${busy[k] ? '<em>Making…</em>' : `<button type="button" class="btn ghost lk-new" data-k="${esc(k)}">New picture · ~7 cr</button>`}</div>`;
+        <span>${esc(label)}</span>${busy[k] ? '<em>Making…</em>' : `<span class="lk-row">${a ? `<button type="button" class="btn ghost lk-fix" data-k="${esc(k)}">Fix part</button>` : ''}<button type="button" class="btn ghost lk-new" data-k="${esc(k)}">New picture · ~7 cr</button>${(r.scene_undo || {})[k] ? `<button type="button" class="btn ghost lk-undo" data-k="${esc(k)}">Undo · free</button>` : ''}</span>`}</div>`;
     }).join('')}</div>` : '';
   clearTimeout(lkTimer);
   if ((Object.keys(busy).length || vb) && $('lkDlg').open) lkTimer = setTimeout(async () => { try { S.lk = await api('/api/runs/' + S.lk.id); renderListing(); refreshRuns(); } catch {} }, 3000);
@@ -890,10 +890,84 @@ $('lkEdit').addEventListener('click', async e => {
 $('lkScenes').addEventListener('click', async e => {
   const cb = e.target.closest('.lk-cmpbtn');
   if (cb) { S.lkCmp = S.lkCmp === cb.dataset.k ? null : cb.dataset.k; return renderListing(); }
+  const fx = e.target.closest('.lk-fix'); if (fx) return openFix(fx.dataset.k);
+  const un = e.target.closest('.lk-undo');
+  if (un) {
+    un.disabled = true; lkErr('');
+    try { S.lk = await post(`/api/runs/${S.lk.id}/scenes/${un.dataset.k}/undo`, {}); renderListing(); } catch (x) { lkErr(x.message); un.disabled = false; }
+    return;
+  }
   const b = e.target.closest('.lk-new'); if (!b) return;
   b.disabled = true; lkErr('');
   try { S.lk = await post(`/api/runs/${S.lk.id}/scenes/${b.dataset.k}`, {}); renderListing(); } catch (x) { lkErr(x.message); b.disabled = false; }
 });
+
+/* ---------- partial fix: paint the part to change ---------- */
+const FX = { key: null, ref: null, quote: null, erase: false, drawing: false, last: null, painted: false };
+function openFix(key) {
+  Object.assign(FX, { key, ref: null, quote: null, painted: false });
+  $('fixText').value = ''; $('fixRef').value = ''; $('fixQuote').textContent = ''; fixErr('');
+  $('fixGo').textContent = 'Check cost'; $('fixGo').disabled = false;
+  const img = $('fixImg');
+  img.onload = () => {
+    const c = $('fixCanvas'), k = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight));
+    c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    sizeFixCanvas();
+  };
+  img.src = S.lk.scene_urls[key];
+  $('fixDlg').showModal();
+}
+function sizeFixCanvas() {
+  const img = $('fixImg'), c = $('fixCanvas');
+  Object.assign(c.style, { width: img.clientWidth + 'px', height: img.clientHeight + 'px', left: img.offsetLeft + 'px', top: img.offsetTop + 'px' });
+}
+window.addEventListener('resize', () => { if ($('fixDlg').open) sizeFixCanvas(); });
+function fixErr(m) { $('fixErr').textContent = m || ''; $('fixErr').hidden = !m; }
+function fixPos(e) {
+  const c = $('fixCanvas'), r = c.getBoundingClientRect();
+  return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height, c.width / r.width];
+}
+function fixStroke(e) {
+  const c = $('fixCanvas'), g = c.getContext('2d'), [x, y, k] = fixPos(e);
+  g.globalCompositeOperation = FX.erase ? 'destination-out' : 'source-over';
+  g.strokeStyle = g.fillStyle = '#ff2d55'; g.lineCap = g.lineJoin = 'round'; g.lineWidth = Number($('fixBrush').value) * k;
+  g.beginPath(); const [lx, ly] = FX.last || [x, y]; g.moveTo(lx, ly); g.lineTo(x, y); g.stroke();
+  FX.last = [x, y];
+  if (!FX.erase) FX.painted = true;
+  resetFixQuote();
+}
+function resetFixQuote() { if (FX.quote) { FX.quote = null; $('fixQuote').textContent = ''; $('fixGo').textContent = 'Check cost'; } }
+$('fixCanvas').addEventListener('pointerdown', e => { FX.drawing = true; FX.last = null; $('fixCanvas').setPointerCapture(e.pointerId); fixStroke(e); });
+$('fixCanvas').addEventListener('pointermove', e => { if (FX.drawing) fixStroke(e); });
+for (const ev of ['pointerup', 'pointercancel']) $('fixCanvas').addEventListener(ev, () => { FX.drawing = false; FX.last = null; });
+$('fixErase').onclick = () => { FX.erase = !FX.erase; $('fixErase').setAttribute('aria-pressed', FX.erase); };
+$('fixClear').onclick = () => { const c = $('fixCanvas'); c.getContext('2d').clearRect(0, 0, c.width, c.height); FX.painted = false; resetFixQuote(); };
+$('fixText').addEventListener('input', resetFixQuote);
+$('fixCancel').onclick = () => $('fixDlg').close();
+$('fixRef').addEventListener('change', async e => {
+  const f = e.target.files[0]; FX.ref = null; resetFixQuote(); if (!f) return;
+  $('fixRefNote').textContent = 'Uploading…';
+  try { FX.ref = (await uploadFile(f)).id; $('fixRefNote').textContent = 'The AI will copy the real part from this photo.'; }
+  catch (x) { $('fixRefNote').textContent = x.message; }
+});
+$('fixGo').onclick = async () => {
+  const text = $('fixText').value.trim(); fixErr('');
+  if (!FX.painted) return fixErr('Paint over the part to change first.');
+  if (text.length < 3) return fixErr('Say what should change in the painted part.');
+  const body = { instruction: text, mask: $('fixCanvas').toDataURL('image/png'), refs: FX.ref ? [FX.ref] : [] };
+  $('fixGo').disabled = true;
+  try {
+    if (!FX.quote) {   // first press shows the cost; the second press spends it
+      FX.quote = await post(`/api/runs/${S.lk.id}/scenes/${FX.key}/fix`, { ...body, quote_only: true });
+      $('fixQuote').textContent = `About ${Math.round(FX.quote.credits)} credits. Only the painted part (${FX.quote.where}) changes; the rest stays as it is. You can undo it for free.`;
+      $('fixGo').textContent = `Fix · ~${Math.round(FX.quote.credits)} cr`;
+    } else {
+      S.lk = await post(`/api/runs/${S.lk.id}/scenes/${FX.key}/fix`, body);
+      $('fixDlg').close(); renderListing();
+    }
+  } catch (x) { fixErr(x.message); }
+  $('fixGo').disabled = false;
+};
 
 /* ---------- moodboards ---------- */
 S.boards = []; S.bd = null;

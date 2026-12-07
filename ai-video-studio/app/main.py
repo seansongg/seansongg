@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import assets, boards, checks, finishing, listing, media, mixing, recipes, store, worker
+from . import assets, boards, checks, finishing, listing, media, mixing, recipes, regions, store, worker
 from .config import BRAND, DATA, INPUTS, OUTPUTS, ROOT, RUNWAY, TASKS
 from .providers import PROVIDERS, pick
 
@@ -57,6 +57,15 @@ class PhotoEditReq(BaseModel):
     asset: str
     instruction: str = Field(min_length=3, max_length=1000)
     provider: str = "auto"
+    mask: str | None = None            # PNG data URL of the painted part; only that part may change
+    refs: list[str] = Field(default_factory=list, max_length=3)   # photos of the real part to copy
+
+
+class FixReq(BaseModel):
+    instruction: str = Field(min_length=3, max_length=1000)
+    mask: str
+    refs: list[str] = Field(default_factory=list, max_length=3)
+    quote_only: bool = False
 
 
 class GenReq(BaseModel):
@@ -280,23 +289,41 @@ def estimate(task_type: str = "performance", provider: str = "auto", seconds: fl
     return {"provider": p.id, "provider_name": p.name, **e.__dict__}
 
 
-@app.post("/api/photo-edit")
-async def photo_edit(req: PhotoEditReq):
-    a = assets.get(req.asset)
+def photo_edit_job(asset_id: str, instruction: str, mask: str | None = None, refs: list[str] | None = None,
+                   provider: str = "auto", quote_only: bool = False) -> dict:
+    """Queue an AI photo edit. With a mask, only the painted part changes (the rest is restored)."""
+    a = assets.get(asset_id)
     if a["kind"] != "image":
-        raise HTTPException(400, "Only photos can be cleaned up.")
+        raise HTTPException(400, "Only photos can be edited.")
     try:
-        prov = pick("photo_edit", req.provider)
+        prov = pick("photo_edit", provider)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
     inputs = {"asset": a["id"], "image": a["path"], "width": a.get("width"), "height": a.get("height"),
               "character_url": a["url"], "character_type": "image"}
-    params = {"instruction": req.instruction}
+    if mask:
+        try:
+            inputs["mask"] = regions.save_mask(mask, (a["width"], a["height"]), OUTPUTS / f"mask_{uuid.uuid4().hex[:12]}.png")
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+    if refs:
+        rs = [assets.get(r) for r in refs]
+        if any(r["kind"] != "image" for r in rs):
+            raise HTTPException(400, "Reference photos must be images.")
+        inputs["refs"] = [{"asset": r["id"], "path": r["path"]} for r in rs]
+    params = {"instruction": instruction}
     est = prov.estimate("photo_edit", params, inputs)
+    if quote_only:
+        return {"credits": est.credits, "usd": est.usd, "note": est.note, "where": (inputs.get("mask") or {}).get("where")}
     job = store.create_job(task_type="photo_edit", provider=prov.id, model=prov.model, params=params,
                            inputs=inputs, est_credits=est.credits, est_usd=est.usd)
     asyncio.create_task(worker.submit(job))
     return job
+
+
+@app.post("/api/photo-edit")
+async def photo_edit(req: PhotoEditReq):
+    return photo_edit_job(req.asset, req.instruction, req.mask, req.refs, req.provider)
 
 
 @app.post("/api/jobs")
@@ -1066,6 +1093,33 @@ async def run_new_scene(rid: str, key: str):
     _run_or_404(rid)
     try:
         return await recipes.regenerate_scene(rid, key)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/runs/{rid}/scenes/{key}/fix")
+async def run_fix_scene(rid: str, key: str, req: FixReq):
+    """Change only the painted part of one generated picture, then rebuild the image that uses it."""
+    run = _run_or_404(rid)
+    scene = (run["fields"].get("_scenes") or {}).get(key)
+    if not scene:
+        raise HTTPException(400, "This picture has nothing to fix yet.")
+    if (run["fields"].get("_busy") or {}).get(key):
+        raise HTTPException(409, "This picture is already being changed.")
+    j = photo_edit_job(scene, req.instruction, req.mask, req.refs, quote_only=req.quote_only)
+    if req.quote_only:
+        return j
+    try:
+        return recipes.track_scene_job(rid, key, j["id"])
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/runs/{rid}/scenes/{key}/undo")
+async def run_undo_scene(rid: str, key: str):
+    _run_or_404(rid)
+    try:
+        return recipes.undo_scene(rid, key)
     except ValueError as e:
         raise HTTPException(400, str(e))
 

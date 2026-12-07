@@ -67,7 +67,8 @@ class MockProvider(Provider):
         inp = job["inputs"]
         if job["task_type"] in ("text_to_video", "image_to_video"):
             out = _test_pattern(job)  # a generated clip, not the still image
-        elif job["task_type"] == "image_gen":
+        elif job["task_type"] == "image_gen" or (job["task_type"] == "photo_edit" and inp.get("mask")):
+            # a partial edit shows a test card inside the painted part, so the mask can be checked
             out = _test_image(job)
         elif job["task_type"] in ("tts", "sfx", "music", "video_sfx"):
             out = _test_tone(job)

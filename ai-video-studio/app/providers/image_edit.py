@@ -4,6 +4,7 @@ POST /v1/text_to_image, model gemini_image3.1_flash, referenceImages [{uri}], ra
 list the API returns on a bad request (checked 2026-12-06). Two real edits cost 11 credits each
 at 1536:2752; the docs pricing for this model was not checked, so the estimate is that figure.
 """
+from .. import regions
 from ..config import RUNWAY
 from .base import Estimate
 from .runway import RunwayProvider
@@ -32,14 +33,20 @@ class GeminiEditProvider(RunwayProvider):
     async def submit(self, job):
         inp, prm = job["inputs"], job["params"]
         instruction = prm["instruction"].strip()
-        prompt = (f"Edit this photo: {instruction}. Fill removed areas with the surroundings already in "
-                  "the photo. Keep every person completely unchanged: same face, hair, clothes, pose and "
-                  "position. Photorealistic, same camera angle and lighting.")
+        refs = inp.get("refs") or []
+        if inp.get("mask"):   # partial edit: only the painted part may change
+            prompt = regions.prompt(instruction, inp["mask"]["where"], len(refs))
+        else:
+            prompt = (f"Edit this photo: {instruction}. Fill removed areas with the surroundings already in "
+                      "the photo. Keep every person completely unchanged: same face, hair, clothes, pose and "
+                      "position. Photorealistic, same camera angle and lighting.")
         async with self._client() as c:
-            uri = await self._upload(c, inp["image"])
+            uris = [{"uri": await self._upload(c, inp["image"])}]
+            for r in refs:
+                uris.append({"uri": await self._upload(c, r["path"])})
             body = {"model": self.model, "promptText": prompt[:3000],
                     "ratio": closest_ratio(inp.get("width"), inp.get("height")),
-                    "referenceImages": [{"uri": uri}]}
+                    "referenceImages": uris}
             r = await c.post("/v1/text_to_image", json=body)
             if r.status_code >= 400:
                 raise RuntimeError(f"Runway {r.status_code}: {r.text[:300]}")

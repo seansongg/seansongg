@@ -11,7 +11,7 @@ from pathlib import Path
 
 import httpx
 
-from . import assets, finishing, media, mixing, store
+from . import assets, finishing, media, mixing, regions, store
 from .config import OUTPUTS, POLL_SECONDS, RUNWAY
 from .providers import PROVIDERS
 from .providers.image_edit import IMAGE_TASKS, output_suffix
@@ -77,6 +77,15 @@ async def _finish(job: dict, src: str) -> tuple[str, dict]:
         # images become assets, ready to use as a dancer, a first frame or a reference
         tmp = OUTPUTS / f"{job['id']}{output_suffix(job['task_type'])}"
         await _download(src, tmp)
+        mask = job["inputs"].get("mask")
+        if job["task_type"] == "photo_edit" and mask:
+            # partial edit: keep the AI's change only inside the painted part
+            raw = assets.register(tmp, origin=job["inputs"].get("asset"))
+            out = OUTPUTS / f"{job['id']}_fixed.png"
+            await asyncio.to_thread(regions.restore_outside, Path(job["inputs"]["image"]), Path(assets.get(raw["id"])["path"]),
+                                    Path(mask["path"]), out)
+            a = assets.register(out, origin=job["inputs"].get("asset"))
+            return a["id"], {"result_asset": a, "raw_asset": raw}
         a = assets.register(tmp, origin=job["inputs"].get("asset"))
         return a["id"], {"result_asset": a}
 
