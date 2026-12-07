@@ -604,7 +604,7 @@ def _caption_overlay(st: Style, size: tuple[int, int], headline: str, line: str,
 
 
 def slideshow(images: list[Path], st: Style, fmt: str, out: Path, music: Path | None, work: Path,
-              seconds: float = 3.6, crossfade: float = 0.6, end_line: str = "", opener: Path | None = None,
+              seconds: list[float] | float = 3.6, crossfade: float = 0.6, end_line: str = "", opener: Path | None = None,
               opener_text: tuple = ("", "")) -> float:
     """The listing images as a video: each one pushes in slowly, crossfades to the next, logo end card last.
 
@@ -617,24 +617,25 @@ def slideshow(images: list[Path], st: Style, fmt: str, out: Path, music: Path | 
     if opener:
         # one shot: the scene pulls back from the product while the headline band fades in
         raw = work / f"openraw_{fmt.replace(':', 'x')}.mp4"
-        _still_clip(opener, raw, size, st.paper, 4.2, True, reveal=product_focus(opener, band=False))
+        _still_clip(opener, raw, size, st.paper, OPENER_S, True, reveal=product_focus(opener, band=False))
         clip = raw
         if opener_text[0]:
             ov = work / f"opencap_{fmt.replace(':', 'x')}.png"
             _caption_overlay(st, size, opener_text[0], opener_text[1], ov)
             clip = work / f"open_{fmt.replace(':', 'x')}.mp4"
             finishing._run(finishing.FF + ["-i", str(raw), "-loop", "1", "-i", str(ov), "-filter_complex",
-                                           "[1]format=rgba,fade=in:st=2.0:d=0.9:alpha=1[o];[0][o]overlay=0:0:shortest=1,format=yuv420p",
-                                           "-t", "4.2", "-c:v", "libx264", "-crf", "17", str(clip)], "Opening shot")
+                                           "[1]format=rgba,fade=in:st=0.8:d=0.7:alpha=1[o];[0][o]overlay=0:0:shortest=1,format=yuv420p",
+                                           "-t", str(OPENER_S), "-c:v", "libx264", "-crf", "17", str(clip)], "Opening shot")
         clips.append(clip)
+    durs = seconds if isinstance(seconds, list) else [seconds] * len(images)
     for i, img in enumerate(images):
         clip = work / f"c{i}_{fmt.replace(':', 'x')}.mp4"
-        _still_clip(img, clip, size, _bar_colour(img, st), seconds, zoom_in=(i % 2 == 0))
+        _still_clip(img, clip, size, _bar_colour(img, st), durs[i], zoom_in=(i % 2 == 0))
         clips.append(clip)
     card = work / f"card_{fmt.replace(':', 'x')}.png"
     end_card_image(st, size, end_line).save(card)
     clip = work / f"cend_{fmt.replace(':', 'x')}.mp4"
-    _still_clip(card, clip, size, st.paper, 2.4, zoom_in=True)
+    _still_clip(card, clip, size, st.paper, END_S, zoom_in=True)
     clips.append(clip)
     return finishing.sequence(clips, out, size, crossfade, music, False)
 
@@ -659,8 +660,20 @@ def product_focus(img: Path, band: bool = True) -> tuple:
     return (float(np.median(xs)) / 200, float(np.median(ys)) / 200)
 
 
-def video_seconds(n_images: int, seconds: float = 3.6, crossfade: float = 0.6) -> float:
-    return n_images * seconds + 2.4 - n_images * crossfade
+READ_WPS = 3.5          # words a viewer reads per second, comfortably
+OPENER_S = 5.5
+END_S = 2.4
+
+
+def read_seconds(texts: list[str], minimum: float = 3.0, maximum: float = 7.0) -> float:
+    """How long a slide stays up: a second to take in the picture, then time to read its words."""
+    words = sum(len((t or "").split()) for t in texts)
+    return round(min(maximum, max(minimum, 1.2 + words / READ_WPS)), 1)
+
+
+def video_seconds(durations: list[float], opener: bool = False, crossfade: float = 0.6) -> float:
+    clips = list(durations) + ([OPENER_S] if opener else []) + [END_S]
+    return sum(clips) - crossfade * (len(clips) - 1)
 
 
 # ---------------------------------------------------------------- people in scenes

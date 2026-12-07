@@ -618,13 +618,14 @@ async def _make_video(rid: str, formats: list[str], music_job: str | None) -> No
         if opener:   # the opening shot replaces the lifestyle slide (same scene, with its headline faded in)
             order = order[1:]
             imgs = [by[k] for k in order]
+        durs = _video_durations(f, order)
         vids = []
         for fmt in formats:
             fd, tmp = tempfile.mkstemp(suffix=".mp4")
             os.close(fd)
             work = Path(tempfile.mkdtemp())
             secs = await asyncio.to_thread(listing.slideshow, imgs, st, fmt, Path(tmp), music, work,
-                                           3.6, 0.6, f.get("video_end_line", ""), opener,
+                                           durs, 0.6, f.get("video_end_line", ""), opener,
                                            (f.get("life_headline", ""), f.get("life_line", "")))
             shutil.rmtree(work, ignore_errors=True)
             a = assets.register(Path(tmp), origin=f"run:{rid}")
@@ -643,16 +644,31 @@ async def _make_video(rid: str, formats: list[str], music_job: str | None) -> No
         traceback.print_exc()
 
 
+def _video_durations(f: dict, order: list[str]) -> list[float]:
+    """Each slide stays up long enough to read its words; the main image (no text) is short."""
+    return [2.8 if k == "main" else listing.read_seconds(_slot_texts(k, f)) for k in order]
+
+
+def video_plan(run: dict) -> tuple[list[str], list[float], bool]:
+    f = run["fields"]
+    slots = [o["slot"] for o in run["outputs"] if o.get("slot") and o.get("asset")]
+    order = listing.video_order(slots)
+    opener = bool((f.get("_scenes") or {}).get("life")) and order[:1] == ["lifestyle"]
+    if opener:
+        order = order[1:]
+    return order, _video_durations(f, order), opener
+
+
 async def make_video(rid: str, formats: list[str], with_music: bool = True) -> dict:
     """Turn the listing's images into a short video (local), with a generated music bed (~6 credits)."""
     run = get_run(rid)
     if run["recipe"] != "amazon_listing" or not any(o.get("slot") for o in run["outputs"]):
         raise ValueError("This run has no listing images yet.")
     formats = [x for x in formats if x in listing.VIDEO_FORMATS] or ["16:9"]
-    n = len([o for o in run["outputs"] if o.get("slot")])
+    order, durs, opener = video_plan(run)
     music_job = None
     if with_music:
-        j = await ACT["audio"]("music", prompt=LISTING_MUSIC, duration=round(listing.video_seconds(n) + 1),
+        j = await ACT["audio"]("music", prompt=LISTING_MUSIC, duration=round(listing.video_seconds(durs, opener) + 1),
                                instrumental=True, project_code=run["fields"].get("project_code", ""))
         music_job = j["id"]
     run["fields"]["_video_busy"] = True

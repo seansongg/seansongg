@@ -1087,8 +1087,8 @@ async def run_video(rid: str, req: VideoReq):
 @app.get("/api/runs/{rid}/video/quote")
 def run_video_quote(rid: str):
     run = _run_or_404(rid)
-    n = len([o for o in run["outputs"] if o.get("slot")])
-    secs = listing.video_seconds(n)
+    order, durs, opener = recipes.video_plan(run)
+    secs = listing.video_seconds(durs, opener)
     music = pick("music", "auto").estimate("music", {"duration": round(secs + 1)}, {}).credits
     return {"seconds": round(secs, 1), "credits": music, "usd": round(music * RUNWAY["usd_per_credit"], 2)}
 
