@@ -569,20 +569,30 @@ def _trim(lg: Image.Image) -> Image.Image:
     return lg.crop((max(0, xs.min() - pad), max(0, ys.min() - pad), min(lg.width, xs.max() + pad), min(lg.height, ys.max() + pad)))
 
 
-def end_card_image(st: Style, size: tuple[int, int], line: str = "") -> Image.Image:
+def end_card_image(st: Style, size: tuple[int, int], line: str = "", product: Path | None = None) -> Image.Image:
+    """Closing frame on the paper colour: the product (cut out) above the logo, or the logo alone."""
     w, h = size
     c = Image.new("RGB", (w, h), st.paper)
+    logo_y = None
+    if product:
+        try:
+            tile = _product_on(st, product, int(w * (0.5 if w > h else 0.62)), int(h * 0.56))
+            c.paste(tile, ((w - tile.width) // 2, int(h * 0.1)))
+            logo_y = int(h * 0.72)
+        except Exception:  # noqa: BLE001 - fall back to the logo alone
+            logo_y = None
     if st.logo:
-        lw = int(min(w * 0.46, h * 0.72))          # big enough to read on a phone: ~880 px wide in 16:9
+        lw = int(min(w * 0.46, h * 0.72)) if logo_y is None else int(min(w * 0.34, h * 0.56))
         lg = _trim(ImageOps.exif_transpose(Image.open(st.logo)).convert("RGBA"))
         lg = lg.resize((lw, max(1, round(lg.height * lw / lg.width))), Image.LANCZOS)
         alpha = lg.getchannel("A") if lg.getextrema()[3][0] < 250 else \
             ImageChops.invert(lg.convert("L")).point(lambda v: min(255, int(v * 1.4)))
-        c.paste(Image.new("RGB", lg.size, st.ink), ((w - lw) // 2, (h - lg.height) // 2 - (30 if line else 0)), alpha)
+        y = logo_y if logo_y is not None else (h - lg.height) // 2 - (30 if line else 0)
+        c.paste(Image.new("RGB", lg.size, st.ink), ((w - lw) // 2, y), alpha)
     if line:
         d = ImageDraw.Draw(c)
-        d.text((w // 2, h // 2 + int(min(w, h) * 0.16)), line, font=st.font("light", int(min(w, h) * 0.045)),
-               fill=st.muted, anchor="mt")
+        d.text((w // 2, int(h * 0.88) if logo_y else h // 2 + int(min(w, h) * 0.16)), line,
+               font=st.font("light", int(min(w, h) * 0.045)), fill=st.muted, anchor="mt")
     return c
 
 
@@ -605,7 +615,7 @@ def _caption_overlay(st: Style, size: tuple[int, int], headline: str, line: str,
 
 def slideshow(images: list[Path], st: Style, fmt: str, out: Path, music: Path | None, work: Path,
               seconds: list[float] | float = 3.6, crossfade: float = 0.6, end_line: str = "", opener: Path | None = None,
-              opener_text: tuple = ("", "")) -> float:
+              opener_text: tuple = ("", ""), end_product: Path | None = None) -> float:
     """The listing images as a video: each one pushes in slowly, crossfades to the next, logo end card last.
 
     opener: a text-free scene photo shown first, full frame, pulling back from the product (the hook).
@@ -633,7 +643,7 @@ def slideshow(images: list[Path], st: Style, fmt: str, out: Path, music: Path | 
         _still_clip(img, clip, size, _bar_colour(img, st), durs[i], zoom_in=(i % 2 == 0))
         clips.append(clip)
     card = work / f"card_{fmt.replace(':', 'x')}.png"
-    end_card_image(st, size, end_line).save(card)
+    end_card_image(st, size, end_line, end_product).save(card)
     clip = work / f"cend_{fmt.replace(':', 'x')}.mp4"
     _still_clip(card, clip, size, st.paper, END_S, zoom_in=True)
     clips.append(clip)
@@ -642,10 +652,9 @@ def slideshow(images: list[Path], st: Style, fmt: str, out: Path, music: Path | 
 
 def video_order(slots: list[str]) -> list[str]:
     """Order for the video, which differs from the image gallery: open on the lifestyle scene (a hook),
-    then the explaining images, and close on the product on white just before the logo."""
+    then the explaining images. The main image is left out: the closing frame shows the product with the logo."""
     first = [k for k in ("lifestyle",) if k in slots]
-    last = [k for k in ("main",) if k in slots]
-    return first + [k for k in slots if k not in first + last] + last
+    return first + [k for k in slots if k not in first + ["main"]]
 
 
 def product_focus(img: Path, band: bool = True) -> tuple:
@@ -662,7 +671,7 @@ def product_focus(img: Path, band: bool = True) -> tuple:
 
 READ_WPS = 4.2          # words a viewer reads per second (brisk; titles are skimmed)
 OPENER_S = 4.8
-END_S = 2.4
+END_S = 3.0
 
 
 def read_seconds(texts: list[str], minimum: float = 2.8, maximum: float = 5.5) -> float:
