@@ -646,7 +646,7 @@ async def _make_video(rid: str, formats: list[str], music_job: str | None) -> No
 
 def _video_durations(f: dict, order: list[str]) -> list[float]:
     """Each slide stays up long enough to read its words; the main image (no text) is short."""
-    return [2.8 if k == "main" else listing.read_seconds(_slot_texts(k, f)) for k in order]
+    return [2.4 if k == "main" else listing.read_seconds(_slot_texts(k, f)) for k in order]
 
 
 def video_plan(run: dict) -> tuple[list[str], list[float], bool]:

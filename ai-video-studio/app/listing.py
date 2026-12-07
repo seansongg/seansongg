@@ -624,7 +624,7 @@ def slideshow(images: list[Path], st: Style, fmt: str, out: Path, music: Path | 
             _caption_overlay(st, size, opener_text[0], opener_text[1], ov)
             clip = work / f"open_{fmt.replace(':', 'x')}.mp4"
             finishing._run(finishing.FF + ["-i", str(raw), "-loop", "1", "-i", str(ov), "-filter_complex",
-                                           "[1]format=rgba,fade=in:st=0.8:d=0.7:alpha=1[o];[0][o]overlay=0:0:shortest=1,format=yuv420p",
+                                           "[1]format=rgba,fade=in:st=0.6:d=0.6:alpha=1[o];[0][o]overlay=0:0:shortest=1,format=yuv420p",
                                            "-t", str(OPENER_S), "-c:v", "libx264", "-crf", "17", str(clip)], "Opening shot")
         clips.append(clip)
     durs = seconds if isinstance(seconds, list) else [seconds] * len(images)
@@ -660,15 +660,15 @@ def product_focus(img: Path, band: bool = True) -> tuple:
     return (float(np.median(xs)) / 200, float(np.median(ys)) / 200)
 
 
-READ_WPS = 3.5          # words a viewer reads per second, comfortably
-OPENER_S = 5.5
+READ_WPS = 4.2          # words a viewer reads per second (brisk; titles are skimmed)
+OPENER_S = 4.8
 END_S = 2.4
 
 
-def read_seconds(texts: list[str], minimum: float = 3.0, maximum: float = 7.0) -> float:
+def read_seconds(texts: list[str], minimum: float = 2.8, maximum: float = 5.5) -> float:
     """How long a slide stays up: a second to take in the picture, then time to read its words."""
     words = sum(len((t or "").split()) for t in texts)
-    return round(min(maximum, max(minimum, 1.2 + words / READ_WPS)), 1)
+    return round(min(maximum, max(minimum, 1.0 + words / READ_WPS)), 1)
 
 
 def video_seconds(durations: list[float], opener: bool = False, crossfade: float = 0.6) -> float:
