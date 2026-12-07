@@ -610,14 +610,17 @@ async def _make_video(rid: str, formats: list[str], music_job: str | None) -> No
                 music = Path(assets.get(j["inputs"]["result_asset"]["id"])["path"])
         brand, logo = ACT["brand"]()
         st = _style(brand, logo)
-        imgs = [Path(assets.get(o["asset"])["path"]) for o in run["outputs"] if o.get("slot") and o.get("asset")]
+        by = {o["slot"]: Path(assets.get(o["asset"])["path"]) for o in run["outputs"] if o.get("slot") and o.get("asset")}
+        order = listing.video_order(list(by))
+        imgs = [by[k] for k in order]
+        reveal = listing.product_focus(by["lifestyle"]) if order and order[0] == "lifestyle" else None
         vids = []
         for fmt in formats:
             fd, tmp = tempfile.mkstemp(suffix=".mp4")
             os.close(fd)
             work = Path(tempfile.mkdtemp())
             secs = await asyncio.to_thread(listing.slideshow, imgs, st, fmt, Path(tmp), music, work,
-                                           3.6, 0.6, f.get("video_end_line", ""))
+                                           3.6, 0.6, f.get("video_end_line", ""), reveal)
             shutil.rmtree(work, ignore_errors=True)
             a = assets.register(Path(tmp), origin=f"run:{rid}")
             vids.append({"format": fmt, "url": a["url"], "asset": a["id"], "seconds": round(secs, 1)})

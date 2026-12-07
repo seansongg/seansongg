@@ -511,24 +511,35 @@ def layers(st: Style, headline: str, sub: str, items: list[dict], footer: str = 
 VIDEO_FORMATS = {"16:9": (1920, 1080), "1:1": (1080, 1080)}
 
 
-def _still_clip(img: Path, out: Path, size: tuple[int, int], paper: tuple, seconds: float, zoom_in: bool) -> None:
-    """One image as a slow push-in (or pull-out), centred on the paper colour."""
+def _still_clip(img: Path, out: Path, size: tuple[int, int], paper: tuple, seconds: float, zoom_in: bool,
+                reveal: tuple | None = None) -> None:
+    """One image as a slow push-in (or pull-out), centred on the paper colour.
+
+    reveal=(fx, fy): open close up on that point (fractions of the image) and pull back to the whole
+    image, eased, which makes a stronger first shot than a slow push-in."""
     from . import finishing
     w, h = size
     frames = int(seconds * 30)
     z = f"1+0.06*on/{frames}" if zoom_in else f"1.06-0.06*on/{frames}"
+    xy = "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
+    if reveal:
+        fx, fy = reveal
+        e = f"(1-pow(1-min(on/{int(frames * 0.85)},1),3))"          # ease-out, then hold
+        z = f"2.2-1.2*{e}"
+        # keep the focus point where it sits in the full image while zooming out, clamped to the frame
+        xy = (f"x='max(0,min(iw-iw/zoom,iw*{fx}-iw/zoom*{fx}))':y='max(0,min(ih-ih/zoom,ih*{fy}-ih/zoom*{fy}))'")
     col = "#%02x%02x%02x" % paper
     with Image.open(img) as im:
         iw, ih = im.size
     if abs(iw / ih - w / h) < 0.02:
         # same shape as the frame (end cards): zoom the whole frame, keep its proportions
-        vf = (f"scale={w * 2}:{h * 2},zoompan=z='{z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
+        vf = (f"scale={w * 2}:{h * 2},zoompan=z='{z}':{xy}"
               f":d={frames}:s={w}x{h}:fps=30,format=yuv420p")
     else:
         # a square listing image: zoom it at its own shape, then centre it on the bars
         side = min(w, h)
         vf = (f"scale={side * 2}:{side * 2}:force_original_aspect_ratio=decrease,pad={side * 2}:{side * 2}:(ow-iw)/2:(oh-ih)/2:color={col},"
-              f"zoompan=z='{z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={side}x{side}:fps=30,"
+              f"zoompan=z='{z}':{xy}:d={frames}:s={side}x{side}:fps=30,"
               f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color={col},format=yuv420p")
     finishing._run(finishing.FF + ["-loop", "1", "-i", str(img), "-vf", vf, "-t", f"{seconds:.2f}",
                                    "-c:v", "libx264", "-crf", "17", "-pix_fmt", "yuv420p", str(out)], "Image clip")
@@ -571,7 +582,7 @@ def end_card_image(st: Style, size: tuple[int, int], line: str = "") -> Image.Im
 
 
 def slideshow(images: list[Path], st: Style, fmt: str, out: Path, music: Path | None, work: Path,
-              seconds: float = 3.6, crossfade: float = 0.6, end_line: str = "") -> float:
+              seconds: float = 3.6, crossfade: float = 0.6, end_line: str = "", reveal_first: tuple | None = None) -> float:
     """The listing images as a video: each one pushes in slowly, crossfades to the next, logo end card last."""
     from . import finishing
     size = VIDEO_FORMATS[fmt]
@@ -579,7 +590,8 @@ def slideshow(images: list[Path], st: Style, fmt: str, out: Path, music: Path | 
     clips = []
     for i, img in enumerate(images):
         clip = work / f"c{i}_{fmt.replace(':', 'x')}.mp4"
-        _still_clip(img, clip, size, _bar_colour(img, st), seconds, zoom_in=(i % 2 == 0))
+        _still_clip(img, clip, size, _bar_colour(img, st), seconds, zoom_in=(i % 2 == 0),
+                    reveal=reveal_first if i == 0 else None)
         clips.append(clip)
     card = work / f"card_{fmt.replace(':', 'x')}.png"
     end_card_image(st, size, end_line).save(card)
@@ -587,6 +599,25 @@ def slideshow(images: list[Path], st: Style, fmt: str, out: Path, music: Path | 
     _still_clip(card, clip, size, st.paper, 2.4, zoom_in=True)
     clips.append(clip)
     return finishing.sequence(clips, out, size, crossfade, music, False)
+
+
+def video_order(slots: list[str]) -> list[str]:
+    """Order for the video, which differs from the image gallery: open on the lifestyle scene (a hook),
+    then the explaining images, and close on the product on white just before the logo."""
+    first = [k for k in ("lifestyle",) if k in slots]
+    last = [k for k in ("main",) if k in slots]
+    return first + [k for k in slots if k not in first + last] + last
+
+
+def product_focus(img: Path) -> tuple:
+    """Where the product sits in a scene image's picture area (fractions), for the opening reveal."""
+    a = np.asarray(Image.open(img).convert("L").resize((200, 200)), float)
+    a = a[:150]                                             # ignore the headline band
+    dark = a < np.percentile(a, 12)                         # velvet and key read darkest
+    ys, xs = np.where(dark)
+    if not len(xs):
+        return (0.5, 0.4)
+    return (float(np.median(xs)) / 200, float(np.median(ys)) / 200)
 
 
 def video_seconds(n_images: int, seconds: float = 3.6, crossfade: float = 0.6) -> float:
