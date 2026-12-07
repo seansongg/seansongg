@@ -515,12 +515,21 @@ def _still_clip(img: Path, out: Path, size: tuple[int, int], paper: tuple, secon
     """One image as a slow push-in (or pull-out), centred on the paper colour."""
     from . import finishing
     w, h = size
-    side = min(w, h)
     frames = int(seconds * 30)
     z = f"1+0.06*on/{frames}" if zoom_in else f"1.06-0.06*on/{frames}"
     col = "#%02x%02x%02x" % paper
-    vf = (f"scale={side * 2}:{side * 2},zoompan=z='{z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
-          f":d={frames}:s={side}x{side}:fps=30,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color={col},format=yuv420p")
+    with Image.open(img) as im:
+        iw, ih = im.size
+    if abs(iw / ih - w / h) < 0.02:
+        # same shape as the frame (end cards): zoom the whole frame, keep its proportions
+        vf = (f"scale={w * 2}:{h * 2},zoompan=z='{z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
+              f":d={frames}:s={w}x{h}:fps=30,format=yuv420p")
+    else:
+        # a square listing image: zoom it at its own shape, then centre it on the bars
+        side = min(w, h)
+        vf = (f"scale={side * 2}:{side * 2}:force_original_aspect_ratio=decrease,pad={side * 2}:{side * 2}:(ow-iw)/2:(oh-ih)/2:color={col},"
+              f"zoompan=z='{z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={side}x{side}:fps=30,"
+              f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color={col},format=yuv420p")
     finishing._run(finishing.FF + ["-loop", "1", "-i", str(img), "-vf", vf, "-t", f"{seconds:.2f}",
                                    "-c:v", "libx264", "-crf", "17", "-pix_fmt", "yuv420p", str(out)], "Image clip")
 
@@ -532,19 +541,30 @@ def _edge_colour(img: Path) -> tuple:
     return tuple(int(v) for v in np.median(edge, axis=0))
 
 
+def _trim(lg: Image.Image) -> Image.Image:
+    """Crop the empty margin around a logo (transparent, or white on a flat logo)."""
+    a = np.asarray(lg)
+    ink = a[..., 3] > 10 if a[..., 3].min() < 250 else a[..., :3].min(axis=2) < 200
+    ys, xs = np.where(ink)
+    if not len(xs):
+        return lg
+    pad = 4
+    return lg.crop((max(0, xs.min() - pad), max(0, ys.min() - pad), min(lg.width, xs.max() + pad), min(lg.height, ys.max() + pad)))
+
+
 def end_card_image(st: Style, size: tuple[int, int], line: str = "") -> Image.Image:
     w, h = size
     c = Image.new("RGB", (w, h), st.paper)
     if st.logo:
-        lw = int(min(w, h) * 0.42)
-        lg = ImageOps.exif_transpose(Image.open(st.logo)).convert("RGBA")
+        lw = int(min(w * 0.46, h * 0.72))          # big enough to read on a phone: ~880 px wide in 16:9
+        lg = _trim(ImageOps.exif_transpose(Image.open(st.logo)).convert("RGBA"))
         lg = lg.resize((lw, max(1, round(lg.height * lw / lg.width))), Image.LANCZOS)
         alpha = lg.getchannel("A") if lg.getextrema()[3][0] < 250 else \
             ImageChops.invert(lg.convert("L")).point(lambda v: min(255, int(v * 1.4)))
         c.paste(Image.new("RGB", lg.size, st.ink), ((w - lw) // 2, (h - lg.height) // 2 - (30 if line else 0)), alpha)
     if line:
         d = ImageDraw.Draw(c)
-        d.text((w // 2, h // 2 + int(min(w, h) * 0.12)), line, font=st.font("light", int(min(w, h) * 0.035)),
+        d.text((w // 2, h // 2 + int(min(w, h) * 0.16)), line, font=st.font("light", int(min(w, h) * 0.045)),
                fill=st.muted, anchor="mt")
     return c
 
