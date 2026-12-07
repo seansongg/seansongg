@@ -506,6 +506,72 @@ def layers(st: Style, headline: str, sub: str, items: list[dict], footer: str = 
     return c
 
 
+# ---------------------------------------------------------------- listing video from the image set
+
+VIDEO_FORMATS = {"16:9": (1920, 1080), "1:1": (1080, 1080)}
+
+
+def _still_clip(img: Path, out: Path, size: tuple[int, int], paper: tuple, seconds: float, zoom_in: bool) -> None:
+    """One image as a slow push-in (or pull-out), centred on the paper colour."""
+    from . import finishing
+    w, h = size
+    side = min(w, h)
+    frames = int(seconds * 30)
+    z = f"1+0.06*on/{frames}" if zoom_in else f"1.06-0.06*on/{frames}"
+    col = "#%02x%02x%02x" % paper
+    vf = (f"scale={side * 2}:{side * 2},zoompan=z='{z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
+          f":d={frames}:s={side}x{side}:fps=30,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color={col},format=yuv420p")
+    finishing._run(finishing.FF + ["-loop", "1", "-i", str(img), "-vf", vf, "-t", f"{seconds:.2f}",
+                                   "-c:v", "libx264", "-crf", "17", "-pix_fmt", "yuv420p", str(out)], "Image clip")
+
+
+def _edge_colour(img: Path) -> tuple:
+    """The colour along an image's left and right edges, so the bars beside it in 16:9 don't show a seam."""
+    a = np.asarray(Image.open(img).convert("RGB").resize((200, 200)))
+    edge = np.concatenate([a[:, :3].reshape(-1, 3), a[:, -3:].reshape(-1, 3)])
+    return tuple(int(v) for v in np.median(edge, axis=0))
+
+
+def end_card_image(st: Style, size: tuple[int, int], line: str = "") -> Image.Image:
+    w, h = size
+    c = Image.new("RGB", (w, h), st.paper)
+    if st.logo:
+        lw = int(min(w, h) * 0.42)
+        lg = ImageOps.exif_transpose(Image.open(st.logo)).convert("RGBA")
+        lg = lg.resize((lw, max(1, round(lg.height * lw / lg.width))), Image.LANCZOS)
+        alpha = lg.getchannel("A") if lg.getextrema()[3][0] < 250 else \
+            ImageChops.invert(lg.convert("L")).point(lambda v: min(255, int(v * 1.4)))
+        c.paste(Image.new("RGB", lg.size, st.ink), ((w - lw) // 2, (h - lg.height) // 2 - (30 if line else 0)), alpha)
+    if line:
+        d = ImageDraw.Draw(c)
+        d.text((w // 2, h // 2 + int(min(w, h) * 0.12)), line, font=st.font("light", int(min(w, h) * 0.035)),
+               fill=st.muted, anchor="mt")
+    return c
+
+
+def slideshow(images: list[Path], st: Style, fmt: str, out: Path, music: Path | None, work: Path,
+              seconds: float = 3.6, crossfade: float = 0.6, end_line: str = "") -> float:
+    """The listing images as a video: each one pushes in slowly, crossfades to the next, logo end card last."""
+    from . import finishing
+    size = VIDEO_FORMATS[fmt]
+    work.mkdir(parents=True, exist_ok=True)
+    clips = []
+    for i, img in enumerate(images):
+        clip = work / f"c{i}_{fmt.replace(':', 'x')}.mp4"
+        _still_clip(img, clip, size, _edge_colour(img), seconds, zoom_in=(i % 2 == 0))
+        clips.append(clip)
+    card = work / f"card_{fmt.replace(':', 'x')}.png"
+    end_card_image(st, size, end_line).save(card)
+    clip = work / f"cend_{fmt.replace(':', 'x')}.mp4"
+    _still_clip(card, clip, size, st.paper, 2.4, zoom_in=True)
+    clips.append(clip)
+    return finishing.sequence(clips, out, size, crossfade, music, False)
+
+
+def video_seconds(n_images: int, seconds: float = 3.6, crossfade: float = 0.6) -> float:
+    return n_images * seconds + 2.4 - n_images * crossfade
+
+
 # ---------------------------------------------------------------- people in scenes
 
 PEOPLE = {

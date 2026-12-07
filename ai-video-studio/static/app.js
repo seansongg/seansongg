@@ -808,6 +808,7 @@ const LK_LEVEL = { ok: 'OK', warn: 'Check', block: 'Fix', info: 'Note' };
 $('runList').addEventListener('click', e => { const b = e.target.closest('.lk-open'); if (b) openListing(b.dataset.id); });
 async function openListing(id) {
   S.lk = await api('/api/runs/' + id); S.lkSlot = S.lk.outputs.find(o => o.slot)?.slot;
+  try { S.lkVidQ = await api(`/api/runs/${id}/video/quote`); } catch { S.lkVidQ = null; }
   renderListing(); $('lkDlg').showModal();
 }
 function renderListing() {
@@ -822,6 +823,10 @@ function renderListing() {
     <button type="button" class="lk-t" data-slot="${esc(x.slot)}"><img src="${esc(x.url)}" alt=""><span><b>${i + 1}</b> ${esc(x.label.replace(/^\d+ /, ''))}</span><i class="dot d-${worst(x.checks)}"></i></button>
     <span class="lk-mv"><button type="button" data-mv="-1" aria-label="Move up">↑</button><button type="button" data-mv="1" aria-label="Move down">↓</button></span></li>`).join('');
   $('lkImg').src = o.url; $('lkCap').textContent = o.label; $('lkOne').href = o.url;
+  const vb = f._video_busy, vids = f._videos || [];
+  $('lkVidGo').disabled = !!vb;
+  $('lkVidGo').textContent = vb ? 'Making video…' : (vids.length ? 'Remake video' : 'Make video') + (S.lkVidQ ? ` · ~${Math.round(S.lkVidQ.credits)} cr` : '');
+  $('lkVid').innerHTML = vids.map(v => `<a class="linkbtn" href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.format)} video · ${esc(String(v.seconds))} s</a>`).join(' ');
   const sc = r.set_checks || [];
   $('lkSetList').innerHTML = sc.map(c => `<li class="n-${esc((LK_LEVEL[c.level] || 'Note').toLowerCase())}"><b>${esc(LK_LEVEL[c.level] || 'Note')}</b>${esc(c.text)}</li>`).join('');
   const nw = sc.filter(c => c.level === 'warn' || c.level === 'block').length;
@@ -845,8 +850,13 @@ function renderListing() {
         <span>${esc(label)}</span>${busy[k] ? '<em>Making…</em>' : `<button type="button" class="btn ghost lk-new" data-k="${esc(k)}">New picture · ~7 cr</button>`}</div>`;
     }).join('')}</div>` : '';
   clearTimeout(lkTimer);
-  if (Object.keys(busy).length && $('lkDlg').open) lkTimer = setTimeout(async () => { try { S.lk = await api('/api/runs/' + S.lk.id); renderListing(); refreshRuns(); } catch {} }, 3000);
+  if ((Object.keys(busy).length || vb) && $('lkDlg').open) lkTimer = setTimeout(async () => { try { S.lk = await api('/api/runs/' + S.lk.id); renderListing(); refreshRuns(); } catch {} }, 3000);
 }
+$('lkVidGo').onclick = async () => {
+  lkErr(''); $('lkVidGo').disabled = true;
+  try { S.lk = await post(`/api/runs/${S.lk.id}/video`, { formats: ['16:9', '1:1'], music: true }); renderListing(); }
+  catch (x) { lkErr(x.message); $('lkVidGo').disabled = false; }
+};
 function lkErr(m) { $('lkErr').textContent = m || ''; $('lkErr').hidden = !m; }
 $('lkPhone').onclick = () => { const on = !$('lkDlg').classList.toggle('phone') ? false : true; $('lkPhone').setAttribute('aria-pressed', on); $('lkPhone').textContent = on ? 'Full size' : 'Phone size'; };
 $('lkClose').onclick = () => { clearTimeout(lkTimer); $('lkDlg').close(); refreshRuns(); };

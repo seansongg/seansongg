@@ -471,3 +471,4 @@ dialog.phone .lk-stage img{width:400px;height:400px;max-width:100%;object-fit:co
 .lk-cmp img{width:100%;height:100%;object-fit:contain;min-height:0;background:#fff;border-radius:8px}
 .lk-cmpbtn{padding:0;border:0;background:none;cursor:zoom-in;display:block;width:100%}
 .lk-sc.on img{outline:2px solid var(--accent);outline-offset:2px}
+.lk-vid{display:inline-flex;gap:10px;font-size:13px;margin-right:6px}

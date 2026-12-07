@@ -1070,6 +1070,29 @@ async def run_new_scene(rid: str, key: str):
         raise HTTPException(400, str(e))
 
 
+class VideoReq(BaseModel):
+    formats: list[str] = Field(default_factory=lambda: ["16:9", "1:1"])
+    music: bool = True
+
+
+@app.post("/api/runs/{rid}/video")
+async def run_video(rid: str, req: VideoReq):
+    _run_or_404(rid)
+    try:
+        return await recipes.make_video(rid, req.formats, req.music)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/runs/{rid}/video/quote")
+def run_video_quote(rid: str):
+    run = _run_or_404(rid)
+    n = len([o for o in run["outputs"] if o.get("slot")])
+    secs = listing.video_seconds(n)
+    music = pick("music", "auto").estimate("music", {"duration": round(secs + 1)}, {}).credits
+    return {"seconds": round(secs, 1), "credits": music, "usd": round(music * RUNWAY["usd_per_credit"], 2)}
+
+
 @app.post("/api/runs/{rid}/order")
 def run_order(rid: str, req: OrderReq):
     _run_or_404(rid)

@@ -106,6 +106,7 @@
     'Use the brand look': '브랜드 룩 적용', 'Look and people in generated scenes': '생성 장면의 룩과 인물', 'Scene look': '장면 룩',
     'Added to scenes in templates, and in the Images and Video tabs when "Use the brand look" is on.': '템플릿의 장면에 들어가고, 이미지·영상 탭에서는 "브랜드 룩 적용"을 켜면 들어가요.',
     'Whole set': '세트 전체', 'Your product photo': '제품 사진', 'Generated picture': '생성된 사진', 'Generated scene': '생성된 장면', 'Compare with your product photo': '제품 사진과 비교',
+    'Make video': '영상 만들기', 'Making video…': '영상 만드는 중…', 'Remake video': '영상 다시 만들기',
     'Done': '완료', 'Running': '진행 중', 'Failed': '실패', 'OK': '통과', 'Check': '확인', 'Fix': '수정', 'Note': '참고', 'view': '보기', 'Template runs': '템플릿 실행 기록',
     // dance
     'New dance video': '새 댄스 영상',
@@ -232,6 +233,8 @@
     [/^(\d+) (Main image|Benefits|Inside view|Lifestyle|How to use|Size)$/, (m, a, b) => `${a} ${KO[b]}`],
     [/^(.*) · (\d+) images · drag to change the upload order$/, (m, a, b) => `${a} · 이미지 ${b}장 · 끌어서 올릴 순서 바꾸기`],
     [/^Still needed: (.*)$/, (m, a) => `아직 필요: ${a.split(', ').map(x => KO[x] || x).join(', ')}`],
+    [/^(Make video|Remake video) · ~(\d+) cr$/, (m, a, b) => `${KO[a]} · 약 ${b}크레딧`],
+    [/^(16:9|1:1) video · ([\d.]+) s$/, (m, a, b) => `${a} 영상 · ${b}초`],
     [/^Whole set: (\d+) to check$/, (m, a) => `세트 전체: 확인 ${a}개`],
     [/^Generated step (\d)$/, (m, a) => `생성된 ${a}단계`],
     [/^Adds: (.*)$/s, (m, a) => `추가되는 문장: ${a}`],

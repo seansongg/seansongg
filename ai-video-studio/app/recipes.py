@@ -10,6 +10,7 @@ main and the API stays the single place where inputs are checked.
 import asyncio
 import os
 import re
+import shutil
 import json
 import traceback
 import uuid
@@ -583,6 +584,73 @@ async def regenerate_scene(rid: str, key: str) -> dict:
     run["error"] = None
     _save(run)
     t = asyncio.create_task(_regen(rid, key, j["id"]))
+    _tasks.add(t)
+    t.add_done_callback(_tasks.discard)
+    return run
+
+
+LISTING_MUSIC = ("Calm, refined instrumental for a premium home product: soft felt piano, warm analog pads, "
+                 "gentle pulse, 85 BPM, understated and hopeful, no vocals")
+
+
+async def _make_video(rid: str, formats: list[str], music_job: str | None) -> None:
+    run = get_run(rid)
+    f = run["fields"]
+    try:
+        music = None
+        if music_job:
+            waited = 0
+            while waited < 900:
+                j = store.get_job(music_job)
+                if j["status"] in ("succeeded", "failed", "cancelled"):
+                    break
+                await asyncio.sleep(POLL)
+                waited += POLL
+            if j["status"] == "succeeded":
+                music = Path(assets.get(j["inputs"]["result_asset"]["id"])["path"])
+        brand, logo = ACT["brand"]()
+        st = _style(brand, logo)
+        imgs = [Path(assets.get(o["asset"])["path"]) for o in run["outputs"] if o.get("slot") and o.get("asset")]
+        vids = []
+        for fmt in formats:
+            fd, tmp = tempfile.mkstemp(suffix=".mp4")
+            os.close(fd)
+            work = Path(tempfile.mkdtemp())
+            secs = await asyncio.to_thread(listing.slideshow, imgs, st, fmt, Path(tmp), music, work,
+                                           3.6, 0.6, f.get("video_end_line", ""))
+            shutil.rmtree(work, ignore_errors=True)
+            a = assets.register(Path(tmp), origin=f"run:{rid}")
+            vids.append({"format": fmt, "url": a["url"], "asset": a["id"], "seconds": round(secs, 1)})
+        run = get_run(rid)
+        run["fields"]["_videos"] = vids
+        run["fields"].pop("_video_busy", None)
+        if music_job and not music:
+            run["error"] = "The music didn't come through, so the video is silent."
+        _save(run)
+    except Exception as e:  # noqa: BLE001 - report on the run instead of losing it
+        run = get_run(rid)
+        run["fields"].pop("_video_busy", None)
+        run["error"] = f"Video failed: {e}"[:400]
+        _save(run)
+        traceback.print_exc()
+
+
+async def make_video(rid: str, formats: list[str], with_music: bool = True) -> dict:
+    """Turn the listing's images into a short video (local), with a generated music bed (~6 credits)."""
+    run = get_run(rid)
+    if run["recipe"] != "amazon_listing" or not any(o.get("slot") for o in run["outputs"]):
+        raise ValueError("This run has no listing images yet.")
+    formats = [x for x in formats if x in listing.VIDEO_FORMATS] or ["16:9"]
+    n = len([o for o in run["outputs"] if o.get("slot")])
+    music_job = None
+    if with_music:
+        j = await ACT["audio"]("music", prompt=LISTING_MUSIC, duration=round(listing.video_seconds(n) + 1),
+                               instrumental=True, project_code=run["fields"].get("project_code", ""))
+        music_job = j["id"]
+    run["fields"]["_video_busy"] = True
+    run["error"] = None
+    _save(run)
+    t = asyncio.create_task(_make_video(rid, formats, music_job))
     _tasks.add(t)
     t.add_done_callback(_tasks.discard)
     return run
