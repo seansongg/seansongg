@@ -563,3 +563,25 @@ def test_a_camera_move_clip_is_rendered_at_the_asked_shape_and_length(tmp_path):
     still.render(tmp_path / "s.png", tmp_path / "c.mp4", "720:1280", 3, "Push in", [0.196, 0.524, 0.75, 0.676])
     m = media.probe(tmp_path / "c.mp4")
     assert (m["width"], m["height"]) == (720, 1280) and abs(m["seconds"] - 3) < 0.15
+
+
+def test_direction_catches_the_slideshow_storyboard_and_passes_a_preset():
+    """The first free film looked cheap: three same-distance shots of one box, the product 8% of the frame, and
+    dissolves between look-alike frames (2026-12-08). The assistant wrote those shots."""
+    from app import direction, recipes
+    weak = recipes.parse_shots(
+        "The closed grey key box on a hallway console, morning light // Static\n"
+        "On the same oak console, the open grey key box with a car key inside // Static\n"
+        "Close view of the front of the closed grey key box on the console // Static")
+    notes = direction.check(weak, [[0.196, 0.524, 0.75, 0.676], None, None])
+    text = " ".join(n["text"] for n in notes)
+    assert "same distance" in text and "Shots 1 and 2" in text and "only 8% of the frame" in text
+    for key in direction.PRESETS:
+        f = direction.fill(key, "grey suede key box", {"facts": ["Latch: two flat chrome halves"]})
+        shots = recipes.parse_shots(f["shots"])
+        assert not [n for n in direction.check(shots, None, f["look"]) if n["level"] == "warn"], key
+        assert not any(recipes.shot_warnings(s["text"]) for s in shots), key        # no hand actions video gets wrong
+    assert "latch" in direction.fill("premium", "box", {"facts": ["Latch: two flat chrome halves"]})["shots"]
+    run_f = {"product_name": "box", "product_photo": None, "_shots": [{"text": "Macro detail: the latch", "camera": "Static"}]}
+    assert "Macro framing" in recipes._keyframe_prompt(0, run_f, {})
+    assert recipes.FILM_CUT == 0

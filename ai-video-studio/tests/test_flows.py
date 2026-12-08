@@ -807,3 +807,18 @@ def test_a_storyboard_can_be_animated_for_free_with_camera_moves_on_the_stills(c
     v = run["fields"]["_shots"][0]["videos"][0]
     j = store.get_job(v["job"])
     assert j["provider"] == "still" and j["est_credits"] == 0 and v["vcheck"]["verdict"]
+
+
+def test_direction_presets_fill_the_form_and_the_storyboard_shows_direction_notes(client, photos):
+    p = client.get("/api/direction/presets").json()
+    assert {x["id"] for x in p} >= {"premium", "reveal"}
+    f = client.post("/api/direction/fill", json={"preset": "premium", "product_name": "grey key box"}).json()
+    assert f["shots"].count("\n") == 3 and "light" in f["look"]
+    assert client.post("/api/direction/check", json={"shots": f["shots"], "look": f["look"]}).json()["notes"] == []
+    weak = "The box on a console // Static\nThe box on a console again // Static\nThe box once more // Static"
+    notes = client.post("/api/direction/check", json={"shots": weak}).json()["notes"]
+    assert any("same distance" in n["text"] for n in notes)
+    rid = wait_run(client, client.post("/api/templates/storyboard_film/run", json={"fields": {
+        "product_photo": photos["product"]["id"], "product_name": "grey key box", "project_code": "TEST",
+        "shots": weak, "shot_seconds": "4"}}).json()["id"])["id"]
+    assert any("same distance" in n["text"] for n in client.get(f"/api/runs/{rid}").json()["direction"])

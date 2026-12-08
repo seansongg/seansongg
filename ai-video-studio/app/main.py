@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import approvals, assets, boards, motion_stats, reframe, router, voice, checks, finishing, lessons, listing, media, metrics, mixing, products, recipes, regions, store, worker
+from . import approvals, assets, boards, direction, motion_stats, reframe, router, voice, checks, finishing, lessons, listing, media, metrics, mixing, products, recipes, regions, store, worker
 from . import review as picreview
 from .config import BRAND, DATA, INPUTS, OUTPUTS, ROOT, RUNWAY, TASKS
 from .providers import PROVIDERS, pick
@@ -522,6 +522,42 @@ async def job_motion_check(jid: str, req: MotionReq):
     inputs.update(await asyncio.to_thread(worker.motion_check, j2, raw))
     store.update_job(jid, inputs=json.dumps(inputs))
     return store.get_job(jid)
+
+
+class DirFillReq(BaseModel):
+    preset: str
+    product_name: str = Field("", max_length=200)
+    product_card: str | None = None
+    place: str = Field("", max_length=200)
+
+
+class DirCheckReq(BaseModel):
+    shots: str = Field("", max_length=4000)
+    look: str = Field("", max_length=2000)
+
+
+@app.get("/api/direction/presets")
+def direction_presets():
+    return direction.presets()
+
+
+@app.post("/api/direction/fill")
+def direction_fill(req: DirFillReq):
+    """A preset's shots and look, filled with this product and its distinctive part. Free."""
+    try:
+        return direction.fill(req.preset, req.product_name, products.get(req.product_card) if req.product_card else None, req.place)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.post("/api/direction/check")
+def direction_check(req: DirCheckReq):
+    """Direction notes for shots being written, before any still is made. Free."""
+    try:
+        shots = recipes.parse_shots(req.shots)
+    except ValueError as e:
+        return {"notes": [{"level": "warn", "shot": None, "text": str(e), "fix": ""}]}
+    return {"notes": direction.check(shots, None, req.look)}
 
 
 class ClipVerdictReq(BaseModel):

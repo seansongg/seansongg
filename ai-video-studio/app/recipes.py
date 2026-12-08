@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 import tempfile
 from pathlib import Path
 
-from . import aplus, assets, locate, media, motion_stats, perf, reframe, voice, lessons, listing, products, regions, review, social, store, metrics
+from . import aplus, assets, direction, locate, media, motion_stats, perf, reframe, voice, lessons, listing, products, regions, review, social, store, metrics
 from .config import OUTPUTS
 from .providers.audio import DUB_LANGS
 
@@ -514,7 +514,8 @@ SHOT_RULES = [
     (r"\b(hang\w*|dangl\w*|undone|unfastened|loose)\b",
      "Describing loose or hanging hardware makes the model invent it (a hanging U-shaped loop, 2026-12-08). Say what "
      "happens and let the open-product photo show the hardware."),
-    (r"\bclos\w*\b.{0,40}\b(fasten\w*|lock\w*|latch\w*|clasp\w*)\b",
+    # the verb only: "close-up of the latch" and "closed, latch fastened" describe one moment (2026-12-08)
+    (r"\b(closes|closing|close (the|its|it))\b.{0,40}\b(fasten\w*|lock\w*|latch\w*|clasp\w*)\b",
      "One still can't both close and fasten: it shows a half-closed lid with the latch done up. Make the still the "
      "closed lid, the latch already fastened, the hand resting on it (a clip can't animate the press either)."),
     (r"\b(then|after that|and then|before)\b",
@@ -598,6 +599,8 @@ def _keyframe_prompt(i: int, f: dict, brand: dict) -> str:
     card = products.get(f.get("product_card"))
     head = (f"The opening frame of a film shot, one single photograph, no text: {sh['text']} It shows the {name}, "
             f"exactly the product in the reference, composed so the camera can move ({sh['camera'].lower()}).")
+    if fr := direction.framing(sh["text"]):      # without a size every still came out the same mid-shot (2026-12-08)
+        head += " " + fr
     state = shot_state(sh["text"])
     main_open = f.get("product_photo") in {p["asset"] for p in _state_photos(card, "open")}
     if state == "closed":
@@ -860,6 +863,9 @@ FREE_WHY = ("Free: the approved still is moved like a camera, so the product can
             "moves by itself.")
 
 
+FILM_CUT = 0.0          # storyboard films are joined with straight cuts
+
+
 def _shot_route(f: dict, sh: dict) -> dict:
     """The model for one shot, chosen from what it needs (app/router.py). Falls back to the default model."""
     secs = int(f.get("shot_seconds") or 5)
@@ -974,7 +980,8 @@ async def assemble(rid: str) -> dict:
     if missing:
         raise ValueError("Pick a clip for shot " + ", ".join(map(str, missing)) + " first.")
     fmt = {"Vertical 9:16": "9:16", "Square 1:1": "1:1", "Wide 16:9": "16:9"}.get(f.get("ratio") or "Vertical 9:16", "9:16")
-    j = await ACT["sequence"]([sh["video"] for sh in shots], fmt, 0.3, f.get("project_code", ""))
+    # cuts, not dissolves: a dissolve between two similar frames reads as a mistake (2026-12-08)
+    j = await ACT["sequence"]([sh["video"] for sh in shots], fmt, FILM_CUT, f.get("project_code", ""))
     with _run_lock(rid):
         run = get_run(rid)
         run["fields"]["_film"] = j["id"]
@@ -1035,7 +1042,7 @@ def _film_path(run: dict) -> list | None:
             return None
         secs = media.probe(OUTPUTS / j["output_path"]).get("seconds") or 0
         clips.append({"seconds": secs, "track": (j["inputs"].get("vcheck") or {}).get("track")})
-    return reframe.film_path(clips, 0.3)
+    return reframe.film_path(clips, FILM_CUT)
 
 
 def _job_path(j: dict, depth: int = 0) -> list | None:
@@ -1900,6 +1907,8 @@ def get_run(rid: str) -> dict:
             sh["take_urls"] = [{"asset": a_, "url": assets.get(a_)["url"], "review": review.get(a_)} for a_ in sh.get("takes", [])]
             sh["box"] = review.marked_box(sh.get("key"))
             sh["box_by"] = review.box_source(sh.get("key"))
+        shots_ = (d["fields"] or {}).get("_shots") or []
+        d["direction"] = direction.check(shots_, [sh.get("box") for sh in shots_], (d["fields"] or {}).get("look") or "")
     if d.get("recipe") == "ad_batch":
         try:
             d["perf"] = perf_view(d)
@@ -2639,8 +2648,12 @@ RECIPES = {
             {"id": "product_photo", "type": "image", "label": "Product photo (real photo, plain background)", "required": True},
             {"id": "product_name", "type": "text", "label": "What the product is", "placeholder": "a grey suede signal-blocking key box", "required": True},
             {"id": "product_card", "type": "product", "label": "Product card (real parts, facts, what never to show)"},
+            {"id": "direction", "type": "direction", "label": "Start from a direction preset"},
             {"id": "shots", "type": "textarea", "label": "Shots, one per line: what happens // camera move", "required": True,
-             "placeholder": "The closed box on a hallway console, morning light // Push in\nA hand drops the car key inside // Static\nThe lid closes and the latch clicks shut // Orbit left"},
+             # the old example asked for a dropped key and a latch clicking shut: the two things video gets wrong
+             "placeholder": "Wide shot: the closed box on a hallway console, soft window light from the side // Push in\n"
+                            "Macro detail: extreme close-up of the latch, crisp, shallow depth of field // Static\n"
+                            "Hero shot: the box centred and large, background in soft shadow // Pull back"},
             {"id": "ratio", "type": "select", "label": "Frame", "options": list(SHOT_RATIOS)},
             {"id": "shot_seconds", "type": "select", "label": "Seconds per shot", "options": ["5", "4", "8"]},
             {"id": "people", "type": "people", "label": "People in the shots"},
@@ -2650,7 +2663,7 @@ RECIPES = {
             {"id": "product", "title": "Product", "hint": "The real photo and card keep the product right in every still.",
              "fields": ["product_photo", "product_name", "product_card"]},
             {"id": "shots", "title": "Shots", "hint": "Camera moves: " + ", ".join(CAMERA) + ".",
-             "fields": ["shots", "ratio", "shot_seconds"]},
+             "fields": ["direction", "shots", "ratio", "shot_seconds"]},
             {"id": "look", "title": "Look and people", "fields": ["people", "look"]},
         ],
         "run": run_storyboard,

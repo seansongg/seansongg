@@ -697,6 +697,9 @@ function pickTpl(id) {
     if (f.type === 'langs') return `<fieldset class="langs" data-id="${f.id}"><legend class="sub">${esc(f.label)}${req}</legend>${Object.entries(langs).map(([k, v]) => `<label class="switch tiny"><input type="checkbox" value="${esc(k)}"><span>${esc(v)}</span></label>`).join('')}</fieldset>`;
     if (f.type === 'people') return `<div class="people"><p class="sub"><b>${esc(f.label)}</b> <span class="ppl-sum">…</span> <button type="button" class="linkbtn ppl-edit">Change in brand kit</button></p>
       <textarea rows="2" data-id="${f.id}" placeholder="Only for this run, e.g. a man in his 30s, refined, neutral styling"></textarea></div>`;
+    if (f.type === 'direction') return `<div class="direction"><p class="sub"><b>${esc(f.label)}</b> <span class="dir-what"></span></p>
+      <span class="inline gap"><select class="dir-preset"></select><input class="dir-place" placeholder="Where (optional), e.g. a hallway console"><button type="button" class="btn ghost dir-fill">Fill the shots and look</button></span>
+      <ul class="notes dir-notes"></ul></div>`;
     if (f.type === 'languages') return `<div class="langlines" data-id="${f.id}"><p class="sub">${esc(f.label)}</p><ul></ul><button type="button" class="linkbtn addlang">+ Add a language</button><template>${langOpts}</template></div>`;
     return `<label>${esc(f.label)}${req}<input data-id="${f.id}" placeholder="${esc(f.placeholder || '')}"></label>`;
   };
@@ -715,8 +718,41 @@ function pickTpl(id) {
   }).join('');
   renderPeople();
   loadScenePick();
+  loadDirection();
   tplQuote();
 }
+/* direction: presets to start from, and notes on the shots as they are written (free) */
+async function loadDirection() {
+  const box = $('tplFields').querySelector('.direction'); if (!box) return;
+  try { S.dirPresets = S.dirPresets || await api('/api/direction/presets'); } catch { return; }
+  box.querySelector('.dir-preset').innerHTML = S.dirPresets.map(p => `<option value="${esc(p.id)}">${esc(p.title)}</option>`).join('');
+  const what = () => { box.querySelector('.dir-what').textContent = (S.dirPresets.find(p => p.id === box.querySelector('.dir-preset').value) || {}).what || ''; };
+  box.querySelector('.dir-preset').onchange = what; what();
+  dirCheck();
+}
+const dirNotes = notes => notes.map(n => `<li class="n-${n.level === 'warn' ? 'warn' : n.level === 'info' ? 'check' : 'check'}"><b>${n.shot ? esc('Shot ' + n.shot) : esc('Direction')}</b><span><span>${esc(n.text)}</span>${n.fix ? `<br><small class="sub">${esc(n.fix)}</small>` : ''}</span></li>`).join('');
+let dirT;
+function dirCheck() {
+  clearTimeout(dirT);
+  dirT = setTimeout(async () => {
+    const box = $('tplFields').querySelector('.direction'); if (!box) return;
+    const shots = $('tplFields').querySelector('[data-id="shots"]')?.value || '', look = $('tplFields').querySelector('[data-id="look"]')?.value || '';
+    if (!shots.trim()) { box.querySelector('.dir-notes').innerHTML = ''; return; }
+    try { const r = await post('/api/direction/check', { shots, look }); box.querySelector('.dir-notes').innerHTML = r.notes.length ? dirNotes(r.notes) : '<li class="n-ok"><b>Direction</b><span>The shots vary in size, show a detail and end on the product.</span></li>'; } catch {}
+  }, 400);
+}
+$('tplFields').addEventListener('input', e => { if (e.target.matches('[data-id="shots"], [data-id="look"]')) dirCheck(); });
+$('tplFields').addEventListener('click', async e => {
+  if (!e.target.classList.contains('dir-fill')) return;
+  const box = e.target.closest('.direction'), v = tplValues();
+  const sh = $('tplFields').querySelector('[data-id="shots"]'), lk = $('tplFields').querySelector('[data-id="look"]');
+  if (sh.value.trim() && !confirm((window.studioLang?.t || (x => x))('Replace the shots and look you wrote with the preset?'))) return;
+  try {
+    const r = await post('/api/direction/fill', { preset: box.querySelector('.dir-preset').value, product_name: v.product_name || '', product_card: v.product_card || null, place: box.querySelector('.dir-place').value.trim() });
+    sh.value = r.shots; sh.rows = Math.max(sh.rows, r.shots.split('\n').length + 1); if (lk) lk.value = r.look;
+    dirCheck(); tplQuote();
+  } catch (x) { box.querySelector('.dir-notes').innerHTML = `<li class="n-warn"><b>Direction</b><span>${esc(x.message)}</span></li>`; }
+});
 async function loadScenePick() {
   const fs = $('tplFields').querySelector('.scene-pick'); if (!fs) return;
   let sc = []; try { sc = await api('/api/scenes'); } catch {}
@@ -1931,6 +1967,7 @@ async function openStoryboard(id) {
 async function renderStoryboard() {
   const r = S.sb, f = r.fields, shots = f._shots || [], kb = f._kbusy || {};
   $('sbSub').textContent = `${shots.filter(s => s.approved).length} of ${shots.length} stills approved · ${shots.filter(s => s.video).length} clip(s) picked`;
+  $('sbDir').innerHTML = dirNotes(r.direction || []);
   $('sbGaps').innerHTML = (r.card_gaps || []).map(g => `<li class="n-check"><b>Card</b><span>${esc(g)}<br><button type="button" class="linkbtn prod-manage">Edit card</button></span></li>`).join('');
   $('sbShots').innerHTML = shots.map((sh, i) => {
     const vids = sh.videos || [];

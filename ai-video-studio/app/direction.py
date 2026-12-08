@@ -1,0 +1,164 @@
+"""Direction: shots that make a film, not three copies of one picture.
+
+The first free film (2026-12-08) looked cheap for reasons no model fixes: three shots at the same distance and
+angle of the same box, the product small in a tall frame with empty wall around it, flat light, a hand in only
+the first shot, and dissolves between near-identical frames that read like mistakes. The assistant wrote those
+shots. So a storyboard is now checked for direction before stills are made, presets give a sound structure to
+start from, and shots are joined with cuts.
+
+- shot size from the words: wide, medium, close, detail (macro), hero
+- checks: sizes vary, no two neighbours look alike, a close-up of what makes the product special, the film
+  ends on the product, the product is big enough in its still, people are consistent, light is directed
+- presets: a shot list and a look, filled with the product's name and its distinctive part
+"""
+import re
+
+SIZES = [   # order matters: the first match wins
+    ("detail", r"\b(macro|detail|extreme close[- ]?up|texture|up close on)\b"),
+    ("hero", r"\b(hero|packshot|pack shot|end (card|frame)|final shot)\b"),
+    ("close", r"\b(close[- ]?up|close view|close shot|close on|tight shot)\b"),
+    ("wide", r"\b(wide|establishing|full view|whole room|in (the|its) (room|setting))\b"),
+    ("medium", r"\b(medium|mid[- ]?shot|waist)\b"),
+]
+LABEL = {"wide": "Wide", "medium": "Medium", "close": "Close-up", "detail": "Macro detail", "hero": "Hero"}
+FRAMING = {
+    "wide": "Wide framing: the product sits in its setting, about a third of the frame's width, with room around it.",
+    "medium": "Medium framing: the product fills about half of the frame's width.",
+    "close": "Close framing: the product fills most of the frame; little background.",
+    "detail": "Macro framing: only the named part fills the frame, crisp, with a shallow depth of field.",
+    "hero": "Hero framing: the product centred and large, about two-thirds of the frame's width, on a simple background.",
+}
+MIN_SHARE = {"medium": 0.15, "close": 0.30, "hero": 0.25, "detail": 0.30}   # product box area / frame
+LIGHT = re.compile(r"\b(light|lit|lighting|shadow|sun|window|backlit|rim|glow|golden hour|softbox)\b", re.I)
+PERSON = re.compile(r"\b(hands?|fingers?|arms?|man|woman|person|someone)\b", re.I)
+PARTS = ("latch", "clasp", "zip", "zipper", "buckle", "stitching", "logo", "handle", "strap", "lid", "button", "cap",
+         "hinge", "texture", "grain", "seam", "edge")
+
+
+def shot_size(text: str) -> str | None:
+    for name, rx in SIZES:
+        if re.search(rx, text or "", re.I):
+            return name
+    return None
+
+
+def framing(text: str) -> str:
+    s = shot_size(text)
+    return FRAMING[s] if s else ""
+
+
+def check(shots: list[dict], boxes: list | None = None, look: str = "") -> list[dict]:
+    """Direction notes for a storyboard: [{level, shot (1-based or None), text, fix}]. shots: [{text, camera}];
+    boxes: the product's marked box on each shot's still (fractions), where known."""
+    out = []
+    n = len(shots)
+    sizes = [shot_size(s["text"]) or "medium" for s in shots]
+    stated = [shot_size(s["text"]) for s in shots]
+    if n >= 3 and len(set(sizes)) < 3:
+        out.append({"level": "warn", "shot": None,
+                    "text": f"The shots are nearly all the same distance ({', '.join(LABEL[s] for s in sizes)}). The same "
+                            "picture repeated reads as a slideshow, not a film.",
+                    "fix": "Vary the distance: open wide, go closer, show a macro detail, end on a hero shot. Start each "
+                           "line with the size (\"Wide shot:\", \"Close-up:\", \"Macro detail:\", \"Hero shot:\")."})
+    for i in range(1, n):
+        if sizes[i] == sizes[i - 1] and shots[i]["camera"] == shots[i - 1]["camera"]:
+            out.append({"level": "warn", "shot": i + 1,
+                        "text": f"Shots {i} and {i + 1} are the same size with the same camera move: the cut between "
+                                "them will look like a jump.",
+                        "fix": "Change the distance or the angle of one of them (closer, lower, from the side)."})
+    if n >= 3 and not {"close", "detail"} & set(sizes):
+        out.append({"level": "warn", "shot": None,
+                    "text": "No close-up of what makes the product special: premium films linger on material and "
+                            "hardware.",
+                    "fix": "Add a \"Macro detail:\" shot of the part that sells it (the latch, the suede, the stitching)."})
+    if n >= 2 and sizes[-1] not in ("hero", "close", "detail"):
+        out.append({"level": "check", "shot": n,
+                    "text": "The film doesn't end on the product.",
+                    "fix": "End with a \"Hero shot:\" of the product, large and centred, where the name or offer can go."})
+    for i, b in enumerate(boxes or []):
+        if not b or i >= n:
+            continue
+        share = (b[2] - b[0]) * (b[3] - b[1])
+        want = MIN_SHARE.get(sizes[i])
+        if want and share < want:
+            out.append({"level": "warn", "shot": i + 1,
+                        "text": f"The product takes only {share:.0%} of the frame in shot {i + 1} "
+                                f"({LABEL[sizes[i]].lower()} shots need about {want:.0%} or more); the rest is background.",
+                        "fix": "Make the still again closer, or say the size at the start of the line."})
+    people = [bool(PERSON.search(s["text"])) for s in shots]
+    if n >= 3 and 0 < sum(people) < n and sum(people) == 1:
+        k = people.index(True) + 1
+        out.append({"level": "check", "shot": k,
+                    "text": f"A person appears only in shot {k}; one shot with a hand among product-only shots looks "
+                            "like a different film.",
+                    "fix": "Keep the same person through several shots, or none at all."})
+    if not LIGHT.search(look or "") and not any(LIGHT.search(s["text"]) for s in shots):
+        out.append({"level": "check", "shot": None,
+                    "text": "Nothing says how the light falls; flat, even light is what makes a product look cheap.",
+                    "fix": "Use a preset's look, or describe one directed light (\"soft window light from the side, "
+                           "falling into shadow\")."})
+    if not [s for s in stated if s]:
+        out.append({"level": "info", "shot": None,
+                    "text": "No shot says its size, so each is treated as a medium shot.",
+                    "fix": "Start each line with its size, or start from a preset."})
+    return out
+
+
+PRESETS = {
+    "premium": {
+        "title": "Premium product (4 shots)",
+        "what": "Wide in its place, medium with raking light, a macro of what makes it special, a hero shot to end on.",
+        "look": ("Premium product film: one soft key light from the side falling off into gentle shadow, shallow depth "
+                 "of field, clean uncluttered surfaces, a muted natural palette, nobody in the shot, no text."),
+        "shots": [
+            ("Wide shot: the {product} on {place}, soft window light from the side, calm and uncluttered", "Push in"),
+            ("Medium shot: the {product} fills half of the frame, light raking across its surface", "Slide sideways"),
+            ("Macro detail: extreme close-up of the {part}, its material and edges crisp, shallow depth of field", "Static"),
+            ("Hero shot: the {product} centred and large, the background falling into soft shadow", "Pull back"),
+        ],
+    },
+    "reveal": {
+        "title": "Reveal (3 shots)",
+        "what": "Close on the closed product, the inside revealed, a hero shot.",
+        "look": ("Quiet reveal: low warm side light, deep soft shadows, the product glowing out of a dark background, "
+                 "shallow depth of field, no text."),
+        "shots": [
+            ("Close-up: the closed {product} emerging from soft shadow, a line of warm light along its edge", "Push in"),
+            ("Medium shot: the {product} open, its inside lit softly from above", "Tilt up"),
+            ("Hero shot: the {product} centred and large, warm light, dark background", "Pull back"),
+        ],
+    },
+    "lifestyle": {
+        "title": "In its place (4 shots)",
+        "what": "The room, the product in use without fiddly hand actions, a detail, a hero shot.",
+        "look": ("Lifestyle film: morning window light from the side, a tidy real home, natural colours, shallow depth "
+                 "of field, no text."),
+        "shots": [
+            ("Wide shot: {place}, the {product} in its spot, morning light", "Push in"),
+            ("Medium shot: a hand resting still on the closed {product}, the same person's sleeve and watch", "Static"),
+            ("Macro detail: extreme close-up of the {part}, crisp, shallow depth of field", "Slide sideways"),
+            ("Hero shot: the {product} centred and large, nobody in the shot", "Pull back"),
+        ],
+    },
+}
+
+
+def part_of(card: dict | None, product: str = "product") -> str:
+    """The part worth a macro shot, from the product card's facts; otherwise the product's own surface."""
+    facts = " ".join((card or {}).get("facts") or []).lower()
+    return next((p for p in PARTS if re.search(rf"\b{p}\b", facts)), f"{product}'s surface")
+
+
+def fill(preset: str, product: str, card: dict | None = None, place: str = "") -> dict:
+    p = PRESETS.get(preset)
+    if not p:
+        raise ValueError("Unknown preset.")
+    name = (product or "product").strip()
+    vals = {"product": name, "part": part_of(card, name),
+            "place": (place or "a clean oak console in a bright hallway").strip()}
+    lines = [f"{t.format(**vals)} // {cam}" for t, cam in p["shots"]]
+    return {"shots": "\n".join(lines), "look": p["look"], "title": p["title"]}
+
+
+def presets() -> list[dict]:
+    return [{"id": k, "title": v["title"], "what": v["what"]} for k, v in PRESETS.items()]
