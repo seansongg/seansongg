@@ -558,3 +558,22 @@ dialog.phone .lk-stage img{width:400px;height:400px;max-width:100%;object-fit:co
 .rv.diff{background:var(--warn-bg,#fff3cd);color:var(--warn,#8a5a00)}
 #setDlg .take-wrap{grid-template-rows:auto auto 1fr auto}
 #setSum:empty{display:none}
+
+.q-wrap{display:flex;flex-direction:column;gap:14px;height:100%;padding:16px 20px;overflow:auto}
+.q-wrap header{justify-content:space-between;align-items:start}
+.q-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
+.q-tile{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px}
+.q-tile b{display:block;font-size:26px;font-variant-numeric:tabular-nums}
+.q-tile span{font-size:12px;color:var(--muted)}
+.q-cols{display:grid;grid-template-columns:1fr 1.4fr;gap:20px}
+.q-list{margin:0;padding-left:18px;font-size:13px;display:flex;flex-direction:column;gap:6px}
+.q-new{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.q-keys{display:flex;gap:10px;font-size:13px}
+.q-keys label{display:flex;flex-direction:row;gap:4px;align-items:center;margin:0}
+.q-keys{align-self:center}
+.q-bar{display:inline-block;height:8px;border-radius:4px;background:var(--accent);vertical-align:middle;margin:0 6px}
+.judge-head{display:flex;gap:12px;align-items:center;font-size:13px}
+.judge-head img{width:96px;height:96px;object-fit:contain;background:#fff;border-radius:8px}
+.judge-btns{display:flex;gap:6px}
+.judge-btns .on{outline:2px solid var(--accent)}
+@media(max-width:900px){.q-cols{grid-template-columns:1fr}}

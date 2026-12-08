@@ -24,6 +24,13 @@ keep everything outside the mask, failed pictures never replace the one in use, 
 picked, Undo works, reports become lessons, ad words never cover the product, overlapping edits don't undo
 each other, videos are fully rendered, a set check marks the picture that differs and drops the mark once it is replaced. On the Mac: double-click `check-mac.command` after an update.
 
+## Measuring it
+**Quality** (top of the app) counts every picture made, fixed, undone, reported or checked: usable on the first
+try, usable in the end, tries and fixes per picture, credits per usable picture, the commonest mistakes and how
+reported lessons hold up. **Studio vs a general tool** makes the same pictures with and without what the studio
+knows (card, lessons, person for the set) and has a person judge them blind; which way made which shows only
+once every picture is judged. Experiment pictures never go into a listing.
+
 ## Incident log
 
 | Date | What happened | Root cause | What stops it now |
@@ -51,3 +58,4 @@ each other, videos are fully rendered, a set check marks the picture that differ
 | 2026-12-08 | A new-scene request was refused (nothing charged) | Prompt parts (look, people, lesson guards, person reference, product card) added up to 3229 characters, past the 3000 limit | Shorter guard wording; prompts are built within a budget that drops the least important parts first, never the step, product facts or person; test with an oversized card |
 | 2026-12-08 | Regenerated key-in scene (B): latch loop standing up like a handle on the open lid, bright white lining (real one is champagne gold), a different table and sleeve from the rest of the set | The card had only a closed-latch photo and no lining colour, so the model guessed the open state and the inside; the person reference carried the person but not the room; the review never compared scenes with each other | Card checks list what pictures would guess at (no open-state photo when steps open the box, no inside colour, no size) on the card and the run; lesson `open-state`; the person reference now also asks for the same room, table and light; the review gets the person reference and a `same-person` check (person, watch, sleeves, setting) |
 | 2026-12-08 | Set consistency: different sleeves, tables and watches across one listing were found only by the user | Each picture was checked alone, never next to the others | **Compare the whole set** on the listing review: every picture side by side with the person for the set; with Claude, one check (~$0.12) marks each picture that differs and why; the mark shows on the picture and in Whole set until that picture is replaced |
+| 2026-12-08 | First quality-dashboard test hung | Saving an experiment held a lock while logging an event, which waits for the same lock | Separate locks for the event log and experiments; the blind-experiment test runs the whole flow |

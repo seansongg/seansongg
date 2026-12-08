@@ -224,3 +224,25 @@ def test_set_check_marks_the_odd_picture_and_goes_stale_when_it_changes(client, 
     r = client.get(f"/api/runs/{rid}").json()
     assert r["set_review"]["stale"] and "step1" in r["set_review"]["changed"]
     assert not any("Step 2 doesn't match" in c["text"] for c in r["set_checks"])
+
+
+def test_blind_experiment_hides_the_way_until_judged_and_changes_nothing_in_use(client, photos):
+    """Studio vs plain must be judged blind, and test pictures must never slip into the listing."""
+    run = _listing(client, photos)
+    rid, before = run["id"], dict(run["fields"]["_scenes"])
+    r = client.post("/api/experiments", json={"rid": rid, "keys": ["step0"], "per_arm": 2})
+    assert r.status_code == 200, r.text
+    eid = r.json()["id"]
+    e = wait_until(lambda: (lambda x: x if x["ready"] == 4 else None)(client.get(f"/api/experiments/{eid}").json()))
+    assert all("arm" not in i for i in e["items"]) and not e["revealed"]
+    assert recipes.get_run(rid)["fields"]["_scenes"] == before
+    studio = recipes._scene_prompt("step0", recipes.get_run(rid)["fields"], recipes.ACT["brand"]()[0])
+    plain = recipes._plain_prompt("step0", recipes.get_run(rid)["fields"], recipes.ACT["brand"]()[0])
+    assert "Known mistakes" in studio and "Known mistakes" not in plain
+    for i in e["items"]:
+        e = client.post(f"/api/experiments/{eid}/judge", json={"n": i["n"], "usable": i["n"] % 2 == 0}).json()
+    assert e["revealed"] and {i["arm"] for i in e["items"]} == {"studio", "plain"}
+    assert e["result"]["studio"]["pictures"] == 2 and e["result"]["plain"]["pictures"] == 2
+    assert e["result"]["studio"]["usable"] + e["result"]["plain"]["usable"] == 2
+    q = client.get("/api/quality").json()
+    assert any(x["id"] == eid for x in q["experiments"])

@@ -86,7 +86,19 @@
     'Download this image': '이 이미지 다운로드',
     'New picture · ~7 cr': '새 사진 · 약 7크레딧',
     'Making…': '만드는 중…',
-    'Fix part': '부분 수정', 'Compare the whole set': '세트 전체 비교', 'Compare the set': '세트 비교', 'Differs from set': '세트와 다름',
+    'Fix part': '부분 수정', 'Quality': '품질', 'Pictures made': '만든 사진', 'Usable on the first try': '첫 시도에 바로 사용',
+    'Usable in the end': '최종 사용 가능', 'Tries per picture': '사진당 시도 횟수', 'Fixes per picture': '사진당 부분 수정',
+    'Credits per usable picture': '쓸 수 있는 사진 1장당 크레딧', 'Commonest mistakes': '자주 나온 실수', 'Lessons since they were added': '교훈 추가 이후',
+    'Studio vs a general tool': '우리 스튜디오 vs 일반 도구', 'Listing': '리스팅', 'Pictures each way': '방식별 사진 수', 'Start': '시작',
+    'None recorded yet.': '아직 기록이 없어요.', 'No reported lessons yet.': '신고된 교훈이 아직 없어요.', 'No experiments yet.': '아직 실험이 없어요.',
+    'Judge the pictures': '사진 판정', 'Make an Amazon listing first; experiments use its product photo and steps.': '먼저 아마존 리스팅을 만드세요. 실험은 그 제품 사진과 단계를 씁니다.', 'Usable': '사용 가능', 'Not usable': '사용 불가', 'Studio': '스튜디오', 'Plain': '일반', 'Result': '결과',
+    'Making…': '만드는 중…', 'Failed': '실패', 'What is wrong? (optional)': '무엇이 문제인가요? (선택)',
+    'How often a new picture can be used as it comes, and what a usable picture really costs. Counted from every picture made, fixed, undone, reported or checked in this studio.':
+      '새 사진을 그대로 쓸 수 있는 비율과, 쓸 수 있는 사진 한 장의 실제 비용이에요. 이 스튜디오에서 만들고, 고치고, 되돌리고, 신고하고, 검수한 모든 사진을 셉니다.',
+    'Make the same pictures two ways: the studio way (product card, lessons, person for the set) and the plain way (product photo and the step, as a general tool is asked). Then judge them without knowing which is which.':
+      '같은 사진을 두 방식으로 만들어요: 스튜디오 방식(제품 카드, 교훈, 세트 인물)과 일반 방식(일반 도구처럼 제품 사진과 단계 설명만). 어느 쪽인지 모르는 상태로 판정합니다.',
+    'Would you put this picture in the listing as it is? Compare with your product photo. Which way made each picture shows once all are judged.':
+      '이 사진을 그대로 리스팅에 올리겠어요? 제품 사진과 비교하세요. 어느 방식으로 만든 사진인지는 모두 판정한 뒤에 보여줘요.', 'Compare the whole set': '세트 전체 비교', 'Compare the set': '세트 비교', 'Differs from set': '세트와 다름',
     'Differs': '다름', 'Matches': '일치', 'Changed since the last check': '마지막 점검 후 바뀜', 'Check the set': '세트 점검', 'Check again': '다시 점검',
     'Checking…': '점검 중…',
     'Every picture side by side. They should look like one shoot: same person, watch, sleeves, table and light (a step at the car may have its own place), same product colours and hardware.':
@@ -358,6 +370,9 @@
     [/^Prompts say: (.*)$/, (m, a) => `프롬프트 문구: ${a}`],
     [/^Check · ~\$([\d.]+)$/, (m, a) => `검사 · 약 $${a}`],
     [/^Compare the whole set \((\d+) differ\)$/, (m, a) => `세트 전체 비교 (${a}장 다름)`],
+    [/^Start · ~(\d+) cr$/, (m, a) => `시작 · 약 ${a}크레딧`],
+    [/^Make (\d+) pictures for about (\d+) credits\?$/, (m, a, b) => `사진 ${a}장을 만들까요? 약 ${b}크레딧이 들어요.`],
+    [/^(\d+) of (\d+) judged$/, (m, a, b) => `${b}장 중 ${a}장 판정`],
     [/^(Check the set|Check again) · ~\$([\d.]+)$/, (m, a, b) => `${KO[a]} · 약 $${b}`],
     [/^Check the whole set with Claude for about \$([\d.]+)\?$/, (m, a) => `Claude로 세트 전체를 점검할까요? 약 $${a}가 들어요.`],
     [/^(Scene|Step \d) doesn't match the rest of the set: (.*)$/, (m, a, b) => `${a.replace(/^Step (\d)$/, '$1단계').replace('Scene', '장면')}이(가) 세트의 다른 사진과 달라요: ${b}`],

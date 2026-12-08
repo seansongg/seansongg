@@ -1558,4 +1558,91 @@ function setupFormats() {
 }
 
 boot().then(setupFormats).then(loadBoards).then(loadProducts).catch(e => { $('estimate').textContent = 'Could not reach the server: ' + e.message; });
+
+/* ---------- quality dashboard and blind experiments ---------- */
+const pct = v => v == null ? '–' : Math.round(v * 100) + '%';
+const keyLabel = k => k === 'life' ? 'Scene' : 'Step ' + (Number(k.slice(-1)) + 1);
+async function openQuality() {
+  $('qErr').hidden = true;
+  await renderQuality();
+  $('qDlg').showModal();
+}
+async function renderQuality() {
+  const q = await api('/api/quality'), m = q.summary;
+  S.qCr = q.credits_per_picture;
+  const tiles = [['Pictures made', m.pictures], ['Usable on the first try', pct(m.first_try_rate)], ['Usable in the end', pct(m.usable_rate)],
+    ['Tries per picture', m.tries_per_picture ?? '–'], ['Fixes per picture', m.fixes_per_picture ?? '–'],
+    ['Credits per usable picture', m.credits_per_usable ?? '–']];
+  $('qTiles').innerHTML = tiles.map(([l, v]) => `<div class="q-tile"><b>${esc(String(v))}</b><span>${esc(l)}</span></div>`).join('');
+  $('qMistakes').innerHTML = m.mistakes.length ? m.mistakes.map(x => `<li>${esc(x.title)} · ${x.count}</li>`).join('') : '<li class="sub">None recorded yet.</li>';
+  $('qLessons').innerHTML = m.lesson_effect.length ? m.lesson_effect.map(x => `<li>${esc(x.title)}: ${x.checked ? `${x.failed} of ${x.checked} checked pictures still had it` : 'no checked pictures since'}</li>`).join('')
+    : '<li class="sub">No reported lessons yet.</li>';
+  const runs = (await api('/api/runs')).filter(r => r.recipe === 'amazon_listing' && r.status === 'done');
+  const cur = $('qRun').value;
+  $('qRun').innerHTML = runs.map(r => `<option value="${esc(r.id)}">${esc((r.fields?.product_name || r.id).slice(0, 40))} · ${when(r.created_at)}</option>`).join('');
+  if (cur) $('qRun').value = cur;
+  qKeys(runs);
+  $('qExps').innerHTML = q.experiments.length ? q.experiments.map(e => `<li><button type="button" class="linkbtn q-open" data-id="${esc(e.id)}">${esc(e.keys.map(keyLabel).join(', '))} · ${e.per_arm} each way</button> · ${when(e.created * 1000)} · ${e.revealed
+      ? `studio ${pct(e.result.studio.rate)} <i class="q-bar" style="width:${Math.round((e.result.studio.rate || 0) * 60)}px"></i> plain ${pct(e.result.plain.rate)} <i class="q-bar" style="width:${Math.round((e.result.plain.rate || 0) * 60)}px;opacity:.5"></i>`
+      : `${e.judged} of ${e.ready} judged${e.ready < e.items.length ? ' · making…' : ''}`}</li>`).join('') : '<li class="sub">No experiments yet.</li>';
+  S.qRuns = runs;
+  $('qNew').hidden = !runs.length; $('qNone').hidden = !!runs.length;
+  qCost();
+}
+function qKeys(runs) {
+  const r = (runs || S.qRuns || []).find(x => x.id === $('qRun').value);
+  const n = ((r?.fields?.steps) || '').split('\n').filter(x => x.trim()).length;
+  const keys = ['life', ...[0, 1, 2].filter(i => i < n).map(i => 'step' + i)];
+  $('qKeys').innerHTML = keys.map(k => `<label><input type="checkbox" value="${k}" ${k === 'step0' ? 'checked' : ''}>${esc(keyLabel(k))}</label>`).join('');
+}
+function qCost() {
+  const k = $('qKeys').querySelectorAll('input:checked').length, per = Number($('qPer').value);
+  const c = k * per * 2 * (S.qCr || 7);
+  $('qStart').textContent = `Start · ~${c} cr`; $('qStart').disabled = !k || !$('qRun').value;
+  return c;
+}
+$('qBtn').onclick = openQuality;
+$('qRun').onchange = () => { qKeys(); qCost(); };
+$('qPer').onchange = qCost;
+$('qKeys').addEventListener('change', qCost);
+$('qStart').onclick = async () => {
+  const keys = [...$('qKeys').querySelectorAll('input:checked')].map(x => x.value), per = Number($('qPer').value), c = qCost();
+  if (!confirm(`Make ${keys.length * per * 2} pictures for about ${c} credits?`)) return;
+  $('qStart').disabled = true; $('qErr').hidden = true;
+  try { const e = await post('/api/experiments', { rid: $('qRun').value, keys, per_arm: per }); await renderQuality(); openJudge(e.id); }
+  catch (x) { $('qErr').textContent = x.message; $('qErr').hidden = false; qCost(); }
+};
+$('qExps').addEventListener('click', e => { const b = e.target.closest('.q-open'); if (b) openJudge(b.dataset.id); });
+let judgeTimer;
+async function openJudge(id) {
+  S.judge = await api('/api/experiments/' + id);
+  try { S.judgeRun = await api('/api/runs/' + S.judge.rid); } catch { S.judgeRun = null; }
+  renderJudge();
+  if (!$('judgeDlg').open) $('judgeDlg').showModal();
+}
+function renderJudge() {
+  const e = S.judge, r = S.judgeRun;
+  const steps = ((r?.fields?.steps) || '').split('\n').filter(x => x.trim());
+  $('judgeHead').innerHTML = `${r?.product_url ? `<img src="${esc(r.product_url)}" alt="">` : ''}<div>${e.revealed
+    ? `<b>Result</b>: studio ${e.result.studio.usable} of ${e.result.studio.pictures} usable (${pct(e.result.studio.rate)}), plain ${e.result.plain.usable} of ${e.result.plain.pictures} (${pct(e.result.plain.rate)})`
+    : `${e.judged} of ${e.ready} judged`}</div>`;
+  $('judgeGrid').innerHTML = e.items.map(i => {
+    const what = i.key === 'life' ? 'Scene' : `${keyLabel(i.key)}: ${steps[Number(i.key.slice(-1))] || ''}`;
+    if (!i.url) return `<figure><span class="ph">${i.status === 'failed' ? 'Failed' : 'Making…'}</span><figcaption>${esc(what)}</figcaption></figure>`;
+    return `<figure><img src="${esc(i.url)}" alt=""><figcaption>${esc(what)}${e.revealed ? ` · <b>${i.arm === 'studio' ? 'Studio' : 'Plain'}</b>` : ''}</figcaption>
+      <span class="judge-btns"><button type="button" class="btn ghost ${i.usable === true ? 'on' : ''}" data-n="${i.n}" data-u="1">Usable</button><button type="button" class="btn ghost ${i.usable === false ? 'on' : ''}" data-n="${i.n}" data-u="0">Not usable</button></span>${i.why ? `<small class="sub">${esc(i.why)}</small>` : ''}</figure>`;
+  }).join('');
+  clearTimeout(judgeTimer);
+  if (e.items.some(i => i.status === 'making') && $('judgeDlg').open !== false) judgeTimer = setTimeout(() => openJudge(e.id).catch(() => {}), 3000);
+}
+$('judgeGrid').addEventListener('click', async ev => {
+  if (ev.target.tagName === 'IMG') return ev.target.classList.toggle('big');
+  const b = ev.target.closest('[data-u]'); if (!b) return;
+  const usable = b.dataset.u === '1';
+  const why = usable ? '' : (prompt('What is wrong? (optional)') || '');
+  $('judgeErr').hidden = true;
+  try { S.judge = await post(`/api/experiments/${S.judge.id}/judge`, { n: Number(b.dataset.n), usable, why }); renderJudge(); if ($('qDlg').open) renderQuality(); }
+  catch (x) { $('judgeErr').textContent = x.message; $('judgeErr').hidden = false; }
+});
+$('judgeDlg').addEventListener('close', () => clearTimeout(judgeTimer));
 }

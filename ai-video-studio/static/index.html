@@ -15,7 +15,7 @@
     <nav class="tasks" id="taskTabs" aria-label="Task type"></nav>
     <div class="rail-foot">
       <div class="langsw" role="group" aria-label="Language" data-no-i18n><button type="button" data-lang-set="ko" aria-pressed="false">한국어</button><button type="button" data-lang-set="en" aria-pressed="false">English</button></div>
-      <button type="button" class="kit-btn" id="kitBtn">Brand kit</button>
+      <button type="button" class="kit-btn" id="qBtn">Quality</button><button type="button" class="kit-btn" id="kitBtn">Brand kit</button>
     </div>
   </div>
 </header>
@@ -487,6 +487,32 @@
   <h3>Reported</h3><ul class="les-list" id="lesReported"></ul>
   <h3>Built in</h3><ul class="les-list" id="lesBuiltin"></ul>
   <form method="dialog" class="inline gap"><button class="btn ghost">Close</button></form>
+</dialog>
+
+<dialog id="qDlg" class="full take-dlg" aria-labelledby="qTitle">
+  <div class="q-wrap">
+    <header class="inline gap"><div><h2 id="qTitle">Quality</h2><p class="sub">How often a new picture can be used as it comes, and what a usable picture really costs. Counted from every picture made, fixed, undone, reported or checked in this studio.</p></div><form method="dialog"><button class="btn ghost">Close</button></form></header>
+    <div class="q-tiles" id="qTiles"></div>
+    <div class="q-cols">
+      <section><h3>Commonest mistakes</h3><ol class="q-list" id="qMistakes"></ol><h3>Lessons since they were added</h3><ul class="q-list" id="qLessons"></ul></section>
+      <section>
+        <h3>Studio vs a general tool</h3>
+        <p class="sub">Make the same pictures two ways: the studio way (product card, lessons, person for the set) and the plain way (product photo and the step, as a general tool is asked). Then judge them without knowing which is which.</p>
+        <p class="sub" id="qNone" hidden>Make an Amazon listing first; experiments use its product photo and steps.</p><div class="q-new" id="qNew"><label>Listing<select id="qRun"></select></label><span id="qKeys" class="q-keys"></span><label>Pictures each way<select id="qPer"><option>1</option><option selected>2</option><option>3</option></select></label><button type="button" class="btn" id="qStart">Start</button></div>
+        <p class="err" id="qErr" hidden></p>
+        <ul class="q-list" id="qExps"></ul>
+      </section>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="judgeDlg" class="full take-dlg" aria-labelledby="judgeTitle">
+  <div class="take-wrap" style="grid-template-rows:auto auto 1fr auto">
+    <header class="inline gap"><div><h2 id="judgeTitle">Judge the pictures</h2><p class="sub">Would you put this picture in the listing as it is? Compare with your product photo. Which way made each picture shows once all are judged.</p></div><form method="dialog"><button class="btn ghost">Close</button></form></header>
+    <div id="judgeHead" class="judge-head"></div>
+    <div class="set-grid" id="judgeGrid"></div>
+    <p class="err" id="judgeErr" hidden></p>
+  </div>
 </dialog>
 
 <dialog id="takeDlg" class="full take-dlg" aria-labelledby="takeTitle">

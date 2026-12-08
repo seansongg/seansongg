@@ -144,3 +144,23 @@ def test_same_person_check_only_with_a_reference():
     ids = {c["id"] for c in lessons.checks(None, None, person_ref=True)}
     assert "same-person" in ids and "open-state" in ids
     assert "same-person" not in {c["id"] for c in lessons.checks(None, None)}
+
+
+def test_quality_numbers_count_first_try_fixes_and_reports(tmp_path, monkeypatch):
+    """The studio's edge (cards, lessons, checks) had no numbers behind it (2026-12-08)."""
+    from app import metrics
+    monkeypatch.setattr(metrics, "PATH", tmp_path / "ev.jsonl")
+    log = metrics.log
+    log("made", rid="r", key="step0", asset="a1", credits=7, source="run", used=True)          # used as it came
+    log("made", rid="r", key="step1", asset="b1", credits=7, source="run", used=True)
+    log("fixed", rid="r", key="step1", asset="b2", credits=11, source="fix", used=True)      # needed a fix
+    log("made", rid="r", key="life", asset="c1", credits=7, source="run", used=True)
+    log("reported", rid="r", key="life", asset="c1", problem="Latch stands up like a handle")  # never usable
+    log("reviewed", asset="b2", verdict="pass", failed=[], asked=["hardware-shape"])
+    log("made", rid="r", key="step2", asset="x", credits=7, source="experiment")             # experiments don't count here
+    m = metrics.summary()
+    assert m["pictures"] == 3
+    assert m["first_try_rate"] == round(1 / 3, 3) and m["usable_rate"] == round(2 / 3, 3)
+    assert m["fixes_per_picture"] == round(1 / 3, 2)
+    assert m["credits"] == 32 and m["credits_per_usable"] == 16
+    assert m["mistakes"][0]["title"] == "Latch stands up like a handle"

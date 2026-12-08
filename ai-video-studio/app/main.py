@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import assets, boards, checks, finishing, lessons, listing, media, mixing, products, recipes, regions, store, worker
+from . import assets, boards, checks, finishing, lessons, listing, media, metrics, mixing, products, recipes, regions, store, worker
 from . import review as picreview
 from .config import BRAND, DATA, INPUTS, OUTPUTS, ROOT, RUNWAY, TASKS
 from .providers import PROVIDERS, pick
@@ -1220,7 +1220,54 @@ async def run_report_scene(rid: str, key: str, req: ReportReq):
     item = lessons.add(req.problem, f"Is the picture free of this problem: {req.problem}?",
                        guard=req.avoid or "", product=pid if req.scope == "product" else None)
     picreview.mark(req.asset, False, req.problem)
+    metrics.log("reported", rid=rid, key=key, asset=req.asset, lesson=item["id"], problem=req.problem)
     return {"lesson": item, "run": recipes.get_run(rid)}
+
+
+@app.get("/api/quality")
+def quality():
+    """How often pictures can be used as they come, what a usable one costs, the commonest mistakes."""
+    return {"summary": metrics.summary(), "experiments": metrics.experiments(), "credits_per_picture": recipes.SCENE_CREDITS}
+
+
+class ExperimentReq(BaseModel):
+    rid: str
+    keys: list[str] = Field(min_length=1, max_length=4)
+    per_arm: int = Field(1, ge=1, le=4)
+
+
+@app.post("/api/experiments")
+async def experiment_start(req: ExperimentReq):
+    """Make the same pictures the studio way and the plain way (about 7 credits each), to judge blind."""
+    _run_or_404(req.rid)
+    try:
+        return await recipes.start_experiment(req.rid, req.keys, req.per_arm)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/experiments/{eid}")
+def experiment_get(eid: str):
+    exp = metrics.get_experiment(eid)
+    if not exp:
+        raise HTTPException(404, "No such experiment.")
+    return metrics.view(exp)
+
+
+class JudgeReq(BaseModel):
+    n: int
+    usable: bool
+    why: str = Field("", max_length=200)
+
+
+@app.post("/api/experiments/{eid}/judge")
+def experiment_judge(eid: str, req: JudgeReq):
+    try:
+        return metrics.view(metrics.judge(eid, req.n, req.usable, req.why))
+    except KeyError:
+        raise HTTPException(404, "No such experiment.")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @app.post("/api/runs/{rid}/set-check")

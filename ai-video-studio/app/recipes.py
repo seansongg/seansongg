@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 import tempfile
 from pathlib import Path
 
-from . import aplus, assets, lessons, listing, products, review, social, store
+from . import aplus, assets, lessons, listing, products, review, social, store, metrics
 from .providers.audio import DUB_LANGS
 
 ACT: dict = {}            # name -> async callable, filled by bind()
@@ -823,6 +823,8 @@ async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
             done = await ctx.wait([j["id"] for j in jobs])
             for k, j in zip(keys, done):
                 scenes[k] = j["inputs"]["result_asset"]["id"]
+                metrics.log("made", rid=ctx.run["id"], key=k, asset=scenes[k], credits=metrics.job_credits(j["id"]),
+                            source="run", used=True)
             _save(ctx.run)
             ctx.done(s)
 
@@ -928,7 +930,7 @@ def recompose(rid: str, slot: str, changes: dict) -> dict:
     return run
 
 
-async def _regen(rid: str, key: str, job_id: str) -> None:
+async def _regen(rid: str, key: str, job_id: str, source: str = "new") -> None:
     waited = 0
     while waited < 1800:
         j = store.get_job(job_id)
@@ -943,6 +945,8 @@ async def _regen(rid: str, key: str, job_id: str) -> None:
         new = j["inputs"]["result_asset"]["id"]
         r = await asyncio.to_thread(_auto_review, run, key, new)
         if r and r.get("verdict") == "fail":   # never swap a picture that failed its checks in on its own
+            metrics.log("fixed" if source == "fix" else "made", rid=rid, key=key, asset=None if source == "fix" else new,
+                        credits=metrics.job_credits(job_id), source=source, used=False)
             run = get_run(rid)
             run["fields"].setdefault("_busy", {}).pop(key, None)
             t = run["fields"].setdefault("_takes", {}).setdefault(key, {"jobs": [], "assets": []})
@@ -959,6 +963,8 @@ async def _regen(rid: str, key: str, job_id: str) -> None:
             del hist[:-10]
         scenes[key] = j["inputs"]["result_asset"]["id"]
         _save(run)
+        metrics.log("fixed" if source == "fix" else "made", rid=rid, key=key, asset=scenes[key],
+                    credits=metrics.job_credits(job_id), source=source, used=True)
         try:
             await asyncio.to_thread(recompose, rid, SCENE_SLOT[key], {})
         except ValueError as e:
@@ -966,11 +972,12 @@ async def _regen(rid: str, key: str, job_id: str) -> None:
             run["error"] = str(e)
             _save(run)
     else:
+        metrics.log("failed", rid=rid, key=key, source=source, credits=metrics.job_credits(job_id) if j["status"] == "failed" and source == "fix" else 0)
         run["error"] = f"Picture change failed: {j.get('error') or j['status']}"
         _save(run)
 
 
-def track_scene_job(rid: str, key: str, job_id: str) -> dict:
+def track_scene_job(rid: str, key: str, job_id: str, source: str = "fix") -> dict:
     """Wait for a job that changes one picture (e.g. a partial fix), then rebuild its image."""
     run = get_run(rid)
     if run["recipe"] != "amazon_listing" or key not in SCENE_SLOT:
@@ -978,7 +985,7 @@ def track_scene_job(rid: str, key: str, job_id: str) -> dict:
     run["fields"].setdefault("_busy", {})[key] = job_id
     run["error"] = None
     _save(run)
-    t = asyncio.create_task(_regen(rid, key, job_id))
+    t = asyncio.create_task(_regen(rid, key, job_id, source))
     _tasks.add(t)
     t.add_done_callback(_tasks.discard)
     return run
@@ -1040,6 +1047,7 @@ def undo_scene(rid: str, key: str) -> dict:
         raise ValueError("This picture is being changed; wait for it to finish.")
     run["fields"]["_scenes"][key] = hist.pop()
     _save(run)
+    metrics.log("undone", rid=rid, key=key, asset=run["fields"]["_scenes"][key])
     return recompose(rid, SCENE_SLOT[key], {})
 
 
@@ -1073,7 +1081,7 @@ async def regenerate_scene(rid: str, key: str, count: int = 1) -> dict:
     f.setdefault("_busy", {})[key] = j["id"]
     run["error"] = None
     _save(run)
-    t = asyncio.create_task(_regen(rid, key, j["id"]))
+    t = asyncio.create_task(_regen(rid, key, j["id"], "new"))
     _tasks.add(t)
     t.add_done_callback(_tasks.discard)
     return run
@@ -1091,6 +1099,12 @@ async def _collect_takes(rid: str, key: str, job_ids: list[str]) -> None:
     f = run["fields"]
     f.setdefault("_busy", {}).pop(key, None)
     got = [j["inputs"]["result_asset"]["id"] for j in done if j and j["status"] == "succeeded"]
+    for j in done:
+        if j and j["status"] == "succeeded":
+            metrics.log("made", rid=rid, key=key, asset=j["inputs"]["result_asset"]["id"], credits=metrics.job_credits(j["id"]),
+                        source="takes", used=False)
+        else:
+            metrics.log("failed", rid=rid, key=key, source="takes")
     verdicts = {}
     for a in got:
         r = await asyncio.to_thread(_auto_review, run, key, a)
@@ -1102,6 +1116,75 @@ async def _collect_takes(rid: str, key: str, job_ids: list[str]) -> None:
     elif len(got) < len(job_ids):
         run["error"] = f"{len(job_ids) - len(got)} of {len(job_ids)} new pictures failed; pick from the rest."
     _save(run)
+
+
+SCENE_CREDITS = 7
+
+
+def _plain_prompt(key: str, f: dict, brand: dict) -> str:
+    """What a general tool would be asked: the step, the look and the product photo, nothing the studio learned."""
+    name = f["product_name"].strip()
+    look = (f.get("look") or brand.get("scene_look") or LISTING_LOOK).strip().rstrip(".") + "."
+    if key == "life":
+        head = f"{name} in a calm, well-styled home setting where it would really be used, seen whole."
+    else:
+        head = f"A photograph of this step, hands only, no text: {_lines(f.get('steps'))[int(key[-1])]}"
+    return _fit_prompt([(0, head), (0, look), (0, "The product as in the reference image.")])
+
+
+async def start_experiment(rid: str, keys: list[str], per_arm: int) -> dict:
+    """Make each scene the studio way and the plain way, per_arm pictures each. They never replace pictures in use."""
+    run = get_run(rid)
+    f = run["fields"]
+    steps = _lines(f.get("steps"))
+    if run["recipe"] != "amazon_listing":
+        raise ValueError("Experiments run on a listing.")
+    keys = [k for k in keys if k in SCENE_SLOT and (k == "life" or int(k[-1]) < len(steps))]
+    if not keys:
+        raise ValueError("Pick at least one picture to test.")
+    per_arm = max(1, min(4, int(per_arm)))
+    brand, _ = ACT["brand"]()
+    jobs = []
+    for k in keys:
+        for arm in ("studio", "plain"):
+            prompt = _scene_prompt(k, f, brand) if arm == "studio" else _plain_prompt(k, f, brand)
+            refs = _scene_refs(f) if arm == "studio" else [{"asset": f["product_photo"], "tag": "product", "person": False}]
+            for _ in range(per_arm):
+                j = await ACT["images"](prompt, refs=refs, aspect="1:1", project_code=f.get("project_code", ""),
+                                        board=f.get("board") or None)
+                jobs.append({"job": j["id"], "key": k, "arm": arm})
+    exp = metrics.new_experiment(rid, keys, per_arm, jobs)
+    t = asyncio.create_task(_collect_experiment(exp["id"]))
+    _tasks.add(t)
+    t.add_done_callback(_tasks.discard)
+    return metrics.view(exp)
+
+
+async def _collect_experiment(eid: str) -> None:
+    waited = 0
+    while waited < 1800:
+        exp = metrics.get_experiment(eid)
+        pending = [i for i in exp["items"] if i["status"] == "making"]
+        if not pending:
+            return
+        changed = {}
+        for i in pending:
+            j = store.get_job(i["job"])
+            if j and j["status"] in ("succeeded", "failed", "cancelled"):
+                changed[i["n"]] = j
+        if changed:
+            def fn(e):
+                for i in e["items"]:
+                    j = changed.get(i["n"])
+                    if j:
+                        i["status"] = "ready" if j["status"] == "succeeded" else "failed"
+                        i["asset"] = j["inputs"]["result_asset"]["id"] if j["status"] == "succeeded" else None
+                        metrics.log("made" if i["asset"] else "failed", rid=e["rid"], key=i["key"], asset=i["asset"],
+                                    credits=metrics.job_credits(i["job"]) if i["asset"] else 0, source="experiment", arm=i["arm"])
+            metrics.update_experiment(eid, fn)
+            continue
+        await asyncio.sleep(POLL)
+        waited += POLL
 
 
 def _scene_what(key: str, f: dict) -> str:
@@ -1127,7 +1210,9 @@ def review_scene(rid: str, key: str, asset_id: str) -> dict:
     run = get_run(rid)
     f = run["fields"]
     pid = f.get("product_card")
-    return review.review(asset_id, f.get("product_photo"), products.get(pid), pid, _scene_what(key, f), f.get("person_ref"))
+    r = review.review(asset_id, f.get("product_photo"), products.get(pid), pid, _scene_what(key, f), f.get("person_ref"))
+    metrics.review_event(asset_id, r)
+    return r
 
 
 def pick_take(rid: str, key: str, asset_id: str) -> dict:
@@ -1145,6 +1230,7 @@ def pick_take(rid: str, key: str, asset_id: str) -> dict:
     scenes[key] = asset_id
     f["_takes"][key]["picked"] = asset_id
     _save(run)
+    metrics.log("used", rid=rid, key=key, asset=asset_id)
     return recompose(rid, SCENE_SLOT[key], {})
 
 
