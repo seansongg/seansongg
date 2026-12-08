@@ -21,7 +21,8 @@ change the user did not ask for):
 - Never switch a picture the user chose to another one unless they say so. Recommend, then wait.
 
 ## Credits and money
-- Before any paid run (Runway credits, Claude review), state the exact cost and get the user's OK.
+- Before any paid run (Runway credits, Claude review), state why it is worth doing (what it proves or
+  produces, and what happens if it is skipped), the exact cost, and get the user's OK.
 - Run a cheap short test before a long or expensive job.
 - Check a rendered video's duration before sending it.
 
