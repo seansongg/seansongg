@@ -196,11 +196,11 @@ def view(exp: dict) -> dict:
     if done:
         res = {}
         for arm in ("studio", "plain"):
-            a = [i for i in exp["items"] if i["arm"] == arm and i["asset"]]
+            a = [i for i in exp["items"] if i["arm"] == arm and i["asset"] and not i.get("copy_of")]
             res[arm] = {"pictures": len(a), "usable": sum(1 for i in a if i["usable"]),
                         "rate": round(sum(1 for i in a if i["usable"]) / len(a), 3) if a else None}
     return {"id": exp["id"], "rid": exp["rid"], "keys": exp["keys"], "per_arm": exp["per_arm"], "created": exp["created"],
-            "items": items, "revealed": done, "result": res,
+            "items": items, "revealed": done, "result": res, "copies": sum(1 for i in exp["items"] if i.get("copy_of")),
             "judged": sum(1 for i in ready if i["usable"] is not None), "ready": len(ready)}
 
 

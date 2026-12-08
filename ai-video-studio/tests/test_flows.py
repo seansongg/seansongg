@@ -60,7 +60,7 @@ def test_scene_prompts_stay_under_the_providers_limit(client, photos):
     extra = [lessons.add(f"Lesson {i}", "Check?", guard="A long guard sentence " * 8) for i in range(6)]
     try:
         run = _listing(client, photos)
-        f = dict(recipes.get_run(run["id"])["fields"], product_card=card["id"], person_ref=photos["step1"]["id"], look="Premium " * 80)
+        f = dict(recipes.get_run(run["id"])["fields"], product_card=card["id"], person_ref=photos["step2"]["id"], look="Premium " * 80)
         for key in ("life", "step0", "step1"):
             p = recipes._scene_prompt(key, f, recipes.ACT["brand"]()[0])
             assert len(p) <= 3000 and "same person" in p
@@ -260,3 +260,17 @@ def test_a_batch_the_account_cannot_pay_for_is_refused_before_anything_is_sent(c
     assert r.status_code == 400 and "has 20" in r.json()["detail"] and not sent
     r = client.post(f"/api/runs/{run['id']}/scenes/step1", json={"count": 4})
     assert r.status_code == 400 and not sent
+
+
+def test_a_picture_is_never_sent_as_its_own_person_reference(client, photos):
+    """Remaking the step used as the person reference sent that same picture back as a reference; the model
+    returned near copies (2026-12-08 experiment, pictures 3 and 4)."""
+    run = _listing(client, photos)
+    rid = run["id"]
+    client.post(f"/api/runs/{rid}/scenes/step1/person", json={})
+    f = recipes.get_run(rid)["fields"]
+    brand = recipes.ACT["brand"]()[0]
+    assert not any(r["tag"] == "person" for r in recipes._scene_refs(f, "step1"))
+    assert "person reference" not in recipes._scene_prompt("step1", f, brand)
+    assert any(r["tag"] == "person" for r in recipes._scene_refs(f, "step0"))
+    assert "person reference" in recipes._scene_prompt("step0", f, brand)

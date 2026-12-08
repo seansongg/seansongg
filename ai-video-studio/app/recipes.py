@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 import tempfile
 from pathlib import Path
 
-from . import aplus, assets, lessons, listing, products, review, social, store, metrics
+from . import aplus, assets, lessons, listing, products, regions, review, social, store, metrics
 from .providers.audio import DUB_LANGS
 
 ACT: dict = {}            # name -> async callable, filled by bind()
@@ -660,6 +660,15 @@ def _style(brand: dict, logo) -> listing.Style:
     return listing.Style(brand, logo, fonts)
 
 
+def _person_for(key: str | None, f: dict) -> str | None:
+    """The person reference to send for this picture. Never the picture being remade itself: given its own
+    picture as a reference, the model hands back a near copy (2026-12-08)."""
+    pr = f.get("person_ref")
+    if not pr or (key and (f.get("_scenes") or {}).get(key) == pr):
+        return None
+    return pr
+
+
 def _scene_prompt(key: str, f: dict, brand: dict) -> str:
     name = f["product_name"].strip()
     people = listing.people_prompt(brand) if not f.get("people") else f["people"].strip().rstrip(".") + "."
@@ -668,7 +677,7 @@ def _scene_prompt(key: str, f: dict, brand: dict) -> str:
     exact = "The product exactly as in the reference image: same shape, colour, materials and hardware. No text, no logos, no watermarks."
     person = ("Any hands or arms belong to the same person as in the person reference photo: same skin tone, build, "
               "wristwatch on the same wrist, and the same sleeves or bare arms (no other clothes). Unless the step happens "
-              "elsewhere (outdoors, at a car), it is the same room, table and light as in that photo." if f.get("person_ref") else "")
+              "elsewhere (outdoors, at a car), it is the same room, table and light as in that photo." if _person_for(key, f) else "")
     facts = products.prompt(card, products.refs(card)) if card else ""
     if key == "life":
         head = f"{name} in a calm, well-styled home setting where it would really be used, seen whole."
@@ -696,13 +705,14 @@ def _fit_prompt(parts: list[tuple[int, str]]) -> str:
     return " ".join(t for _, t in keep)[:PROMPT_MAX]
 
 
-def _scene_refs(f: dict) -> list[dict]:
+def _scene_refs(f: dict, key: str | None = None) -> list[dict]:
     """The product photo plus the product card's part close-ups."""
     card = products.get(f.get("product_card"))
     refs = [{"asset": f["product_photo"], "tag": "product", "person": False}] + \
         [{"asset": r["asset"], "tag": r["tag"], "person": False} for r in products.refs(card)]
-    if f.get("person_ref"):     # the same person in every scene of a set: hands, skin, watch, sleeves
-        refs.append({"asset": f["person_ref"], "tag": "person", "person": True})
+    pr = _person_for(key, f)
+    if pr:     # the same person in every scene of a set: hands, skin, watch, sleeves
+        refs.append({"asset": pr, "tag": "person", "person": True})
     return refs
 
 
@@ -816,8 +826,7 @@ async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
                [f"step{i}" for i in range(len(caps)) if not scenes[f"step{i}"]]
         if keys:
             s = ctx.step(f"{len(keys)} scene(s) with the product as reference")
-            refs = _scene_refs(f)
-            jobs = [ctx.add_job(s, await ctx.act["images"](_scene_prompt(k, f, brand), refs=refs, aspect="1:1",
+            jobs = [ctx.add_job(s, await ctx.act["images"](_scene_prompt(k, f, brand), refs=_scene_refs(f, k), aspect="1:1",
                                                             project_code=project, board=f.get("board") or None))
                     for k in keys]
             done = await ctx.wait([j["id"] for j in jobs])
@@ -1065,7 +1074,7 @@ async def regenerate_scene(rid: str, key: str, count: int = 1) -> dict:
     count = max(1, min(4, int(count)))
     _check_credits(count * SCENE_CREDITS)
     brand, _ = ACT["brand"]()
-    refs = _scene_refs(f)
+    refs = _scene_refs(f, key)
     jobs = [await ACT["images"](_scene_prompt(key, f, brand), refs=refs, aspect="1:1",
                                 project_code=f.get("project_code", ""), board=f.get("board") or None)
             for _ in range(count)]
@@ -1122,6 +1131,19 @@ async def _collect_takes(rid: str, key: str, job_ids: list[str]) -> None:
 SCENE_CREDITS = 7
 
 
+def _copy_of(asset_id: str, rid: str, key: str) -> str | None:
+    """Which existing picture a new one nearly copies (the one in use, the person reference), if any."""
+    try:
+        f = get_run(rid)["fields"]
+        new = assets.get(asset_id)["path"]
+        for what, other in (("the picture in use", (f.get("_scenes") or {}).get(key)), ("the person reference", f.get("person_ref"))):
+            if other and other != asset_id and regions.near_copy(new, assets.get(other)["path"]):
+                return what
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
 def _check_credits(needed: float) -> None:
     """Refuse a batch the account can't pay for, before anything is sent (a half-made batch wastes credits)."""
     have = ACT["credits"]() if "credits" in ACT else None
@@ -1157,7 +1179,7 @@ async def start_experiment(rid: str, keys: list[str], per_arm: int) -> dict:
     for k in keys:
         for arm in ("studio", "plain"):
             prompt = _scene_prompt(k, f, brand) if arm == "studio" else _plain_prompt(k, f, brand)
-            refs = _scene_refs(f) if arm == "studio" else [{"asset": f["product_photo"], "tag": "product", "person": False}]
+            refs = _scene_refs(f, k) if arm == "studio" else [{"asset": f["product_photo"], "tag": "product", "person": False}]
             for _ in range(per_arm):
                 j = await ACT["images"](prompt, refs=refs, aspect="1:1", project_code=f.get("project_code", ""),
                                         board=f.get("board") or None)
@@ -1188,6 +1210,8 @@ async def _collect_experiment(eid: str) -> None:
                     if j:
                         i["status"] = "ready" if j["status"] == "succeeded" else "failed"
                         i["asset"] = j["inputs"]["result_asset"]["id"] if j["status"] == "succeeded" else None
+                        if i["asset"]:
+                            i["copy_of"] = _copy_of(i["asset"], e["rid"], i["key"])
                         metrics.log("made" if i["asset"] else "failed", rid=e["rid"], key=i["key"], asset=i["asset"],
                                     credits=metrics.job_credits(i["job"]) if i["asset"] else 0, source="experiment", arm=i["arm"])
             metrics.update_experiment(eid, fn)

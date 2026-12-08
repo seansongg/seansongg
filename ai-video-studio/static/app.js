@@ -1630,7 +1630,7 @@ function renderJudge() {
   $('judgeGrid').innerHTML = e.items.map(i => {
     const what = i.key === 'life' ? 'Scene' : `${keyLabel(i.key)}: ${steps[Number(i.key.slice(-1))] || ''}`;
     if (!i.url) return `<figure><span class="ph">${i.status === 'failed' ? 'Failed' : 'Making…'}</span><figcaption>${esc(what)}</figcaption></figure>`;
-    return `<figure><img src="${esc(i.url)}" alt=""><figcaption>${esc(what)}${e.revealed ? ` · <b>${i.arm === 'studio' ? 'Studio' : 'Plain'}</b>` : ''}</figcaption>
+    return `<figure><img src="${esc(i.url)}" alt=""><figcaption>${esc(what)}${e.revealed ? ` · <b>${i.arm === 'studio' ? 'Studio' : 'Plain'}</b>` : ''}${i.copy_of ? ` · <span class="rv fail">Copy of ${esc(i.copy_of)}: not counted</span>` : ''}</figcaption>
       <span class="judge-btns"><button type="button" class="btn ghost ${i.usable === true ? 'on' : ''}" data-n="${i.n}" data-u="1">Usable</button><button type="button" class="btn ghost ${i.usable === false ? 'on' : ''}" data-n="${i.n}" data-u="0">Not usable</button></span>${i.why ? `<small class="sub">${esc(i.why)}</small>` : ''}</figure>`;
   }).join('');
   clearTimeout(judgeTimer);

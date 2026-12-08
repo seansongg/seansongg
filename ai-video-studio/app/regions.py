@@ -104,3 +104,13 @@ def prompt(instruction: str, where_: str, refs: int) -> str:
     return (f"Edit the first image. Change only the part in the {where_} of the photo: {instruction.strip()}.{ref} "
             "Everything else must stay exactly as it is: the same people, hands and fingers, the same product, "
             "the same background, framing, camera angle and lighting. Photorealistic.")
+
+
+def near_copy(a, b, limit: float = 15.0) -> bool:
+    """True when two pictures are almost the same (mean grey difference at 256 px under `limit` out of 255).
+    Different takes of one scene differ by 40 or more; a model echoing its reference picture by under 10."""
+    import numpy as np
+    from PIL import Image
+    x = np.asarray(Image.open(a).convert("L").resize((256, 256)), float)
+    y = np.asarray(Image.open(b).convert("L").resize((256, 256)), float)
+    return float(np.abs(x - y).mean()) < limit

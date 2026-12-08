@@ -371,6 +371,7 @@
     [/^Check · ~\$([\d.]+)$/, (m, a) => `검사 · 약 $${a}`],
     [/^Compare the whole set \((\d+) differ\)$/, (m, a) => `세트 전체 비교 (${a}장 다름)`],
     [/^Start · ~(\d+) cr$/, (m, a) => `시작 · 약 ${a}크레딧`],
+    [/^Copy of (the picture in use|the person reference): not counted$/, (m, a) => `${a === 'the picture in use' ? '지금 쓰는 사진' : '기준 인물 사진'}의 복사본: 집계 제외`],
     [/^Not enough credits \((\d+) left\)$/, (m, a) => `크레딧 부족 (${a} 남음)`],
     [/^This needs about (\d+) credits but the Runway account has (\d+)\. Add credits first; nothing was sent\.$/, (m, a, b) => `약 ${a}크레딧이 필요한데 Runway 계정에 ${b}크레딧만 있어요. 먼저 충전하세요. 아무것도 보내지 않았어요.`],
     [/^Make (\d+) pictures for about (\d+) credits\?$/, (m, a, b) => `사진 ${a}장을 만들까요? 약 ${b}크레딧이 들어요.`],

@@ -164,3 +164,13 @@ def test_quality_numbers_count_first_try_fixes_and_reports(tmp_path, monkeypatch
     assert m["fixes_per_picture"] == round(1 / 3, 2)
     assert m["credits"] == 32 and m["credits_per_usable"] == 16
     assert m["mistakes"][0]["title"] == "Latch stands up like a handle"
+
+
+def test_near_copy_tells_an_echoed_reference_from_a_new_take(tmp_path):
+    rng = np.random.default_rng(1)
+    base = (rng.random((256, 256, 3)) * 255).astype("uint8")
+    Image.fromarray(base).save(tmp_path / "a.png")
+    Image.fromarray(np.clip(base.astype(int) + rng.integers(-6, 7, base.shape), 0, 255).astype("uint8")).save(tmp_path / "b.png")
+    Image.fromarray((rng.random((256, 256, 3)) * 255).astype("uint8")).save(tmp_path / "c.png")
+    assert regions.near_copy(tmp_path / "a.png", tmp_path / "b.png")
+    assert not regions.near_copy(tmp_path / "a.png", tmp_path / "c.png")
