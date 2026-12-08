@@ -136,6 +136,8 @@ class AudioReq(BaseModel):
     prompt: str | None = Field(None, max_length=4000)      # sound effect / music description
     voice: str = "Maya"
     speed: float | None = Field(None, ge=0.7, le=1.2)
+    stability: float | None = Field(None, ge=0, le=1)    # lower: wider emotional range
+    style: float | None = Field(None, ge=0, le=1)        # higher: more of the speaker's own manner
     language: str | None = Field(None, max_length=8)
     duration: float | None = Field(None, ge=0.5, le=600)
     loop: bool = False
@@ -980,7 +982,7 @@ async def make_audio(req: AudioReq):
             raise HTTPException(400, "Unknown voice.")
         spoken = voice.pronounce(req.text.strip(), brand().get("pronunciations"))   # brand words said right
         params = {"text": spoken, "script": req.text.strip(), "voice": req.voice, "speed": req.speed, "language": req.language,
-                  "prompt": req.text.strip()[:120]}
+                  "prompt": req.text.strip()[:120], "stability": req.stability, "style": req.style}
     else:
         if not (req.prompt or "").strip():
             raise HTTPException(400, "Describe the sound.")
@@ -1676,6 +1678,12 @@ class FinishReq(BaseModel):
     versions: list[VersionReq] = Field(default_factory=list, max_length=5)
     shapes: list[str] = Field(default_factory=lambda: ["1:1", "16:9"], max_length=4)
     original: float | None = Field(None, ge=0, le=1)   # the video's own sound under the new one; None: decide
+    tone: dict | None = None          # voice tuning, done here for free: preset, warmth, air, speed, pitch, music...
+    delivery: dict | None = None      # how the voice is spoken (paid with the voice): stability, style
+
+
+class TuneReq(BaseModel):
+    tone: dict = Field(default_factory=dict)
 
 
 class QuoteReq(BaseModel):
@@ -1707,9 +1715,51 @@ async def finish(rid: str, req: FinishReq):
     _run_or_404(rid)
     try:
         return await recipes.finish_film(rid, req.script, req.voice, req.music, req.captions, [v.model_dump() for v in req.versions],
-                                         req.shapes, "run", req.original)
+                                         req.shapes, "run", req.original, req.tone, req.delivery)
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+
+@app.get("/api/voice/tuning")
+def voice_tuning():
+    """The voice settings, their ranges and the presets."""
+    return {"ranges": {k: {"min": r[0], "max": r[1], "neutral": r[2]} for k, r in voice.TUNE_RANGE.items()},
+            "presets": voice.TUNE_PRESETS}
+
+
+@app.post("/api/runs/{rid}/finish/tune/preview")
+def sb_tune_preview(rid: str, req: TuneReq):
+    _run_or_404(rid)
+    try:
+        return {"url": recipes.tune_preview(rid, req.tone, "run")}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/runs/{rid}/finish/tune")
+async def sb_tune(rid: str, req: TuneReq):
+    _run_or_404(rid)
+    try:
+        return await recipes.retune(rid, req.tone, "run")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/jobs/{jid}/finish/tune/preview")
+def job_tune_preview(jid: str, req: TuneReq):
+    try:
+        return {"url": recipes.tune_preview(jid, req.tone, "job")}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/jobs/{jid}/finish/tune")
+async def job_tune(jid: str, req: TuneReq):
+    try:
+        await recipes.retune(jid, req.tone, "job")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return job_finish_get(jid)
 
 
 # finishing any finished video (a launch film, a social cut, a single clip)
@@ -1734,7 +1784,7 @@ def job_finish_quote(jid: str, req: QuoteReq):
 async def job_finish(jid: str, req: FinishReq):
     try:
         await recipes.finish_film(jid, req.script, req.voice, req.music, req.captions, [v.model_dump() for v in req.versions],
-                                  req.shapes, "job", req.original)
+                                  req.shapes, "job", req.original, req.tone, req.delivery)
     except ValueError as e:
         raise HTTPException(400, str(e))
     return job_finish_get(jid)

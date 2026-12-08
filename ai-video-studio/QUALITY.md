@@ -108,6 +108,11 @@ framing from its size, and storyboard films are joined with straight cuts.
 Preset voices are names with no accent listed. A narrator can be designed from a description (accent, age,
 tone) through `/api/voices/design` (measured 50 credits, once) and is then chosen by name like a preset, at
 the normal speech price. Designed voices are kept in `voices.json` in the data folder.
+- How it's spoken is set before the voice is made (range: steady to expressive; manner: plain to more of the
+  speaker), paid with the voice: a ~200-character script is 1 credit a take.
+- How it sounds is tuned after, here and free: warmth, edge, breath, soft s, closeness, room, speed, pitch and
+  the music level under it, with presets (natural, calm and close, bright, radio). Listen to 6 s first, then
+  apply: the film is remixed with the same voice and music; captions follow the new length.
 
 ## Measuring it
 **Quality** (top of the app) counts every picture made, fixed, undone, reported or checked: usable on the first

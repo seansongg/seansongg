@@ -668,3 +668,12 @@ def test_a_close_voice_tone_keeps_the_length_and_lowers_the_music(tmp_path):
     out = voice.tone(tmp_path / "v.mp3", tmp_path / "c.mp3", "close")
     assert abs((media.probe(out)["seconds"] or 0) - 3) < 0.2
     assert voice.MUSIC_UNDER["close"] < 0.35
+
+
+def test_voice_tuning_settings_are_clamped_and_presets_fill_the_rest():
+    from app import voice
+    st = voice.tune_settings({"preset": "close", "speed": 3, "pitch": -1})
+    assert st["speed"] == 1.15 and st["pitch"] == -1 and st["warmth"] == 2.5 and st["music"] == 0.22
+    assert voice.tune_settings(None)["music"] == 0.35
+    f = voice.tune_filter(voice.tune_settings({"pitch": 1, "speed": 0.9}))
+    assert "asetrate" in f and "atempo=0.900" in f

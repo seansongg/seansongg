@@ -67,6 +67,9 @@ class VoiceTurbo(_Audio):
         body = {"model": self.model, "promptText": p["text"][:5000], "voice": voices.body(p.get("voice"))}
         if p.get("speed"):
             body["speed"] = max(0.7, min(1.2, float(p["speed"])))
+        for k in ("stability", "style"):        # how it is spoken: steadier or wider-ranging, more of the speaker's manner
+            if p.get(k) is not None:
+                body[k] = max(0.0, min(1.0, float(p[k])))
         if p.get("language"):
             body["languageCode"] = p["language"]
         return await self._post(body)

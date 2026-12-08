@@ -2005,6 +2005,7 @@ async function renderStoryboard() {
     $('sbQuote').textContent = q.shots.length ? `Shot ${q.shots.join(', ')} · ${q.seconds} s each · ~${Math.round(q.credits)} cr` : 'Approve stills to animate them.'; } catch {}
   $('sbJoin').disabled = !shots.length || shots.some(s => !s.video);
   renderFinish(r);
+  renderTune(r);
   $('sbFilm').innerHTML = r.film ? (r.film.url ? `<a class="btn" href="${esc(r.film.url)}" target="_blank" rel="noopener">Watch the film</a>` : '<em>Joining…</em>') : '';
   clearTimeout(sbTimer);
   const busy = Object.keys(kb).length || shots.some(s => (s.videos || []).some(v => v.status === 'running')) || (r.film && !r.film.url && r.film.status !== 'failed') || r.finished?.status === 'running';
@@ -2094,11 +2095,35 @@ function sbFitNow() {
   }, 350);
 }
 $('sbScript').addEventListener('input', sbFitNow); $('sbMusic').onchange = sbFitNow;
+/* ---------- voice tuning: the same voice shaped here, free; delivery is set before the voice is made ---------- */
+const TUNE_L = { warmth: 'Warmth', presence: 'Edge', air: 'Breath', deess: 'Soft s', compress: 'Closeness', room: 'Room', speed: 'Speed', pitch: 'Pitch', music: 'Music level' };
+async function renderTune(r) {
+  const fin = r.finished, show = !!(fin && fin.status === 'done' && fin.script);
+  $('sbTune').hidden = !show; if (!show) return;
+  if (!S.tuneCfg) { try { S.tuneCfg = await api('/api/voice/tuning'); } catch { return; } }
+  if (S.tuneFor === r.id) return;
+  S.tuneFor = r.id;
+  const cur = fin.tone || {};
+  $('tuneSliders').innerHTML = Object.entries(S.tuneCfg.ranges).map(([k, g]) => `<label>${esc(TUNE_L[k] || k)} <input type="range" data-k="${k}" min="${g.min}" max="${g.max}" step="${(g.max - g.min) / 40}" value="${cur[k] ?? g.neutral}"><output>${(+(cur[k] ?? g.neutral)).toFixed(2)}</output></label>`).join('');
+}
+const tuneValues = () => Object.fromEntries([...$('tuneSliders').querySelectorAll('input')].map(i => [i.dataset.k, Number(i.value)]));
+$('tuneSliders').addEventListener('input', e => { const o = e.target.nextElementSibling; if (o) o.textContent = Number(e.target.value).toFixed(2); });
+$('tunePreset').onchange = () => {
+  const p = { ...(S.tuneCfg?.presets?.[$('tunePreset').value] || {}) };
+  for (const i of $('tuneSliders').querySelectorAll('input')) { const g = S.tuneCfg.ranges[i.dataset.k]; i.value = p[i.dataset.k] ?? g.neutral; i.nextElementSibling.textContent = Number(i.value).toFixed(2); }
+};
+$('tuneListen').onclick = async () => {
+  try { const r = await post(`/api/runs/${S.sb.id}/finish/tune/preview`, { tone: tuneValues() }); $('tuneAudio').src = r.url; $('tuneAudio').hidden = false; $('tuneAudio').play(); }
+  catch (x) { $('sbErr').textContent = x.message; $('sbErr').hidden = false; }
+};
+$('tuneApply').onclick = () => { S.tuneFor = null; sbPost('/finish/tune', { tone: tuneValues() }); };
+
 $('sbFinish').onclick = () => {
   const q = S.sbFinQ;
   if (!confirm(`Make the voice${$('sbMusic').checked ? ' and music' : ''} for about ${Math.round(q?.credits || 0)} credits, then mix, level and caption the film?`)) return;
   sbPost('/finish', { script: $('sbScript').value.trim(), voice: $('sbVoice').value, music: $('sbMusic').checked, captions: $('sbCaps').checked, versions: sbVersions(),
-    shapes: [...document.querySelectorAll('.sb-shapes input:checked')].map(x => x.value) });
+    shapes: [...document.querySelectorAll('.sb-shapes input:checked')].map(x => x.value),
+    delivery: { stability: Number($('sbStab').value), style: Number($('sbStyle').value) } });
 };
 
 /* ---------- language versions of a finished film ---------- */

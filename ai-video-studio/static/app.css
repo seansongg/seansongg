@@ -670,3 +670,9 @@ ol.vers li{display:grid;grid-template-columns:90px 1fr;gap:4px 10px;align-items:
 ol.vers li .fit,ol.vers li .sb-rmv{grid-column:2}
 .sb-langs select{width:auto;min-width:160px}
 .sb-head input.sb-text{flex:1;min-width:220px}
+
+/* voice tuning */
+.tune-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px 16px; margin: 8px 0; }
+.tune-grid label { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.tune-grid input[type=range] { flex: 1; }
+.tune-grid output { width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }

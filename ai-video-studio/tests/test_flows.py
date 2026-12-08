@@ -538,7 +538,7 @@ def test_finished_film_gets_voice_said_right_music_level_and_captions(client, ph
         q = client.get(f"/api/runs/{rid}/finish/quote", params={"script": script}).json()
         assert q["spoken"] == "Thorn and Vale keeps your key quiet."
         r = client.post(f"/api/runs/{rid}/finish", json={"script": script, "voice": "Serene", "music": True, "captions": True,
-                                                         "shapes": ["1:1", "16:9"]})
+                                                         "shapes": ["1:1", "16:9"], "delivery": {"stability": 0.3, "style": 0.6}})
         assert r.status_code == 200, r.text
         fin = wait_until(lambda: (lambda x: x["finished"] if x.get("finished", {}).get("status") in ("done", "failed") else None)(
             client.get(f"/api/runs/{rid}").json()), 120)
@@ -553,6 +553,17 @@ def test_finished_film_gets_voice_said_right_music_level_and_captions(client, ph
         from app import media as _m
         sq = _m.probe(main.OUTPUTS / fin["shapes"]["1:1"]["url"].split("/")[-1])
         assert (sq["width"], sq["height"]) == (1080, 1080)
+        assert tts["params"]["stability"] == 0.3 and tts["params"]["style"] == 0.6      # how it's spoken reaches the voice
+        # fine-tuning the voice afterwards: a free preview, then a remix with the same voice and music
+        jobs_before = dict(recipes.get_run(rid)["fields"]["_finish"]["jobs"])
+        pv = client.post(f"/api/runs/{rid}/finish/tune/preview", json={"tone": {"preset": "close", "speed": 0.9}})
+        assert pv.status_code == 200 and client.get(pv.json()["url"]).status_code == 200
+        assert client.post(f"/api/runs/{rid}/finish/tune", json={"tone": {"preset": "close", "warmth": 9}}).status_code == 200
+        fin2 = wait_until(lambda: (lambda x: x["finished"] if x.get("finished", {}).get("status") in ("done", "failed") else None)(
+            client.get(f"/api/runs/{rid}").json()), 120)
+        assert fin2["status"] == "done" and fin2["tone"]["warmth"] == 4.0 and fin2["tone"]["air"] == 3.0   # clamped, preset kept
+        assert recipes.get_run(rid)["fields"]["_finish"]["jobs"] == jobs_before                         # no new voice or music
+        assert fin2["url"] != fin["url"]
         # the same film in Korean: its own voice, captions in a font that has Hangul
         r = client.post(f"/api/runs/{rid}/finish", json={"script": script, "music": False, "captions": True,
                                                          "versions": [{"lang": "ko", "script": "차 키를 조용히 지켜요."}]})

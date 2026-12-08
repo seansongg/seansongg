@@ -320,25 +320,75 @@ def translate(text: str, langs: list[str], seconds: float, keep: list[str] | Non
     return [v for v in data.get("versions", []) if v.get("lang") in langs and v.get("script", "").strip()]
 
 
-# Voice tones: the same recording, shaped on this computer (free). "close": calm, near the microphone, almost a
-# whisper; asked for as "calm, close, whispering" on the British female narrator (2026-12-08).
-TONES = {
-    "close": ("highpass=f=70,"
-              "equalizer=f=180:t=q:w=1.0:g=2.5,"       # body: closer to the mic (proximity effect)
-              "equalizer=f=450:t=q:w=1.2:g=-2,"        # less boxiness
-              "deesser=i=0.5:m=0.5:f=0.45,"            # soften the s sounds that a close voice exaggerates
-              "equalizer=f=3500:t=q:w=1.5:g=-1.5,"     # less edge, more intimate
-              "highshelf=f=9000:g=3,"                  # breath and air
-              "acompressor=threshold=0.08:ratio=3:attack=8:release=120:makeup=2,"
-              "aecho=0.8:0.5:18:0.12"),                # a small, close room, not a hall
+# Voice tuning: the same recording shaped on this computer (free), from a few plain settings. Asked for after
+# a hand-tuned "calm, close, whispering" version of the British narrator worked (2026-12-08).
+TUNE_RANGE = {             # setting: (lowest, highest, neutral)
+    "warmth": (-3.0, 4.0, 0.0),      # dB around 180 Hz: body, closeness to the mic
+    "presence": (-4.0, 3.0, 0.0),    # dB around 3.5 kHz: edge and clarity (down: softer, more intimate)
+    "air": (-3.0, 5.0, 0.0),         # dB above 9 kHz: breath
+    "deess": (0.0, 1.0, 0.0),        # softens s sounds
+    "compress": (0.0, 2.0, 0.0),     # evens the voice out, makes it feel nearer
+    "room": (0.0, 0.3, 0.0),         # a small room around the voice
+    "speed": (0.85, 1.15, 1.0),      # slower or faster, same pitch
+    "pitch": (-2.0, 2.0, 0.0),       # semitones, same speed
+    "music": (0.0, 0.6, 0.35),       # music level under the voice
 }
-MUSIC_UNDER = {"close": 0.22}                          # music sits further back under a close voice
+TUNE_PRESETS = {
+    "natural": {},
+    "close": {"warmth": 2.5, "presence": -1.5, "air": 3.0, "deess": 0.5, "compress": 1.0, "room": 0.12, "music": 0.22},
+    "bright": {"presence": 2.0, "air": 2.0, "compress": 0.5, "music": 0.3},
+    "radio": {"warmth": 3.0, "presence": 1.5, "compress": 1.5, "music": 0.25},
+}
+TONES = TUNE_PRESETS                                  # older name
+MUSIC_UNDER = {k: v.get("music", 0.35) for k, v in TUNE_PRESETS.items()}
+
+
+def tune_settings(settings: dict | None) -> dict:
+    """A preset name and/or settings -> every setting, clamped to its range."""
+    settings = dict(settings or {})
+    out = {k: r[2] for k, r in TUNE_RANGE.items()}
+    out.update(TUNE_PRESETS.get(settings.pop("preset", None) or "natural", {}))
+    for k, v in settings.items():
+        if k in TUNE_RANGE and v is not None:
+            lo, hi, _ = TUNE_RANGE[k]
+            out[k] = max(lo, min(hi, float(v)))
+    return out
+
+
+def tune_filter(st: dict) -> str:
+    f = ["highpass=f=70"]
+    if st["warmth"]:
+        f.append(f"equalizer=f=180:t=q:w=1.0:g={st['warmth']:.2f}")
+        if st["warmth"] > 1:
+            f.append("equalizer=f=450:t=q:w=1.2:g=-2")    # keep it warm, not boxy
+    if st["deess"]:
+        f.append(f"deesser=i={st['deess']:.2f}:m=0.5:f=0.45")
+    if st["presence"]:
+        f.append(f"equalizer=f=3500:t=q:w=1.5:g={st['presence']:.2f}")
+    if st["air"]:
+        f.append(f"highshelf=f=9000:g={st['air']:.2f}")
+    if st["compress"]:
+        f.append(f"acompressor=threshold={0.12 / (1 + st['compress']):.3f}:ratio={2 + st['compress']:.2f}:attack=8:release=120:makeup=2")
+    if st["pitch"]:
+        k = 2 ** (st["pitch"] / 12)
+        f.append(f"asetrate=44100*{k:.5f},aresample=44100,atempo={1 / k:.5f}")
+    if abs(st["speed"] - 1) > 1e-3:
+        f.append(f"atempo={st['speed']:.3f}")
+    if st["room"]:
+        f.append(f"aecho=0.8:0.5:18:{st['room']:.3f}")
+    return ",".join(f)
+
+
+def tune(src: Path, out: Path, settings: dict | None, seconds: float | None = None) -> Path:
+    """Shape a voice recording; with seconds, only the start (a quick preview)."""
+    st = tune_settings(settings)
+    cut = ["-t", f"{seconds:.2f}"] if seconds else []
+    subprocess.run(FF + ["-i", str(src), *cut, "-af", "aresample=44100," + tune_filter(st), "-c:a", "libmp3lame", "-q:a", "2",
+                         str(out)], check=True, capture_output=True, timeout=300)
+    return out
 
 
 def tone(src: Path, out: Path, name: str) -> Path:
-    """Shape a voice recording with a named tone; returns the new file."""
-    if name not in TONES:
+    if name not in TUNE_PRESETS:
         raise ValueError(f"Unknown voice tone: {name}.")
-    subprocess.run(FF + ["-i", str(src), "-af", TONES[name], "-c:a", "libmp3lame", "-q:a", "2", str(out)],
-                   check=True, capture_output=True, timeout=300)
-    return out
+    return tune(src, out, {"preset": name})
