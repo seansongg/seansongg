@@ -46,11 +46,48 @@ def where(box: tuple, size: tuple[int, int]) -> str:
     return f"{row} {col}" if row != "middle" else f"middle {col}"
 
 
+def grow_to_objects(o: np.ndarray, e: np.ndarray, m: np.ndarray, reach: float = 0.6) -> np.ndarray:
+    """The painted area, grown to take in whatever the edit changed that touches it, so an object the AI
+    drew across the painted edge (a watch strap, a sleeve) is kept whole instead of cut and ghosted.
+    Changes elsewhere (small colour drift across the picture) are ignored; growth stays within `reach`
+    of the painted area's size."""
+    import cv2
+    changed = (np.abs(e.astype(np.int16) - o.astype(np.int16)).mean(2) > 28).astype(np.uint8)
+    changed = cv2.morphologyEx(changed, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    changed = cv2.morphologyEx(changed, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))
+    ys, xs = np.where(m > 0)
+    if not len(xs):
+        return m
+    x0, x1, y0, y1 = xs.min(), xs.max(), ys.min(), ys.max()
+    gx, gy = int((x1 - x0) * reach) + 8, int((y1 - y0) * reach) + 8
+    lx0, ly0, lx1, ly1 = max(0, x0 - gx), max(0, y0 - gy), x1 + gx, y1 + gy
+    # pieces of change outside the painted area: keep only whole ones that touch it and fit within reach;
+    # a piece that runs further (an edge the model nudged, colour drift) stays original rather than be cut
+    outside = changed & (m == 0).astype(np.uint8)
+    # thin bridges join separate changes (a watch strap and a box edge): split them before judging each piece
+    core = cv2.erode(outside, np.ones((9, 9), np.uint8))
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(core)
+    near = cv2.dilate((m > 0).astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+    keep = []
+    near = cv2.dilate(near.astype(np.uint8), np.ones((11, 11), np.uint8)) > 0     # the split pulled pieces back a little
+    for t in np.unique(lab[near & (core > 0)]):
+        if t == 0:
+            continue
+        x, y, w, h = stats[t, :4]
+        if x >= lx0 and y >= ly0 and x + w - 1 <= lx1 and y + h - 1 <= ly1:
+            keep.append(t)
+    kept = cv2.dilate(np.isin(lab, keep).astype(np.uint8), np.ones((13, 13), np.uint8)) & outside   # grow back to their edges
+    grown = (m > 0) | (kept > 0)
+    return (grown * 255).astype(np.uint8)
+
+
 def restore_outside(original: Path, edited: Path, mask: Path, out: Path, feather: int = 0) -> Path:
-    """Keep the edit only inside the painted part (slightly grown and softened at its edge)."""
+    """Keep the edit only inside the painted part (grown to whole objects that cross its edge, softened at the
+    edge); everything else is the original."""
     o = Image.open(original).convert("RGB")
     e = Image.open(edited).convert("RGB").resize(o.size, Image.LANCZOS)
-    m = Image.open(mask).convert("L").resize(o.size, Image.BILINEAR)
+    m = np.asarray(Image.open(mask).convert("L").resize(o.size, Image.BILINEAR))
+    m = Image.fromarray(grow_to_objects(np.asarray(o), np.asarray(e), (m > 127).astype(np.uint8) * 255))
     f = feather or max(3, round(min(o.size) * 0.006))
     m = m.filter(ImageFilter.MaxFilter(_odd(f))).filter(ImageFilter.GaussianBlur(f))
     Image.composite(e, o, m).save(out, **({"quality": 95} if out.suffix == ".jpg" else {}))

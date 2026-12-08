@@ -115,3 +115,16 @@ def test_ad_layout_uses_the_product_box_when_known(photos):
     assert any(("photo on the left" in c["text"] or "fills the frame" in c["text"]) for c in c_side)
     _, c_none = social.compose("feed_1x1", tall, prod, _st(), "Your key, offline.", "", "Shop now", "", None)
     assert any("whole photo" in c["text"] for c in c_none)          # no box: never crop into the photo
+
+
+def test_an_object_drawn_across_the_painted_edge_is_kept_whole(tmp_path):
+    """A watch drawn half outside the painted area came out ghosted (2026-12-08)."""
+    o = Image.new("RGB", (400, 400), (200, 160, 130))               # skin
+    e = o.copy()
+    ImageDraw.Draw(e).ellipse([150, 150, 250, 250], fill=(20, 20, 30))   # the 'watch', centred on the mask's left edge
+    o.save(tmp_path / "o.png"); e.save(tmp_path / "e.png")
+    m = regions.save_mask(_mask_url((400, 400), (200, 140, 300, 260)), (400, 400), tmp_path / "m.png")
+    out = regions.restore_outside(tmp_path / "o.png", tmp_path / "e.png", Path(m["path"]), tmp_path / "out.png")
+    a = np.asarray(Image.open(out).convert("RGB")).astype(int)
+    assert (np.abs(a[200, 160] - [20, 20, 30]) < 25).all()          # left half of the object: kept, not faded
+    assert (a[20, 20] == [200, 160, 130]).all()                      # far away: original

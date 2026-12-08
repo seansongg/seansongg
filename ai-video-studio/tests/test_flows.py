@@ -80,6 +80,9 @@ def test_partial_fix_changes_only_the_painted_part(client, photos):
     new = wait_until(lambda: (lambda s: s if s != before else None)(client.get(f"/api/runs/{rid}").json()["fields"]["_scenes"]["step1"]))
     a = np.asarray(Image.open(assets.get(before)["path"]).convert("RGB").resize((1024, 1024))).astype(int)
     c = np.asarray(Image.open(assets.get(new)["path"]).convert("RGB").resize((1024, 1024))).astype(int)
+    wait_until(lambda: not (client.get(f"/api/runs/{rid}").json()["fields"].get("_busy") or {}).get("step1"))
+    assert client.post(f"/api/runs/{rid}/scenes/step1/undo", json={}).status_code == 200      # not stuck "being changed"
+    assert client.get(f"/api/runs/{rid}").json()["fields"]["_scenes"]["step1"] == before
     assert np.abs(a[600:, :600] - c[600:, :600]).max() < 3            # far from the paint: unchanged
     assert np.abs(a[180:220, 880:920] - c[180:220, 880:920]).mean() > 20   # inside: changed (mock test card)
 

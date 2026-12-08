@@ -914,12 +914,14 @@ async def _regen(rid: str, key: str, job_id: str) -> None:
         r = await asyncio.to_thread(_auto_review, run, key, new)
         if r and r.get("verdict") == "fail":   # never swap a picture that failed its checks in on its own
             run = get_run(rid)
+            run["fields"].setdefault("_busy", {}).pop(key, None)
             t = run["fields"].setdefault("_takes", {}).setdefault(key, {"jobs": [], "assets": []})
             t["assets"] = [new] + [a for a in t.get("assets", []) if a != new]
             run["error"] = f"The new picture failed its check ({r.get('summary', '')[:160]}). Kept the current one; it is under Pick."
             _save(run)
             return
         run = get_run(rid)
+        run["fields"].setdefault("_busy", {}).pop(key, None)    # re-read after the check: clear the flag again
         scenes = run["fields"].setdefault("_scenes", {})
         if scenes.get(key):   # keep the earlier picture so the change can be undone
             hist = run["fields"].setdefault("_history", {}).setdefault(key, [])
