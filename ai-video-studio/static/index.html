@@ -497,6 +497,32 @@
   </div>
 </dialog>
 
+<dialog id="saDlg" class="full" aria-labelledby="saTitle">
+  <div class="sa">
+    <header class="lk-head">
+      <div><h2 id="saTitle">Ad set review</h2><p class="sub" id="saSub"></p></div>
+      <div class="inline"><span class="lk-vid" id="saReelLink"></span><button type="button" class="btn ghost" id="saReel">Remake reel · free</button><a class="btn" id="saZip" download>Download all (ZIP)</a><button type="button" class="btn ghost" id="saClose">Close</button></div>
+    </header>
+    <div class="sa-body">
+      <div class="sa-sets" id="saSets"></div>
+      <aside class="lk-side">
+        <h3>Words <span class="sub" id="saVerLabel">· version A</span></h3>
+        <div class="seg" id="saVer"><button type="button" data-v="a" class="on">A</button><button type="button" data-v="b">B</button></div>
+        <label>Headline<input id="saHead" maxlength="120"></label>
+        <label>Line under the headline<input id="saSubLine" maxlength="160"></label>
+        <label>Button<select id="saCta"><option>Shop now</option><option>Learn more</option><option>Get yours</option><option>See how it works</option><option>Order now</option></select></label>
+        <label>Offer badge<input id="saOffer" maxlength="40"></label>
+        <button type="button" class="btn" id="saApply">Update this version · free</button>
+        <p class="sub" id="saBNote"></p>
+        <h3>Background</h3>
+        <div class="sa-bg" id="saBg"></div>
+        <label class="drop wide"><input type="file" id="saUpload" accept="image/jpeg,image/png,image/webp"><span class="drop-text"><b>Use another photo</b><small>Upload a scene</small></span></label>
+        <p class="err" id="saErr" hidden></p>
+      </aside>
+    </div>
+  </div>
+</dialog>
+
 <dialog id="fixDlg" class="wide" aria-labelledby="fixTitle">
   <h2 id="fixTitle">Fix part of the picture</h2>
   <p class="sub">Paint over only the part to change. Everything you don't paint is put back exactly as it was.</p>

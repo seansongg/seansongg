@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import json
+import threading
 import traceback
 import uuid
 from datetime import datetime, timezone
@@ -327,20 +328,17 @@ async def run_social_ads(ctx: Ctx, f: dict) -> None:
         f["_scene"] = aid
         ctx.done(s)
 
-    box = None
+    f["_scene"] = f.get("_scene") or f.get("scene_photo") or None
+    f["_box"] = None
     if scene is not None and review.available():
         s = ctx.step("Find the product in the scene (Claude, about $0.02)")
-        box = await asyncio.to_thread(review.locate, scene, product, f["product_name"].strip())
-        ctx.done(s, "Found it: the photo can fill the frame." if box else "Not found: the whole photo is shown, never cropped into.")
-    for slot, spec in social.FORMATS.items():
-        s = ctx.step(spec["label"])
-        img, checks = await asyncio.to_thread(social.compose, slot, scene, product, st, f["ad_headline"].strip(),
-                                              (f.get("ad_sub") or "").strip(), f.get("ad_cta") or "Shop now",
-                                              (f.get("ad_offer") or "").strip(), box)
-        checks = checks + [c for c in words if c.get("level") != "ok"]
-        _store_social(ctx.run, slot, spec["label"], img, checks)
-        ctx.done(s, _report(checks))
-
+        f["_box"] = await asyncio.to_thread(review.locate, scene, product, f["product_name"].strip())
+        ctx.done(s, "Found it: the photo can fill the frame." if f["_box"] else "Not found: the whole photo is shown, never cropped into.")
+    _save(ctx.run)
+    s = ctx.step("Feed 1:1, feed 4:5 and story 9:16")
+    await asyncio.to_thread(build_social_set, ctx.run, "a")
+    ctx.done(s, " | ".join(f"{o['label']}: " + (", ".join(c["text"][:40] for c in o["checks"] if c["level"] == "warn") or "OK")
+                          for o in ctx.run["outputs"] if o.get("slot")))
     if f.get("make_reel"):
         s = ctx.step("9:16 reel")
         music = None
@@ -349,19 +347,146 @@ async def run_social_ads(ctx: Ctx, f: dict) -> None:
                                                        project_code=f.get("project_code", "")))
             try:
                 (mj,) = await ctx.wait([mj["id"]])
-                music = Path(assets.get(mj["inputs"]["result_asset"]["id"])["path"])
+                f["_reel_music"] = mj["inputs"]["result_asset"]["id"]
+                music = Path(assets.get(f["_reel_music"])["path"])
             except Exception:  # noqa: BLE001 - a silent reel is still useful
                 music = None
-        story = Path(assets.get(next(o["asset"] for o in ctx.run["outputs"] if o.get("slot") == "story_9x16"))["path"])
-        fd, tmp = tempfile.mkstemp(suffix=".mp4")
-        os.close(fd)
-        work = Path(tempfile.mkdtemp())
-        secs = await asyncio.to_thread(listing.slideshow, [story], st, "9:16", Path(tmp), music, work, [3.4], 0.6,
-                                       f.get("ad_cta") or "", scene, (f["ad_headline"].strip(), (f.get("ad_sub") or "").strip()))
-        shutil.rmtree(work, ignore_errors=True)
-        a = assets.register(Path(tmp), origin=f"run:{ctx.run['id']}")
-        ctx.output(f"Reel 9:16 · {secs:.1f} s", a["url"])
+        secs = await asyncio.to_thread(build_social_reel, ctx.run)
         ctx.done(s, f"{secs:.1f} s" + ("" if music or not f.get("reel_music") else " (music didn't come through; silent)"))
+
+
+AD_FIELDS = ("ad_headline", "ad_sub", "ad_cta", "ad_offer")
+_run_locks: dict[str, threading.Lock] = {}
+
+
+def _run_lock(rid: str) -> threading.Lock:
+    """One change at a time per run: two edits saving the same run at once would undo each other."""
+    return _run_locks.setdefault(rid, threading.Lock())
+
+
+def _ad_words(f: dict, variant: str) -> dict:
+    v = (f.get("_variants") or {}).get(variant) or {}
+    return {k: (v.get(k) if v.get(k) is not None else f.get(k)) or "" for k in AD_FIELDS}
+
+
+def build_social_set(run: dict, variant: str = "a") -> None:
+    """(Re)build the three ad images of one version from the run's stored words, scene and product box. Local."""
+    f = run["fields"]
+    brand, logo = ACT["brand"]()
+    st = _style(brand, logo)
+    product = Path(assets.get(f["product_photo"])["path"])
+    sid = f["_scene"] if "_scene" in f else f.get("scene_photo")
+    scene = Path(assets.get(sid)["path"]) if sid else None
+    words = _ad_words(f, variant)
+    if not words["ad_headline"].strip():
+        raise ValueError("Write a headline first.")
+    wchecks = _checks([words["ad_headline"], words["ad_sub"], words["ad_offer"]], f)
+    if len(words["ad_headline"].split()) > 9:
+        wchecks.append({"level": "warn", "text": "The headline is long for an ad; 3 to 7 words read at a glance."})
+    box = tuple(f["_box"]) if f.get("_box") else None
+    for fmt, spec in social.FORMATS.items():
+        img, checks = social.compose(fmt, scene, product, st, words["ad_headline"].strip(), words["ad_sub"].strip(),
+                                     words["ad_cta"] or "Shop now", words["ad_offer"].strip(), box)
+        slot = fmt if variant == "a" else f"{fmt}_{variant}"
+        label = spec["label"] + ("" if variant == "a" else f" · version {variant.upper()}")
+        _store_social(run, slot, label, img, checks + [c for c in wchecks if c.get("level") != "ok"])
+    rank = {x: i for i, x in enumerate(list(social.FORMATS) + [f"{x}_b" for x in social.FORMATS])}
+    run["outputs"] = sorted(run["outputs"], key=lambda o: rank.get(o.get("slot"), 50 if o.get("reel") else 99))
+    _save(run)
+
+
+def social_reel(rid: str) -> dict:
+    with _run_lock(rid):
+        build_social_reel(get_run(rid))
+    return get_run(rid)
+
+
+def build_social_reel(run: dict) -> float:
+    """The version-A story ad as a short vertical video ending on the logo. Local; reuses music if the run has it."""
+    f = run["fields"]
+    brand, logo = ACT["brand"]()
+    st = _style(brand, logo)
+    story = next((o for o in run["outputs"] if o.get("slot") == "story_9x16"), None)
+    if not story:
+        raise ValueError("Make the story ad first.")
+    sid = f["_scene"] if "_scene" in f else f.get("scene_photo")
+    scene = Path(assets.get(sid)["path"]) if sid else None
+    music = Path(assets.get(f["_reel_music"])["path"]) if f.get("_reel_music") else None
+    words = _ad_words(f, "a")
+    fd, tmp = tempfile.mkstemp(suffix=".mp4")
+    os.close(fd)
+    work = Path(tempfile.mkdtemp())
+    secs = listing.slideshow([Path(assets.get(story["asset"])["path"])], st, "9:16", Path(tmp), music, work, [3.4], 0.6,
+                             words["ad_cta"] or "", scene, (words["ad_headline"].strip(), words["ad_sub"].strip()))
+    shutil.rmtree(work, ignore_errors=True)
+    a = assets.register(Path(tmp), origin=f"run:{run['id']}")
+    run["outputs"] = [o for o in run["outputs"] if not o.get("reel") and not o["url"].endswith(".mp4")] + [
+        {"label": f"Reel 9:16 · {secs:.1f} s", "url": a["url"], "job": None, "reel": True, "asset": a["id"]}]
+    _save(run)
+    return secs
+
+
+def social_update(rid: str, changes: dict, variant: str = "a", scene: str | None = None) -> dict:
+    """Change the words (of version A or B) and/or the background, then rebuild that version. Free."""
+    with _run_lock(rid):
+        return _social_update(rid, changes, variant, scene)
+
+
+def _social_update(rid: str, changes: dict, variant: str, scene: str | None) -> dict:
+    run = get_run(rid)
+    if run["recipe"] != "social_ads":
+        raise ValueError("This run is not a social ad set.")
+    f = run["fields"]
+    if variant not in ("a", "b"):
+        raise ValueError("Unknown version.")
+    clean = {k: str(v)[:200] for k, v in (changes or {}).items() if k in AD_FIELDS}
+    if variant == "a":
+        f.update(clean)
+    else:
+        f.setdefault("_variants", {}).setdefault("b", {}).update(clean)
+    rebuild_b = bool((f.get("_variants") or {}).get("b"))
+    if scene is not None:                       # "" = product on the brand colour; an asset id = that photo
+        if scene:
+            a = assets.get(scene)
+            if a["kind"] != "image":
+                raise ValueError("The background must be a photo.")
+        f["_scene"] = scene or None
+        f["_box"] = None
+        if scene and review.available():
+            f["_box"] = review.locate(Path(assets.get(scene)["path"]), Path(assets.get(f["product_photo"])["path"]),
+                                      f["product_name"].strip())
+    build_social_set(run, variant)
+    if scene is not None and variant == "a" and rebuild_b:
+        build_social_set(run, "b")
+    return get_run(rid)
+
+
+def social_drop_variant(rid: str) -> dict:
+    with _run_lock(rid):
+        run = get_run(rid)
+        run["fields"].pop("_variants", None)
+        run["outputs"] = [o for o in run["outputs"] if not (o.get("slot") or "").endswith("_b")]
+        _save(run)
+        return run
+
+
+def recent_scenes(limit: int = 24) -> list[dict]:
+    """Scene pictures from listing and social runs, newest first, to reuse as an ad background."""
+    out, seen = [], set()
+    with store.conn() as c:
+        rows = c.execute("select id, recipe, fields from runs order by created_at desc limit 40").fetchall()
+    for r in rows:
+        f = json.loads(r["fields"] or "{}")
+        ids = list((f.get("_scenes") or {}).values()) + [f.get("_scene"), f.get("scene_photo"), f.get("lifestyle_photo")]
+        for aid in ids:
+            if aid and aid not in seen and (review.get(aid) or {}).get("verdict") != "fail":   # never offer a failed picture
+                try:
+                    a = assets.get(aid)
+                except Exception:  # noqa: BLE001
+                    continue
+                seen.add(aid)
+                out.append({"asset": aid, "url": a["url"], "run": r["id"]})
+    return out[:limit]
 
 
 async def run_lookbook(ctx: Ctx, f: dict) -> None:

@@ -794,12 +794,88 @@ async function refreshRuns() {
     <ol class="steps">${r.steps.map(s => `<li class="s-${esc(s.status)}"><i></i>${esc(s.title)}${s.note ? noteHtml(s.note) : ''}${s.jobs.length ? ` ${s.jobs.map(j => `<button type="button" class="linkbtn openjob" data-id="${esc(j)}">view</button>`).join(' ')}` : ''}</li>`).join('')}</ol>
     ${r.error ? `<p class="err">${esc(r.error)}</p>` : ''}
     ${r.recipe === 'amazon_listing' && r.outputs.some(o => o.slot) ? `<button type="button" class="btn lk-open" data-id="${esc(r.id)}">Review listing</button>` : ''}
-    ${r.recipe === 'social_ads' && r.outputs.some(o => o.slot) ? `<a class="btn ghost" href="/api/runs/${esc(r.id)}/zip" download>Download all (ZIP)</a>` : ''}
+    ${r.recipe === 'social_ads' && r.outputs.some(o => o.slot) ? `<button type="button" class="btn sa-open" data-id="${esc(r.id)}">Review ads</button> <a class="btn ghost" href="/api/runs/${esc(r.id)}/zip" download>Download all (ZIP)</a>` : ''}
     ${r.outputs.length ? `<div class="files">${r.outputs.map(o => /\.(jpe?g|png|webp)$/i.test(o.url)
       ? `<a class="outimg" href="${esc(o.url)}" target="_blank" rel="noopener"><img src="${esc(o.url)}" alt="" loading="lazy"><span>${esc(o.label)}</span></a>`
       : `<a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.label)}</a>`).join('')}</div>` : ''}</li>`).join('');
 }
 $('runList').addEventListener('click', e => { const b = e.target.closest('.openjob'); if (b) { document.body.classList.add('tpl-view'); S.sel = b.dataset.id; S.shown = ''; libKey = ''; refresh(); document.querySelector('.monitor').scrollIntoView({ behavior: 'smooth' }); } });
+
+/* ---------- ad set review ---------- */
+S.sa = null; S.saVer = 'a'; S.saScenes = [];
+const SA_FMT = [['feed_1x1', 'Feed square 1:1'], ['feed_4x5', 'Feed portrait 4:5'], ['story_9x16', 'Story / Reels 9:16']];
+$('runList').addEventListener('click', e => { const b = e.target.closest('.sa-open'); if (b) openAds(b.dataset.id); });
+async function openAds(id) {
+  S.sa = await api('/api/runs/' + id); S.saVer = 'a';
+  try { S.saScenes = await api('/api/scenes'); } catch { S.saScenes = []; }
+  renderAds(); saFill(); $('saDlg').showModal();
+}
+function saErr(m) { $('saErr').textContent = m || ''; $('saErr').hidden = !m; }
+function saWords(v) {
+  const f = S.sa.fields, b = (f._variants || {}).b || {};
+  const pick = k => v === 'b' && b[k] != null ? b[k] : (f[k] || '');
+  return { ad_headline: pick('ad_headline'), ad_sub: pick('ad_sub'), ad_cta: pick('ad_cta') || 'Shop now', ad_offer: pick('ad_offer') };
+}
+function saFill() {
+  const w = saWords(S.saVer), hasB = S.sa.outputs.some(o => (o.slot || '').endsWith('_b'));
+  $('saHead').value = w.ad_headline; $('saSubLine').value = w.ad_sub; $('saCta').value = w.ad_cta; $('saOffer').value = w.ad_offer;
+  for (const b of $('saVer').children) b.classList.toggle('on', b.dataset.v === S.saVer);
+  $('saVerLabel').textContent = '· version ' + S.saVer.toUpperCase();
+  $('saApply').textContent = S.saVer === 'b' && !hasB ? 'Make version B · free' : 'Update this version · free';
+  $('saBNote').innerHTML = S.saVer === 'b' ? (hasB ? '<button type="button" class="linkbtn" id="saDropB">Remove version B</button>'
+    : 'Version B uses the same picture with other words, for an A/B test. Change the headline, then make it.') : '';
+}
+function renderAds() {
+  const r = S.sa, f = r.fields;
+  $('saSub').textContent = `${f.product_name || ''}${r.project_code ? ' · ' + r.project_code : ''}`;
+  $('saZip').href = `/api/runs/${encodeURIComponent(r.id)}/zip`;
+  const reel = r.outputs.find(o => o.reel || /\.mp4$/i.test(o.url));
+  $('saReelLink').innerHTML = reel ? `<a class="linkbtn" href="${esc(reel.url)}" target="_blank" rel="noopener">${esc(reel.label)}</a>` : '';
+  const row = (v, title) => {
+    const ads = SA_FMT.map(([k, label]) => [r.outputs.find(o => o.slot === (v === 'a' ? k : k + '_b')), label]).filter(x => x[0]);
+    if (!ads.length) return '';
+    return `<section class="sa-row"><h4>${esc(title)}</h4><div class="sa-imgs">${ads.map(([o, label]) => `<figure class="sa-ad"><a href="${esc(o.url)}" target="_blank" rel="noopener"><img src="${esc(o.url)}" alt=""></a>
+      <figcaption>${esc(label)}</figcaption><ul>${(o.checks || []).filter(c => c.level === 'warn').map(c => `<li class="w">${esc(c.text)}</li>`).join('') || '<li>All checks passed.</li>'}</ul></figure>`).join('')}</div></section>`;
+  };
+  $('saSets').innerHTML = row('a', 'Version A') + row('b', 'Version B');
+  const cur = '_scene' in f ? f._scene : f.scene_photo;
+  const tiles = [`<button type="button" data-scene="" class="${!cur ? 'on' : ''}" title="Product on your brand colour">Product only</button>`]
+    .concat(S.saScenes.map(x => `<button type="button" data-scene="${esc(x.asset)}" class="${x.asset === cur ? 'on' : ''}"><img src="${esc(x.url)}" alt=""></button>`));
+  $('saBg').innerHTML = tiles.join('');
+}
+function saBusy(on) {
+  S.saBusy = on;
+  for (const el of document.querySelectorAll('#saDlg .lk-side button, #saDlg .lk-side input, #saDlg .lk-side select, #saReel')) el.disabled = on;
+  $('saSets').style.opacity = on ? 0.55 : 1;
+}
+async function saPost(body) {
+  if (S.saBusy) return;
+  saErr(''); saBusy(true);
+  try { S.sa = await post(`/api/runs/${S.sa.id}/social`, body); renderAds(); saFill(); } catch (x) { saErr(x.message); }
+  saBusy(false);
+}
+$('saVer').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) { S.saVer = b.dataset.v; saFill(); } });
+$('saApply').onclick = async () => {
+  const b = $('saApply'), t = b.textContent; b.textContent = 'Updating…';
+  await saPost({ version: S.saVer, changes: { ad_headline: $('saHead').value.trim(), ad_sub: $('saSubLine').value.trim(), ad_cta: $('saCta').value, ad_offer: $('saOffer').value.trim() } });
+  if (b.textContent === 'Updating…') b.textContent = t;
+};
+$('saBNote').addEventListener('click', async e => {
+  if (e.target.id !== 'saDropB') return;
+  S.sa = await api(`/api/runs/${S.sa.id}/social/b`, { method: 'DELETE' }); S.saVer = 'a'; renderAds(); saFill();
+});
+$('saBg').addEventListener('click', e => { const b = e.target.closest('[data-scene]'); if (b) saPost({ version: 'a', scene: b.dataset.scene }); });
+$('saUpload').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try { const a = await uploadFile(f); S.saScenes.unshift({ asset: a.id, url: a.url }); await saPost({ version: 'a', scene: a.id }); } catch (x) { saErr(x.message); }
+});
+$('saReel').onclick = async () => {
+  if (S.saBusy) return;
+  const b = $('saReel'); saBusy(true); b.textContent = 'Making reel…'; saErr('');
+  try { S.sa = await post(`/api/runs/${S.sa.id}/social/reel`, {}); renderAds(); } catch (x) { saErr(x.message); }
+  saBusy(false); b.textContent = 'Remake reel · free';
+};
+$('saClose').onclick = () => { $('saDlg').close(); refreshRuns(); };
 
 /* ---------- listing review ---------- */
 S.lk = null; S.lkSlot = null; let lkTimer;

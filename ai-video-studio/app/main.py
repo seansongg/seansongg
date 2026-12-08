@@ -1236,6 +1236,41 @@ async def delete_lesson(lid: str):
     return {"ok": True}
 
 
+class SocialReq(BaseModel):
+    changes: dict = Field(default_factory=dict)
+    version: str = Field("a", pattern="^(a|b)$")
+    scene: str | None = None          # "" = product on the brand colour; an asset id = that photo; None = keep
+
+
+@app.post("/api/runs/{rid}/social")
+async def run_social_update(rid: str, req: SocialReq):
+    _run_or_404(rid)
+    try:
+        return await asyncio.to_thread(recipes.social_update, rid, req.changes, req.version, req.scene)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/runs/{rid}/social/b")
+async def run_social_drop_b(rid: str):
+    _run_or_404(rid)
+    return recipes.social_drop_variant(rid)
+
+
+@app.post("/api/runs/{rid}/social/reel")
+async def run_social_reel(rid: str):
+    _run_or_404(rid)
+    try:
+        return await asyncio.to_thread(recipes.social_reel, rid)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/scenes")
+async def list_scenes():
+    return recipes.recent_scenes()
+
+
 class VideoReq(BaseModel):
     formats: list[str] = Field(default_factory=lambda: ["16:9", "1:1"])
     music: bool = True
