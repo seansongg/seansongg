@@ -18,6 +18,12 @@ app with **Report a problem** (saved per installation in `data/lessons.json`).
 5. **Nothing is chosen for the user:** the studio and the assistant never switch a picture the user did
    not pick; Undo always brings the previous one back for free.
 
+## Automatic tests
+`tests/` re-checks the fixes above offline (mock provider, synthetic images, no credits): partial edits
+keep everything outside the mask, failed pictures never replace the one in use, new pictures wait to be
+picked, Undo works, reports become lessons, ad words never cover the product, overlapping edits don't undo
+each other, videos are fully rendered. On the Mac: double-click `check-mac.command` after an update.
+
 ## Incident log
 
 | Date | What happened | Root cause | What stops it now |

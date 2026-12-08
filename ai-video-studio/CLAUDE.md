@@ -9,6 +9,11 @@ change the user did not ask for):
 3. Add a row to `QUALITY.md` (what happened, root cause, what stops it now).
 4. Tell the user the cause and the fix in a few lines.
 
+## Tests
+- Run `python -m pytest -q tests` before every commit; all must pass (offline, no credits, about 90 s).
+- Every bug fixed and every entry in QUALITY.md gets a test that fails without the fix
+  (check it by breaking the fix once). Tests use synthetic images only, never real photos.
+
 ## Pictures
 - Before showing a generated picture, look at it closely against the real product photos: hardware shape,
   physical state (latch fastened means lid closed), materials (no stitching on seamless suede), scale,

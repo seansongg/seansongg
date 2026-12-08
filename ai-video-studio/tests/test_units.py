@@ -1,0 +1,117 @@
+"""Fast checks of the building blocks, each tied to a real failure in QUALITY.md."""
+import base64
+import io
+import json
+import types
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+from app import lessons, products, regions, review, social
+from app import listing
+
+
+def _mask_url(size, rect):
+    m = Image.new("RGBA", size, (0, 0, 0, 0))
+    ImageDraw.Draw(m).rectangle(rect, fill=(255, 0, 0, 255))
+    b = io.BytesIO()
+    m.save(b, "PNG")
+    return "data:image/png;base64," + base64.b64encode(b.getvalue()).decode()
+
+
+def test_partial_edit_keeps_everything_outside_the_painted_part(tmp_path):
+    """AI edits redrew the rim and the key (2026-12-07): outside the mask must stay pixel-identical."""
+    orig = tmp_path / "o.png"
+    edit = tmp_path / "e.png"
+    Image.new("RGB", (400, 400), (10, 120, 200)).save(orig)
+    Image.new("RGB", (400, 400), (250, 20, 20)).save(edit)
+    m = regions.save_mask(_mask_url((400, 400), (150, 150, 250, 250)), (400, 400), tmp_path / "m.png")
+    assert m["where"] == "centre"
+    out = regions.restore_outside(orig, edit, Path(m["path"]), tmp_path / "out.png")
+    a = np.asarray(Image.open(out).convert("RGB")).astype(int)
+    assert (a[:100, :100] == [10, 120, 200]).all()            # far outside: original
+    assert (a[200, 200] == [250, 20, 20]).all()               # inside: the edit
+
+
+def test_mask_must_be_painted_and_not_everything(tmp_path):
+    import pytest
+    with pytest.raises(ValueError):
+        regions.save_mask(_mask_url((100, 100), (0, 0, -1, -1)), (100, 100), tmp_path / "a.png")
+    with pytest.raises(ValueError):
+        regions.save_mask(_mask_url((100, 100), (0, 0, 99, 99)), (100, 100), tmp_path / "b.png")
+
+
+CARD = {"facts": ["Two layers of signal-blocking fabric", "Silver latch, upright two-piece clasp"],
+        "avoid": ["A curved U-shaped latch", "Visible stitching"], "size": "19 x 12 x 7 cm", "photos": []}
+
+
+def test_fact_check_flags_wrong_layer_count_and_size():
+    out = products.fact_checks(["Three layers of shielding.", "Measures 20 x 12 x 7 cm", "Two layers, not one."], CARD)
+    texts = " ".join(c["text"] for c in out)
+    assert "3 layer" in texts and "doesn't match" in texts
+    assert len(out) == 2                                       # the correct line is not flagged
+
+
+def test_card_prompt_restates_never_show_as_a_final_check():
+    """'No stitching' alone was ignored (2026-12-08)."""
+    p = products.prompt(CARD)
+    assert "Never show" in p and "no visible stitching" in p and "19 x 12 x 7 cm" in p
+
+
+def test_lessons_reach_prompts_and_checks():
+    item = lessons.add("Chrome lip under the thumb", "Is the latch free of a lip?", guard="Latch ends flat in its frame.", product="pc_x")
+    try:
+        assert "Latch ends flat in its frame." in lessons.guards("pc_x")
+        assert "Latch ends flat in its frame." not in lessons.guards("pc_other")   # scoped to its product
+        ids = {c["id"] for c in lessons.checks("pc_x", CARD)}
+        assert {"hardware-shape", "state-physics", item["id"], "fact-1", "avoid-2"} <= ids
+    finally:
+        lessons.remove(item["id"])
+
+
+def test_review_parses_verdicts_and_marks_failures(monkeypatch, photos):
+    """The reviewer turns Claude's per-check answers into pass/fail (stubbed: no network in tests)."""
+    import anthropic
+
+    class Msgs:
+        def create(self, **kw):
+            self.kw = kw
+            ids = [l.split(":")[0].strip("- ") for l in kw["messages"][0]["content"][-1]["text"].splitlines() if l.startswith("- ")]
+            body = {"checks": [{"id": i, "ok": i != "hardware-shape", "note": "lip under thumb"} for i in ids], "summary": "Latch lip."}
+            return types.SimpleNamespace(content=[types.SimpleNamespace(type="text", text=json.dumps(body))],
+                                         stop_reason="end_turn", model="claude-opus-5-5")
+    msgs = Msgs()
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: types.SimpleNamespace(beta=types.SimpleNamespace(messages=msgs)))
+    r = review.review(photos["scene"]["id"], photos["product"]["id"], CARD, None, "a test")
+    assert r["verdict"] == "fail"
+    assert [c["id"] for c in r["checks"] if not c["ok"]] == ["hardware-shape"]
+    assert msgs.kw["model"] == "claude-opus-5-5" and msgs.kw["output_config"]["format"]["type"] == "json_schema"
+    assert review.get(photos["scene"]["id"])["verdict"] == "fail"
+
+
+def _st():
+    return listing.Style({})
+
+
+def test_ad_words_never_cover_the_product(photos):
+    """Headline on the product, badge on the lid (2026-12-08): every format and background must pass."""
+    prod = Path(photos["product"]["path"])
+    for scene in (None, Path(photos["scene"]["path"]), Path(photos["tall"]["path"])):
+        for fmt in social.FORMATS:
+            img, checks = social.compose(fmt, scene, prod, _st(), "Your car key, safely offline.", "Two layers.", "Shop now", "Free delivery")
+            assert img.size == social.FORMATS[fmt]["size"]
+            warn = [c["text"] for c in checks if c["level"] == "warn"]
+            assert not any("sit on the product" in t for t in warn), (fmt, scene, warn)
+            if fmt.startswith("story"):
+                assert any("safe area" in c["text"] and c["level"] == "ok" for c in checks)
+
+
+def test_ad_layout_uses_the_product_box_when_known(photos):
+    prod = Path(photos["product"]["path"])
+    tall = Path(photos["tall"]["path"])
+    box = (180 / 576, 160 / 1024, 400 / 576, 380 / 1024)
+    _, c_side = social.compose("feed_1x1", tall, prod, _st(), "Your key, offline.", "", "Shop now", "", box)
+    assert any(("photo on the left" in c["text"] or "fills the frame" in c["text"]) for c in c_side)
+    _, c_none = social.compose("feed_1x1", tall, prod, _st(), "Your key, offline.", "", "Shop now", "", None)
+    assert any("whole photo" in c["text"] for c in c_none)          # no box: never crop into the photo

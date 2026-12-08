@@ -1,0 +1,145 @@
+"""Whole flows through the API with the offline mock: what a person does in the app, end to end."""
+import asyncio
+import threading
+import zipfile
+import io
+
+import numpy as np
+from PIL import Image
+
+from app import assets, recipes, store
+from conftest import wait_run, wait_until
+
+LISTING = {
+    "product_name": "grey signal-blocking key box", "features": "Double-layer lining: two layers of fabric\nSilver latch: closes tight",
+    "feat_headline": "Two layers of shielding.", "life_headline": "A quiet place for your keys.",
+    "steps_headline": "Test it in 30 seconds.", "steps": "Put your key inside.\nClose the lid and fasten the latch.\nTry the car door.",
+    "make_layers": False, "make_size": False, "project_code": "TEST",
+}
+
+
+def _listing(client, photos):
+    f = dict(LISTING, product_photo=photos["product"]["id"], lifestyle_photo=photos["scene"]["id"],
+             step1_photo=photos["step0"]["id"], step2_photo=photos["step1"]["id"], step3_photo=photos["step2"]["id"])
+    r = client.post("/api/templates/amazon_listing/run", json={"fields": f})
+    assert r.status_code == 200, r.text
+    return wait_run(client, r.json()["id"])
+
+
+def test_listing_kit_runs_edits_and_zips(client, photos):
+    run = _listing(client, photos)
+    assert run["status"] == "done", run.get("error")
+    slots = {o["slot"] for o in run["outputs"] if o.get("slot")}
+    assert {"main", "benefits", "lifestyle", "steps"} <= slots
+    r = client.post(f"/api/runs/{run['id']}/slots/steps", json={"changes": {"steps_headline": "Test it now."}})
+    assert r.status_code == 200
+    z = client.get(f"/api/runs/{run['id']}/zip")
+    assert z.status_code == 200 and len(zipfile.ZipFile(io.BytesIO(z.content)).namelist()) == len(slots)
+
+
+def test_new_pictures_wait_to_be_picked_and_undo_brings_back_the_old_one(client, photos):
+    """The assistant once switched the listing to a picture nobody chose (2026-12-08)."""
+    run = _listing(client, photos)
+    rid, before = run["id"], run["fields"]["_scenes"]["step1"]
+    r = client.post(f"/api/runs/{rid}/scenes/step1", json={"count": 2})
+    assert r.status_code == 200, r.text
+    takes = wait_until(lambda: (client.get(f"/api/runs/{rid}").json().get("scene_takes") or {}).get("step1"))
+    assert len(takes) == 2
+    assert client.get(f"/api/runs/{rid}").json()["fields"]["_scenes"]["step1"] == before   # nothing switched on its own
+    r = client.post(f"/api/runs/{rid}/scenes/step1/pick", json={"asset": takes[0]["asset"]})
+    assert r.json()["fields"]["_scenes"]["step1"] == takes[0]["asset"]
+    r = client.post(f"/api/runs/{rid}/scenes/step1/undo", json={})
+    assert r.json()["fields"]["_scenes"]["step1"] == before
+
+
+def test_a_picture_that_fails_its_check_never_replaces_the_one_in_use(client, photos, monkeypatch):
+    run = _listing(client, photos)
+    rid, before = run["id"], run["fields"]["_scenes"]["step1"]
+    new = photos["step2"]["id"]
+    monkeypatch.setattr(store, "get_job", lambda jid: {"status": "succeeded", "inputs": {"result_asset": {"id": new}}})
+    monkeypatch.setattr(recipes, "_auto_review", lambda run, key, a: {"verdict": "fail", "summary": "Latch lip."})
+    asyncio.run(recipes._regen(rid, "step1", "job_test"))
+    after = recipes.get_run(rid)
+    assert after["fields"]["_scenes"]["step1"] == before
+    assert new in after["fields"]["_takes"]["step1"]["assets"] and "failed its check" in after["error"]
+
+
+def test_partial_fix_changes_only_the_painted_part(client, photos):
+    import base64
+    from PIL import ImageDraw
+    run = _listing(client, photos)
+    rid, before = run["id"], run["fields"]["_scenes"]["step1"]
+    m = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
+    ImageDraw.Draw(m).rectangle([800, 100, 1000, 300], fill=(255, 0, 0, 255))
+    b = io.BytesIO()
+    m.save(b, "PNG")
+    body = {"instruction": "make this corner blue", "mask": "data:image/png;base64," + base64.b64encode(b.getvalue()).decode(), "is_product": False}
+    q = client.post(f"/api/runs/{rid}/scenes/step1/fix", json=dict(body, quote_only=True)).json()
+    assert "credits" in q and q["where"] == "top right"
+    assert client.post(f"/api/runs/{rid}/scenes/step1/fix", json=body).status_code == 200
+    new = wait_until(lambda: (lambda s: s if s != before else None)(client.get(f"/api/runs/{rid}").json()["fields"]["_scenes"]["step1"]))
+    a = np.asarray(Image.open(assets.get(before)["path"]).convert("RGB").resize((1024, 1024))).astype(int)
+    c = np.asarray(Image.open(assets.get(new)["path"]).convert("RGB").resize((1024, 1024))).astype(int)
+    assert np.abs(a[600:, :600] - c[600:, :600]).max() < 3            # far from the paint: unchanged
+    assert np.abs(a[180:220, 880:920] - c[180:220, 880:920]).mean() > 20   # inside: changed (mock test card)
+
+
+def test_report_a_problem_becomes_a_lesson(client, photos):
+    run = _listing(client, photos)
+    rid, aid = run["id"], run["fields"]["_scenes"]["step0"]
+    r = client.post(f"/api/runs/{rid}/scenes/step0/report", json={"asset": aid, "problem": "Chrome lip on the latch",
+                                                                   "avoid": "Latch ends flat in its frame", "scope": "all"})
+    assert r.status_code == 200
+    les = client.get("/api/lessons").json()
+    assert any(x["title"] == "Chrome lip on the latch" for x in les["reported"])
+    assert recipes.get_run(rid)["scene_reviews"]["step0"]["verdict"] == "fail"
+    assert all(s["asset"] != aid for s in client.get("/api/scenes").json())      # never offered again as a background
+    client.delete(f"/api/lessons/{r.json()['lesson']['id']}")
+
+
+def _social(client, photos, **extra):
+    f = {"product_photo": photos["product"]["id"], "product_name": "grey key box", "ad_headline": "Your car key, safely offline.",
+         "ad_sub": "Two layers of shielding.", "ad_cta": "Shop now", "ad_offer": "Free delivery", "project_code": "TEST", **extra}
+    r = client.post("/api/templates/social_ads/run", json={"fields": f})
+    assert r.status_code == 200, r.text
+    return wait_run(client, r.json()["id"], 180)
+
+
+def test_social_set_review_words_versions_and_background(client, photos):
+    run = _social(client, photos, scene_photo=photos["scene"]["id"])
+    assert run["status"] == "done", run.get("error")
+    rid = run["id"]
+    assert [o["slot"] for o in run["outputs"] if o.get("slot")] == ["feed_1x1", "feed_4x5", "story_9x16"]
+    r = client.post(f"/api/runs/{rid}/social", json={"version": "b", "changes": {"ad_headline": "Stop relay theft tonight."}}).json()
+    assert len([o for o in r["outputs"] if (o.get("slot") or "").endswith("_b")]) == 3
+    r = client.post(f"/api/runs/{rid}/social", json={"version": "a", "scene": ""}).json()
+    assert r["fields"]["_scene"] is None
+    z = client.get(f"/api/runs/{rid}/zip")
+    assert len(zipfile.ZipFile(io.BytesIO(z.content)).namelist()) == 6
+
+
+def test_overlapping_edits_to_one_ad_set_do_not_undo_each_other(client, photos):
+    """'Product only' was lost when 'Remake reel' ran at the same time (2026-12-08)."""
+    run = _social(client, photos, scene_photo=photos["scene"]["id"])
+    rid = run["id"]
+    t1 = threading.Thread(target=lambda: client.post(f"/api/runs/{rid}/social", json={"version": "a", "scene": ""}))
+    t2 = threading.Thread(target=lambda: client.post(f"/api/runs/{rid}/social/reel", json={}))
+    t1.start(); t2.start(); t1.join(); t2.join()
+    final = client.get(f"/api/runs/{rid}").json()
+    assert final["fields"]["_scene"] is None
+    ad = next(o for o in final["outputs"] if o.get("slot") == "feed_1x1")
+    px = np.asarray(Image.open(assets.get(ad["asset"])["path"]).convert("RGB"))
+    assert np.abs(px[5:40, 5:40].astype(int) - px[5, 5].astype(int)).max() < 8   # top corner is plain paper, not the room
+
+
+def test_reel_is_fully_rendered(client, photos):
+    """Videos were once sent before rendering finished (2026-12-07)."""
+    import subprocess
+    run = _social(client, photos, scene_photo=photos["scene"]["id"], make_reel=True)
+    reel = next(o for o in run["outputs"] if o["url"].endswith(".mp4"))
+    path = assets.get(reel["asset"])["path"] if reel.get("asset") else None
+    if path is None:
+        from app.config import DATA
+        path = str(DATA / reel["url"].removeprefix("/files/"))
+    secs = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path]).decode())
+    assert secs > 5
