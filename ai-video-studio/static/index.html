@@ -489,6 +489,26 @@
   <form method="dialog" class="inline gap"><button class="btn ghost">Close</button></form>
 </dialog>
 
+<dialog id="apDlg" class="full take-dlg" aria-labelledby="apTitle">
+  <div class="q-wrap">
+    <header class="inline gap"><div><h2 id="apTitle">Sign-off</h2><p class="sub" id="apTitle2"></p></div><form method="dialog"><button class="btn ghost">Close</button></form></header>
+    <ol class="ap-steps" id="apSteps"></ol>
+    <p class="err" id="apChanged" hidden></p>
+    <div class="ap-row">
+      <label>I am<input id="apWho" placeholder="Your name" autocomplete="name"></label>
+      <label>as<select id="apRole"><option value="maker">Maker</option><option value="ad">Art director</option><option value="client">Client</option></select></label>
+      <label class="ap-link">Client link (no account needed)<span class="inline"><input id="apLink" readonly><button type="button" class="btn ghost" id="apCopy">Copy</button></span></label>
+    </div>
+    <div class="ap-row"><textarea id="apNote" rows="2" placeholder="Note with this step (needed when asking for changes)"></textarea><span class="inline gap" id="apActs"></span></div>
+    <p class="err" id="apErr" hidden></p>
+    <div class="set-grid ab-grid" id="apGrid"></div>
+    <div class="q-cols">
+      <section><h3>Comments on the whole set</h3><ul class="cm" id="apGeneral"></ul><span class="ap-add"><input id="apGenText" placeholder="Comment on the whole set"><button type="button" class="btn ghost" id="apGenAdd">Add</button></span></section>
+      <section><h3>History</h3><ul class="q-list" id="apHist"></ul></section>
+    </div>
+  </div>
+</dialog>
+
 <dialog id="boxDlg" class="wide" aria-labelledby="boxTitle">
   <h2 id="boxTitle">Mark the product</h2>
   <p class="sub">Drag a box around the whole product, open lid and hardware included. Ads can then let this photo fill the frame and keep the words off the product.</p>

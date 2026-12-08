@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#f6f6f4;--panel:#fff;--line:#e4e4df;--ink:#18181b;--muted:#6b6b74;--accent:#5b4bd6;--ok:#1d7a46;--warn:#a15c00}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0b0b0d;--panel:#141417;--line:#2a2a30;--ink:#ececef;--muted:#9393a0;--accent:#8f7bff;--ok:#4cc37d;--warn:#f0a43a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Geist,system-ui,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:24px 16px 200px}
+header{display:flex;justify-content:space-between;gap:12px;align-items:start;flex-wrap:wrap}
+h1{font-size:24px;margin:0}
+.sub{color:var(--muted);font-size:13px;margin:4px 0}
+.stage{display:inline-block;padding:3px 10px;border-radius:999px;border:1px solid var(--line);font-size:12px;font-weight:600}
+.stage.approved{color:var(--ok);border-color:var(--ok)}
+.lang button{background:none;border:1px solid var(--line);color:var(--muted);padding:4px 10px;border-radius:999px;cursor:pointer}
+.lang button[aria-pressed=true]{color:var(--ink);border-color:var(--ink)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px;margin-top:20px}
+figure{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px}
+figure img{width:100%;border-radius:8px;background:#fff;cursor:zoom-in}
+figure img.big{position:fixed;inset:3vh 3vw;width:94vw;height:94vh;object-fit:contain;z-index:9;background:var(--bg);cursor:zoom-out}
+figcaption{font-size:13px;font-weight:600}
+.cm{font-size:13px;margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px}
+.cm li{background:var(--bg);border-radius:6px;padding:6px 8px}
+.cm b{font-weight:600}
+textarea,input{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px}
+button.btn{font:600 14px Geist,system-ui,sans-serif;border-radius:999px;padding:10px 18px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer}
+button.ghost{background:transparent;color:var(--ink)}
+button.small{padding:6px 12px;font-size:12px}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--line);padding:12px 16px}
+.bar-in{max-width:1100px;margin:0 auto;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.bar-in input{max-width:220px}
+.bar-in textarea{flex:1;min-width:200px;height:42px}
+.msg{font-size:13px}
+.err{color:#d33;font-size:13px}
+.done{color:var(--ok);font-weight:600}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div><h1 id="title">Review</h1><p class="sub" id="sub"></p><span class="stage" id="stage"></span></div>
+    <div class="lang" role="group" aria-label="Language" data-no-i18n><button type="button" data-lang-set="ko" aria-pressed="false">한국어</button> <button type="button" data-lang-set="en" aria-pressed="false">English</button></div>
+  </header>
+  <p class="sub" id="how">Look at each picture. Leave a comment on any picture, then approve the set or ask for changes at the bottom.</p>
+  <div class="grid" id="grid"></div>
+  <h2 style="font-size:16px;margin-top:28px">Comments on the whole set</h2>
+  <ul class="cm" id="general"></ul>
+</main>
+<div class="bar"><div class="bar-in" id="bar">
+  <input id="who" placeholder="Your name" autocomplete="name">
+  <textarea id="note" placeholder="What should change? (needed to ask for changes)"></textarea>
+  <button type="button" class="btn ghost" id="changes">Ask for changes</button>
+  <button type="button" class="btn" id="approve">Approve</button>
+  <span class="msg" id="msg"></span>
+</div></div>
+<script src="/static/i18n.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const token = location.pathname.split('/').pop();
+const api = async (path, body) => {
+  const r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.detail || r.statusText);
+  return d;
+};
+try { $('who').value = localStorage.getItem('review-name') || ''; } catch {}
+let D;
+function render() {
+  const a = D.approval;
+  $('title').textContent = D.title; document.title = D.title;
+  $('sub').textContent = D.project_code ? D.project_code : '';
+  $('stage').textContent = a.label; $('stage').className = 'stage ' + a.stage;
+  const by = slot => a.comments.filter(c => c.slot === slot);
+  const li = c => `<li><b>${esc(c.who)}</b> ${esc(c.text)}${c.resolved ? ' ✓' : ''}</li>`;
+  $('grid').innerHTML = D.outputs.map(o => `<figure><img src="${esc(o.url)}" alt="${esc(o.label)}"><figcaption>${esc(o.label)}</figcaption>
+    <ul class="cm">${by(o.slot).map(li).join('')}</ul>
+    <textarea rows="2" data-slot="${esc(o.slot)}" placeholder="Comment on this picture"></textarea><button type="button" class="btn ghost small" data-c="${esc(o.slot)}">Add comment</button></figure>`).join('');
+  $('general').innerHTML = a.comments.filter(c => !c.slot).map(li).join('') || '<li class="sub">None yet.</li>';
+  const open = a.stage === 'client_review';
+  $('approve').disabled = $('changes').disabled = !open;
+  $('msg').innerHTML = a.stage === 'approved' ? '<span class="done">Approved. Thank you.</span>' : open ? '' : 'Not waiting for your review right now.';
+}
+async function load() { D = await api('/api/review/' + token); render(); }
+const name = () => { const v = $('who').value.trim(); if (!v) throw new Error('Write your name first.'); try { localStorage.setItem('review-name', v); } catch {} return v; };
+const err = x => { $('msg').innerHTML = `<span class="err">${esc(x.message)}</span>`; };
+$('grid').addEventListener('click', async e => {
+  if (e.target.tagName === 'IMG') return e.target.classList.toggle('big');
+  const b = e.target.closest('[data-c]'); if (!b) return;
+  const t = $('grid').querySelector(`textarea[data-slot="${CSS.escape(b.dataset.c)}"]`);
+  try { D = await api(`/api/review/${token}/comments`, { who: name(), text: t.value, slot: b.dataset.c }); render(); } catch (x) { err(x); }
+});
+$('approve').onclick = async () => {
+  try { const who = name(); if (!confirm('Approve this set as it is?')) return; D = await api('/api/review/' + token, { action: 'client_approve', who, note: $('note').value }); render(); } catch (x) { err(x); }
+};
+$('changes').onclick = async () => {
+  try { D = await api('/api/review/' + token, { action: 'request_changes', who: name(), note: $('note').value }); $('note').value = ''; render(); } catch (x) { err(x); }
+};
+load().catch(err);
+}
+</script>
+</body>
+</html>

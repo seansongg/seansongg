@@ -803,6 +803,7 @@ async function refreshRuns() {
     <ol class="steps">${r.steps.map(s => `<li class="s-${esc(s.status)}"><i></i>${esc(s.title)}${s.note ? noteHtml(s.note) : ''}${s.jobs.length ? ` ${s.jobs.map(j => `<button type="button" class="linkbtn openjob" data-id="${esc(j)}">view</button>`).join(' ')}` : ''}</li>`).join('')}</ol>
     ${r.error ? `<p class="err">${esc(r.error)}</p>` : ''}
     ${r.recipe === 'amazon_listing' && r.outputs.some(o => o.slot) ? `<button type="button" class="btn lk-open" data-id="${esc(r.id)}">Review listing</button>` : ''}
+    ${r.status === 'done' && r.outputs.some(o => o.slot) ? `<button type="button" class="btn ghost ap-open" data-id="${esc(r.id)}">Sign-off</button> <span class="ap-chip ap-${esc(r.approval?.stage || 'draft')}">${esc(r.approval?.label || 'With the maker')}${r.approval?.changed ? ' · changed since approval' : ''}${r.approval?.open_comments ? ` · ${r.approval.open_comments} open comment(s)` : ''}</span>` : ''}
     ${r.recipe === 'ad_batch' && r.status === 'done' ? `<button type="button" class="btn ab-open" data-id="${esc(r.id)}">Review batch</button> <a class="btn ghost" href="/api/runs/${esc(r.id)}/zip" download>Download passed ads (ZIP)</a>` : ''}
     ${r.recipe === 'social_ads' && r.outputs.some(o => o.slot) ? `<button type="button" class="btn sa-open" data-id="${esc(r.id)}">Review ads</button> <a class="btn ghost" href="/api/runs/${esc(r.id)}/zip" download>Download all (ZIP)</a>` : ''}
     ${r.outputs.length ? `<div class="files">${r.outputs.map(o => /\.(jpe?g|png|webp)$/i.test(o.url)
@@ -1729,4 +1730,59 @@ async function saveBox(box) {
 }
 $('boxSave').onclick = () => S.boxR ? saveBox(S.boxR) : ($('boxErr').textContent = 'Draw a box around the whole product.', $('boxErr').hidden = false);
 $('boxClear').onclick = () => saveBox(null);
+
+/* ---------- agency sign-off ---------- */
+const AP_STEPS = [['draft', 'With the maker'], ['ad_review', 'Art director review'], ['client_review', 'Client review'], ['approved', 'Approved']];
+const AP_ACTIONS = {
+  draft: [['submit', 'Send to the art director', 'maker']],
+  ad_review: [['ad_approve', 'Pass to the client', 'ad'], ['request_changes', 'Ask for changes', null]],
+  client_review: [['client_approve', 'Approve for the client', 'client'], ['request_changes', 'Ask for changes', null]],
+  approved: [['reopen', 'Reopen', null]],
+};
+$('runList').addEventListener('click', e => { const b = e.target.closest('.ap-open'); if (b) openApproval(b.dataset.id); });
+async function openApproval(id) {
+  S.ap = await api(`/api/runs/${id}/approval`);
+  try { $('apWho').value = localStorage.getItem('ap-who') || ''; $('apRole').value = localStorage.getItem('ap-role') || 'maker'; } catch {}
+  $('apErr').hidden = true; renderApproval(); $('apDlg').showModal();
+}
+function renderApproval() {
+  const d = S.ap, a = d.approval, role = $('apRole').value;
+  $('apTitle2').textContent = d.title + (d.project_code ? ' · ' + d.project_code : '');
+  const at = AP_STEPS.findIndex(x => x[0] === a.stage);
+  $('apSteps').innerHTML = AP_STEPS.map(([k, l], i) => `<li class="${i < at ? 'past' : i === at ? 'now' : ''}">${esc(l)}</li>`).join('');
+  $('apChanged').hidden = !a.changed_since_approval.length;
+  $('apChanged').textContent = a.changed_since_approval.length ? `Changed since the client approved it (${a.changed_since_approval.length} picture(s)): it needs approval again.` : '';
+  const link = location.origin + '/review/' + a.token;
+  $('apLink').value = link;
+  $('apActs').innerHTML = (AP_ACTIONS[a.stage] || []).map(([act, label, need]) =>
+    `<button type="button" class="btn ${act === 'request_changes' || act === 'reopen' ? 'ghost' : ''}" data-act="${act}" ${need && need !== role ? 'disabled title="' + esc(label) + '"' : ''}>${esc(label)}</button>`).join('')
+    + ((AP_ACTIONS[a.stage] || []).some(([, , need]) => need && need !== role) ? `<span class="sub">Switch “I am” to act as that person.</span>` : '');
+  const by = slot => a.comments.filter(c => c.slot === slot);
+  const li = c => `<li class="${c.resolved ? 'res' : ''}"><b>${esc(c.who)}</b> <span class="sub">${esc(ROLE_L[c.role] || c.role)}</span> ${esc(c.text)} ${c.resolved ? '<span class="sub">· resolved</span>' : `<button type="button" class="linkbtn ap-res" data-id="${esc(c.id)}">Resolve</button>`}</li>`;
+  $('apGrid').innerHTML = d.outputs.map(o => `<figure><img src="${esc(o.url)}" alt=""><figcaption>${esc(o.label)}</figcaption><ul class="cm">${by(o.slot).map(li).join('')}</ul>
+    <span class="ap-add"><input data-slot="${esc(o.slot)}" placeholder="Comment on this picture"><button type="button" class="btn ghost" data-c="${esc(o.slot)}">Add</button></span></figure>`).join('');
+  $('apGeneral').innerHTML = a.comments.filter(c => !c.slot).map(li).join('') || '<li class="sub">None yet.</li>';
+  $('apHist').innerHTML = a.history.slice().reverse().map(h => `<li>${when(h.t * 1000)} · <b>${esc(h.who)}</b> (${esc(ROLE_L[h.role] || h.role)}): ${esc(AP_DONE[h.action] || h.action)}${h.note ? ` · “${esc(h.note)}”` : ''}</li>`).join('') || '<li class="sub">Nothing yet.</li>';
+}
+const ROLE_L = { maker: 'Maker', ad: 'Art director', client: 'Client' };
+const AP_DONE = { submit: 'sent it to the art director', ad_approve: 'passed it to the client', client_approve: 'approved it', request_changes: 'asked for changes', reopen: 'reopened it' };
+const apWho = () => { const v = $('apWho').value.trim(); if (!v) throw new Error('Say who you are.'); try { localStorage.setItem('ap-who', v); localStorage.setItem('ap-role', $('apRole').value); } catch {} return v; };
+const apErr = x => { $('apErr').textContent = x.message; $('apErr').hidden = false; };
+$('apRole').onchange = renderApproval;
+$('apCopy').onclick = async () => { try { await navigator.clipboard.writeText($('apLink').value); $('apCopy').textContent = 'Copied'; setTimeout(() => { $('apCopy').textContent = 'Copy'; }, 1500); } catch { $('apLink').select(); } };
+$('apDlg').addEventListener('click', async e => {
+  if (e.target.tagName === 'IMG' && e.target.closest('#apGrid')) return e.target.classList.toggle('big');
+  const act = e.target.closest('[data-act]'), add = e.target.closest('[data-c]'), res = e.target.closest('.ap-res'), gen = e.target.id === 'apGenAdd';
+  if (!act && !add && !res && !gen) return;
+  $('apErr').hidden = true;
+  try {
+    const who = apWho(), rid = S.ap.run;
+    if (act) S.ap = await post(`/api/runs/${rid}/approval`, { action: act.dataset.act, who, role: $('apRole').value, note: $('apNote').value });
+    else if (add) S.ap = await post(`/api/runs/${rid}/approval/comments`, { who, role: $('apRole').value, text: $('apGrid').querySelector(`input[data-slot="${CSS.escape(add.dataset.c)}"]`).value, slot: add.dataset.c });
+    else if (gen) S.ap = await post(`/api/runs/${rid}/approval/comments`, { who, role: $('apRole').value, text: $('apGenText').value, slot: null });
+    else S.ap = await post(`/api/runs/${rid}/approval/comments/${res.dataset.id}/resolve`, { who });
+    if (act) $('apNote').value = ''; if (gen) $('apGenText').value = '';
+    renderApproval(); refreshRuns();
+  } catch (x) { apErr(x); }
+});
 }

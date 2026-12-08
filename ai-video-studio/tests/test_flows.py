@@ -367,3 +367,40 @@ def test_ad_versions_join_the_batch_scenes_and_copies_never_do(client, photos, m
     cp = done["ad_scenes"]["step1"][0]
     assert cp["copy"] and "stretched copy" in done["error"]
     assert cp["asset"] not in {s["asset"] for s in client.get("/api/scenes").json()}
+
+
+def test_sign_off_goes_maker_ad_client_and_a_later_change_needs_approval_again(client, photos):
+    """Agency sign-off: no step can be skipped, changes go back to the maker with a note, the client approves
+    through a link, and a picture changed after approval is never shipped as approved."""
+    run = _listing(client, photos)
+    rid = run["id"]
+    ap = client.get(f"/api/runs/{rid}/approval").json()["approval"]
+    assert ap["stage"] == "draft" and ap["token"]
+    token = ap["token"]
+    step = lambda action, role, who="Kim", note="": client.post(f"/api/runs/{rid}/approval", json={"action": action, "who": who, "role": role, "note": note})
+    assert step("ad_approve", "ad").status_code == 400                      # can't skip the maker
+    assert step("submit", "ad").status_code == 400                          # only the maker submits
+    assert step("submit", "maker").json()["approval"]["stage"] == "ad_review"
+    assert step("request_changes", "ad").status_code == 400                 # a change request needs a note
+    r = step("request_changes", "ad", note="Logo too small").json()["approval"]
+    assert r["stage"] == "draft" and any(c["text"] == "Logo too small" for c in r["comments"])
+    step("submit", "maker"); step("ad_approve", "ad", who="Lee")
+    # the client, through the link, no account
+    assert client.get(f"/review/{token}").status_code == 200
+    assert client.get("/review/not-a-token").status_code == 404
+    c = client.get(f"/api/review/{token}").json()
+    assert c["approval"]["stage"] == "client_review" and "token" not in c["approval"] and c["outputs"]
+    slot = c["outputs"][0]["slot"]
+    c = client.post(f"/api/review/{token}/comments", json={"who": "Client Park", "text": "Love this one", "slot": slot}).json()
+    cid = next(x["id"] for x in c["approval"]["comments"] if x["slot"] == slot)
+    c = client.post(f"/api/review/{token}", json={"action": "client_approve", "who": "Client Park"}).json()
+    assert c["approval"]["stage"] == "approved" and c["approval"]["approved"]["by"] == "Client Park"
+    assert client.post(f"/api/review/{token}", json={"action": "client_approve", "who": "Client Park"}).status_code == 400
+    r = client.post(f"/api/runs/{rid}/approval/comments/{cid}/resolve", json={"who": "Kim"}).json()["approval"]
+    assert all(x["resolved"] for x in r["comments"] if x["id"] == cid)
+    # a picture changes after approval: no longer approved
+    client.post(f"/api/runs/{rid}/slots/steps", json={"changes": {"steps_headline": "Test it now."}})
+    r = client.get(f"/api/runs/{rid}/approval").json()["approval"]
+    assert r["stage"] == "draft" and r["changed_since_approval"] == ["steps"]
+    chip = next(x for x in client.get("/api/runs").json() if x["id"] == rid)["approval"]
+    assert chip["stage"] == "draft" and chip["changed"]

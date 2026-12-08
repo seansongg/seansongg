@@ -15,7 +15,10 @@ app with **Report a problem** (saved per installation in `data/lessons.json`).
    use on its own; it waits under Pick with the reasons. Without Claude, the same checks show as a checklist.
 4. **When something still slips through:** Report a problem marks the picture failed and turns the
    problem into a lesson for this product or for all of them. Fix part repairs only the painted area.
-5. **Nothing is chosen for the user:** the studio and the assistant never switch a picture the user did
+5. **Sign-off:** maker, then art director, then client (through a link, no account); a change asked for at any
+   stage goes back to the maker with the note. If any picture changes after the client approved, the approval
+   no longer stands and the run goes back to the maker.
+6. **Nothing is chosen for the user:** the studio and the assistant never switch a picture the user did
    not pick; Undo always brings the previous one back for free.
 
 ## Automatic tests

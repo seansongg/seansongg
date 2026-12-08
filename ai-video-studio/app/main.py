@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import assets, boards, checks, finishing, lessons, listing, media, metrics, mixing, products, recipes, regions, store, worker
+from . import approvals, assets, boards, checks, finishing, lessons, listing, media, metrics, mixing, products, recipes, regions, store, worker
 from . import review as picreview
 from .config import BRAND, DATA, INPUTS, OUTPUTS, ROOT, RUNWAY, TASKS
 from .providers import PROVIDERS, pick
@@ -1076,7 +1076,131 @@ async def template_run(rid: str, req: RunReq):
 
 @app.get("/api/runs")
 def runs():
-    return recipes.list_runs()
+    out = recipes.list_runs()
+    for r in out:
+        a = approvals.view(r)
+        r["approval"] = {"stage": a["stage"], "label": a["label"], "open_comments": a["open_comments"],
+                         "changed": bool(a["changed_since_approval"])}
+    return out
+
+
+# ---------- agency sign-off ----------
+def _approval_payload(run: dict, for_client: bool = False) -> dict:
+    a = approvals.view(run)
+    if for_client:
+        a.pop("token", None)
+    outs = [{"slot": o["slot"], "label": o.get("label", o["slot"]), "url": o["url"]}
+            for o in run["outputs"] if o.get("slot") and o.get("asset")]
+    title = (run.get("fields") or {}).get("product_name") or run["recipe"]
+    return {"run": run["id"], "recipe": run["recipe"], "title": title, "project_code": run.get("project_code"),
+            "outputs": outs, "approval": a}
+
+
+class ApprovalReq(BaseModel):
+    action: str
+    who: str = Field(max_length=60)
+    role: str = Field(pattern="^(maker|ad|client)$")
+    note: str = Field("", max_length=500)
+
+
+class CommentReq(BaseModel):
+    who: str = Field(max_length=60)
+    role: str = Field("maker", pattern="^(maker|ad|client)$")
+    text: str = Field(max_length=500)
+    slot: str | None = None
+
+
+@app.get("/api/runs/{rid}/approval")
+def approval_get(rid: str):
+    run = _run_or_404(rid)
+    approvals.ensure(rid)
+    return _approval_payload(run)
+
+
+@app.post("/api/runs/{rid}/approval")
+def approval_act(rid: str, req: ApprovalReq):
+    run = _run_or_404(rid)
+    try:
+        approvals.act(run, req.action, req.who, req.role, req.note)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return _approval_payload(run)
+
+
+@app.post("/api/runs/{rid}/approval/comments")
+def approval_comment(rid: str, req: CommentReq):
+    run = _run_or_404(rid)
+    try:
+        approvals.comment(run, req.who, req.role, req.text, req.slot)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return _approval_payload(run)
+
+
+class ResolveReq(BaseModel):
+    who: str = Field("", max_length=60)
+
+
+@app.post("/api/runs/{rid}/approval/comments/{cid}/resolve")
+def approval_resolve(rid: str, cid: str, req: ResolveReq):
+    run = _run_or_404(rid)
+    try:
+        approvals.resolve(run, cid, req.who)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return _approval_payload(run)
+
+
+def _client_run(token: str) -> dict:
+    rid = approvals.run_for_token(token)
+    if not rid:
+        raise HTTPException(404, "This review link is not valid.")
+    return _run_or_404(rid)
+
+
+@app.get("/review/{token}")
+def client_page(token: str):
+    _client_run(token)
+    return FileResponse(ROOT / "static" / "review.html")
+
+
+@app.get("/api/review/{token}")
+def client_get(token: str):
+    return _approval_payload(_client_run(token), for_client=True)
+
+
+class ClientActReq(BaseModel):
+    action: str = Field(pattern="^(client_approve|request_changes)$")
+    who: str = Field(max_length=60)
+    note: str = Field("", max_length=500)
+
+
+@app.post("/api/review/{token}")
+def client_act(token: str, req: ClientActReq):
+    run = _client_run(token)
+    if approvals.view(run)["stage"] != "client_review":
+        raise HTTPException(400, "This isn't waiting for your review right now.")
+    try:
+        approvals.act(run, req.action, req.who, "client", req.note)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return _approval_payload(run, for_client=True)
+
+
+class ClientCommentReq(BaseModel):
+    who: str = Field(max_length=60)
+    text: str = Field(max_length=500)
+    slot: str | None = None
+
+
+@app.post("/api/review/{token}/comments")
+def client_comment(token: str, req: ClientCommentReq):
+    run = _client_run(token)
+    try:
+        approvals.comment(run, req.who, "client", req.text, req.slot)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return _approval_payload(run, for_client=True)
 
 
 # ---------- listing review ----------

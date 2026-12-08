@@ -1,0 +1,158 @@
+"""Agency sign-off: maker -> art director -> client -> approved, with comments and a history.
+
+Each run (a listing, an ad set, an ad batch) can go through review. A change asked for at any stage sends it
+back to the maker. The client reviews through a private link, without an account. What was approved is
+recorded picture by picture; if any picture changes afterwards the approval no longer stands and the run
+goes back to the maker, so nothing ships that the client didn't see.
+
+Prototype: people are typed names, not accounts, and data lives in this installation. A real agency build
+needs the company's own sign-in and storage (see CLAUDE.md, Data).
+"""
+import json
+import secrets
+import threading
+import time
+
+from .config import DATA
+
+PATH = DATA / "approvals.json"
+_lock = threading.Lock()
+
+STAGES = ["draft", "ad_review", "client_review", "approved"]
+LABELS = {"draft": "With the maker", "ad_review": "Art director review", "client_review": "Client review",
+          "approved": "Approved"}
+# action: (from stages, to stage, who may do it)
+ACTIONS = {
+    "submit": (["draft"], "ad_review", "maker"),
+    "ad_approve": (["ad_review"], "client_review", "ad"),
+    "client_approve": (["client_review"], "approved", "client"),
+    "request_changes": (["ad_review", "client_review"], "draft", None),
+    "reopen": (["approved"], "draft", None),
+}
+
+
+def _load() -> dict:
+    try:
+        return json.loads(PATH.read_text())
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
+def _save(d: dict) -> None:
+    PATH.write_text(json.dumps(d, indent=1, ensure_ascii=False))
+
+
+def deliverables(run: dict) -> dict:
+    """slot -> asset of everything the run hands over (held-back batch ads are not deliverables)."""
+    return {o["slot"]: o["asset"] for o in run.get("outputs") or [] if o.get("slot") and o.get("asset")}
+
+
+def _blank(rid: str) -> dict:
+    return {"run": rid, "stage": "draft", "token": secrets.token_urlsafe(16), "history": [], "comments": [],
+            "approved": None, "people": {}}
+
+
+def get(rid: str) -> dict:
+    return _load().get(rid) or _blank(rid)
+
+
+def view(run: dict) -> dict:
+    """The approval as shown: stage, whether the approved pictures still match, open comments."""
+    a = get(run["id"])
+    now = deliverables(run)
+    changed = []
+    if a["approved"]:
+        snap = a["approved"]["outputs"]
+        changed = sorted(k for k in set(snap) | set(now) if snap.get(k) != now.get(k))
+    stage = view_stage(a, run)     # approved pictures changed: back to the maker
+    return {"stage": stage, "label": LABELS[stage], "changed_since_approval": changed,
+            "history": a["history"][-50:], "comments": a["comments"], "people": a["people"],
+            "approved": a["approved"], "token": a["token"],
+            "open_comments": sum(1 for c in a["comments"] if not c.get("resolved"))}
+
+
+def act(run: dict, action: str, who: str, role: str, note: str = "") -> dict:
+    if action not in ACTIONS:
+        raise ValueError("Unknown step.")
+    frm, to, need = ACTIONS[action]
+    who = (who or "").strip()[:60]
+    if not who:
+        raise ValueError("Say who you are.")
+    if need and role != need:
+        raise ValueError({"maker": "Only the maker sends it for review.", "ad": "Only the art director passes it to the client.",
+                          "client": "Only the client approves it."}[need])
+    if action == "request_changes" and not (note or "").strip():
+        raise ValueError("Say what should change.")
+    with _lock:
+        d = _load()
+        a = d.get(run["id"]) or _blank(run["id"])
+        stage = view_stage(a, run)
+        if stage not in frm:
+            raise ValueError(f"It is at \"{LABELS[stage]}\": that step isn't possible now.")
+        if action == "submit" and not deliverables(run):
+            raise ValueError("There is nothing to review yet.")
+        a["stage"] = to
+        a["people"][role] = who
+        entry = {"t": time.time(), "who": who, "role": role, "action": action, "from": stage, "to": to,
+                 "note": (note or "").strip()[:500]}
+        a["history"].append(entry)
+        if action == "client_approve":
+            a["approved"] = {"t": entry["t"], "by": who, "outputs": deliverables(run)}
+        elif action in ("reopen",):
+            a["approved"] = None
+        if action == "request_changes" and entry["note"]:
+            a["comments"].append({"id": secrets.token_hex(4), "t": entry["t"], "who": who, "role": role, "slot": None,
+                                  "text": entry["note"], "resolved": False})
+        d[run["id"]] = a
+        _save(d)
+    return view(run)
+
+
+def view_stage(a: dict, run: dict) -> str:
+    if a["stage"] == "approved" and a["approved"] and a["approved"]["outputs"] != deliverables(run):
+        return "draft"
+    return a["stage"]
+
+
+def comment(run: dict, who: str, role: str, text: str, slot: str | None = None) -> dict:
+    who, text = (who or "").strip()[:60], (text or "").strip()[:500]
+    if not who or not text:
+        raise ValueError("Give your name and a comment.")
+    if slot and slot not in deliverables(run):
+        raise ValueError("No such picture.")
+    with _lock:
+        d = _load()
+        a = d.get(run["id"]) or _blank(run["id"])
+        a["comments"].append({"id": secrets.token_hex(4), "t": time.time(), "who": who, "role": role, "slot": slot,
+                              "text": text, "resolved": False,
+                              "asset": deliverables(run).get(slot) if slot else None})
+        d[run["id"]] = a
+        _save(d)
+    return view(run)
+
+
+def resolve(run: dict, cid: str, who: str) -> dict:
+    with _lock:
+        d = _load()
+        a = d.get(run["id"]) or _blank(run["id"])
+        c = next((x for x in a["comments"] if x["id"] == cid), None)
+        if not c:
+            raise ValueError("No such comment.")
+        c["resolved"], c["resolved_by"] = True, (who or "").strip()[:60]
+        d[run["id"]] = a
+        _save(d)
+    return view(run)
+
+
+def run_for_token(token: str) -> str | None:
+    return next((rid for rid, a in _load().items() if secrets.compare_digest(a.get("token", ""), token or "")), None)
+
+
+def ensure(rid: str) -> dict:
+    """Create the record (and its client link) on first use."""
+    with _lock:
+        d = _load()
+        if rid not in d:
+            d[rid] = _blank(rid)
+            _save(d)
+        return d[rid]
