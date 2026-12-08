@@ -6,3 +6,5 @@ pillow>=10.0
 # 4.x bundles the face cascade used by the pre-flight checks (5.x dropped it)
 opencv-python-headless>=4.8,<5
 anthropic>=2.18  # picture review with Claude (optional: only used when set up)
+# depth for camera moves on stills (optional: without it a simple stand-in is used); model file goes in <data>/models/
+onnxruntime>=1.17

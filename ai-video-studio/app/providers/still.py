@@ -3,8 +3,9 @@
 AI video redraws every frame, so products melt and hands misbehave (2026-12-08). Here nothing is redrawn: the
 approved still is moved like a camera on a slider (push in, pull back, slide, tilt, a little handheld sway),
 with sub-pixel motion and eased starts and ends, so it reads as a calm product shot. When the product is marked
-on the still, the move centres on it and never cuts it off. Nothing in the picture moves by itself, so it
-suits calm shots; for real motion (light, a hand) use a video model.
+on the still, the move centres on it and never cuts it off. With depth (app/depth.py) near things move more than
+far ones, and a soft band of light crosses the picture, so it reads as filmed. Nothing in the picture moves by
+itself beyond that, so it suits calm shots; for real motion (a hand, a lid opening) use a video model.
 """
 import asyncio
 import math
@@ -145,24 +146,81 @@ def job_track(job: dict) -> list[dict]:
                  p.get("camera") or "Static", box)
 
 
-def render(image: Path, out: Path, ratio: str, seconds: float, camera: str, box=None) -> str:
-    """Write the clip; returns a note when the move had to change to keep the product whole."""
+PARALLAX = 0.35          # near things travel this much more than the product during a pan
+DOLLY = 0.06             # ... and grow this much more during a push in or pull back
+DRIFT = 0.012            # a still shot drifts sideways this share of the width, so depth shows
+LIGHT = 0.10             # strength of the soft band of light that passes over the picture
+
+
+def _light(ow: int, oh: int, t: float) -> np.ndarray:
+    """A soft diagonal band of window light, crossing the frame once over the clip."""
+    yy, xx = np.mgrid[0:oh, 0:ow].astype(np.float32)
+    u = (xx * 0.8 + yy * 0.6) / (ow * 0.8 + oh * 0.6)
+    c = -0.3 + 1.6 * t
+    return np.exp(-((u - c) / 0.18) ** 2)
+
+
+def render(image: Path, out: Path, ratio: str, seconds: float, camera: str, box=None, depth: bool = True,
+           light: bool = True) -> str:
+    """Write the clip; returns a note when the move had to change to keep the product whole. With depth, near
+    things move more than far ones as the camera moves (the product stays put: it is the focus), and a soft band
+    of light passes over the picture, so a still reads as filmed rather than slid (2026-12-08)."""
+    from .. import depth as depth_mod
     img = cv2.imread(str(image), cv2.IMREAD_COLOR)
     if img is None:
         raise ValueError("Can't read the still.")
     h, w = img.shape[:2]
     ow, oh = _size(ratio)
     n = max(2, round(seconds * FPS))
+    frames, note = plan(w, h, ow, oh, camera, n, box)
+    d = None
+    if depth:
+        try:
+            d, _ = depth_mod.estimate(image, box)
+        except Exception:  # noqa: BLE001 - no depth: a plain camera move
+            d = None
+    if d is not None:
+        if box:
+            bx0, by0, bx1, by1 = (int(box[0] * w), int(box[1] * h), max(int(box[0] * w) + 1, int(box[2] * w)),
+                                  max(int(box[1] * h) + 1, int(box[3] * h)))
+            dm = float(np.median(d[by0:by1, bx0:bx1]))          # the product's depth: it stays where it is
+            pc = ((bx0 + bx1) / 2, (by0 + by1) / 2)
+        else:
+            dm, pc = 0.5, (w / 2, h / 2)
+        rel = (d - dm).astype(np.float32)
+        pm = depth_mod.product_mask(image, box)
+        if pm is not None:
+            rel *= (1 - pm)                                    # the product is one rigid piece: never bent
+        z0, z1, dx, dy, _ = MOVES.get(camera, MOVES["Static"])
+        mid = frames[len(frames) // 2]
+    gx, gy = np.meshgrid(np.arange(ow, dtype=np.float32), np.arange(oh, dtype=np.float32))
     enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{ow}x{oh}",
                             "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-crf", "17", "-preset", "medium",
                             "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out)],
                            stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
-        frames, note = plan(w, h, ow, oh, camera, n, box)
-        for cx, cy, ww in frames:
+        for i, (cx, cy, ww) in enumerate(frames):
+            t = i / max(1, n - 1)
             s = ow / ww                                   # still pixels -> output pixels, sub-pixel exact
-            m = np.float32([[s, 0, ow / 2 - cx * s], [0, s, oh / 2 - cy * s]])
-            enc.stdin.write(cv2.warpAffine(img, m, (ow, oh), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT).tobytes())
+            if d is None:
+                m = np.float32([[s, 0, ow / 2 - cx * s], [0, s, oh / 2 - cy * s]])
+                fr = cv2.warpAffine(img, m, (ow, oh), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)
+            else:
+                sx, sy = cx + (gx - ow / 2) / s, cy + (gy - oh / 2) / s          # where each output pixel looks
+                r = cv2.remap(rel, sx, sy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+                # pans: near things travel further than the window does; still shots drift a little sideways
+                px, py = (cx - mid[0]) * PARALLAX, (cy - mid[1]) * PARALLAX
+                if not (dx or dy) and z0 == z1:
+                    px = (t - 0.5) * DRIFT * w
+                # push in / pull back: near things grow faster, around the product
+                k = 1 - r * DOLLY * (z1 - z0) / max(1e-6, abs(z1 - z0)) * (t - 0.5) * 2 if z0 != z1 else 1.0
+                sx = pc[0] + (sx - pc[0]) * k + r * px
+                sy = pc[1] + (sy - pc[1]) * k + r * py
+                fr = cv2.remap(img, sx, sy, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)
+            if light:
+                band = _light(ow, oh, t)[..., None] * LIGHT
+                fr = (255 - (255 - fr.astype(np.float32)) * (1 - band)).clip(0, 255).astype(np.uint8)   # screen blend
+            enc.stdin.write(fr.tobytes())
     finally:
         enc.stdin.close()
         err = enc.stderr.read().decode(errors="replace")
@@ -195,7 +253,8 @@ class StillMoveProvider(Provider):
         box = inp.get("vcheck_box") or review.marked_box(inp.get("asset"))
         out = OUTPUTS / f"still_{job['id']}_{uuid.uuid4().hex[:6]}.mp4"
         note = await asyncio.to_thread(render, Path(inp["image"]), out, p.get("ratio") or "720:1280",
-                                       float(p.get("duration") or 5), p.get("camera") or "Static", box)
+                                       float(p.get("duration") or 5), p.get("camera") or "Static", box,
+                                       p.get("depth", True), p.get("light", True))
         tid = "still_" + job["id"]
         _tasks[tid] = {"output": str(out), "at": time.time(), "note": note}
         return tid

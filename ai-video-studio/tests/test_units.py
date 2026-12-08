@@ -677,3 +677,36 @@ def test_voice_tuning_settings_are_clamped_and_presets_fill_the_rest():
     assert voice.tune_settings(None)["music"] == 0.35
     f = voice.tune_filter(voice.tune_settings({"pitch": 1, "speed": 0.9}))
     assert "asetrate" in f and "atempo=0.900" in f
+
+
+def test_depth_moves_the_background_but_never_bends_the_product(tmp_path, monkeypatch):
+    """Parallax bent the box's edges when its front and lid got different depths, and a loose cut-out left a ghost
+    edge (2026-12-08). The marked product must match a pure camera move; what's around it must not."""
+    import cv2
+    from app import depth
+    from app.providers import still
+    monkeypatch.setattr(depth, "MODEL", tmp_path / "none.onnx")        # the stand-in depth: no model in tests
+    monkeypatch.setattr(depth, "OUTPUTS", tmp_path)
+    rng = np.random.default_rng(1)
+    img = cv2.resize(rng.integers(40, 220, (40, 24, 3)).astype(np.uint8), (768, 1376), interpolation=cv2.INTER_CUBIC)
+    img[700:950, 200:560] = cv2.resize(rng.integers(0, 255, (10, 14, 3)).astype(np.uint8), (360, 250), interpolation=cv2.INTER_NEAREST)
+    cv2.imwrite(str(tmp_path / "s.png"), img)
+    box = [200 / 768, 700 / 1376, 560 / 768, 950 / 1376]
+    frames, _ = still.plan(768, 1376, 720, 1280, "Push in", 48, box)
+    cx, cy, ww = frames[47]
+    s = 720 / ww
+    ref = cv2.warpAffine(img, np.float32([[s, 0, 360 - cx * s], [0, s, 640 - cy * s]]), (720, 1280), flags=cv2.INTER_CUBIC,
+                         borderMode=cv2.BORDER_REFLECT)
+    x0, y0, x1, y1 = (int((200 - cx) * s + 360), int((700 - cy) * s + 640), int((560 - cx) * s + 360), int((950 - cy) * s + 640))
+
+    def last_frame_diff(use_depth):
+        still.render(tmp_path / "s.png", tmp_path / "c.mp4", "720:1280", 2, "Push in", box, depth=use_depth, light=False)
+        cap = cv2.VideoCapture(str(tmp_path / "c.mp4"))
+        cap.set(cv2.CAP_PROP_POS_FRAMES, 47)
+        ok, f = cap.read()
+        d = cv2.absdiff(f, ref)
+        return float(d[y0:y1, x0:x1].mean()), float(d[:max(1, y0 - 80)].mean())
+    flat_prod, flat_around = last_frame_diff(False)                     # a pure camera move: only compression differs
+    prod, around = last_frame_diff(True)
+    assert prod < flat_prod + 1.0, (prod, flat_prod)                     # the product: exactly the camera move
+    assert around > flat_around + 2, (around, flat_around)               # the room around it: moved by depth
