@@ -104,6 +104,11 @@ direction. Presets (Premium product, Reveal, In its place) give a sound shot lis
 product and the part on its card worth a macro, and avoid hand actions video gets wrong. Each still is told its
 framing from its size, and storyboard films are joined with straight cuts.
 
+## Voices
+Preset voices are names with no accent listed. A narrator can be designed from a description (accent, age,
+tone) through `/api/voices/design` (measured 50 credits, once) and is then chosen by name like a preset, at
+the normal speech price. Designed voices are kept in `voices.json` in the data folder.
+
 ## Measuring it
 **Quality** (top of the app) counts every picture made, fixed, undone, reported or checked: usable on the first
 try, usable in the end, tries and fixes per picture, credits per usable picture, the commonest mistakes and how

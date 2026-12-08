@@ -647,3 +647,15 @@ def test_music_under_a_short_voiceover_runs_to_the_end_of_the_film(tmp_path):
     out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=duration", "-of", "csv=p=0",
                           str(tmp_path / "o.mp4")], capture_output=True, text=True).stdout
     assert float(out.strip()) > 5.8
+
+
+def test_a_designed_voice_is_used_by_name_and_presets_still_work(tmp_path, monkeypatch):
+    """Preset voices have no accent listed, so a British narrator is designed once and then chosen by name."""
+    from app import voices
+    monkeypatch.setattr(voices, "FILE", tmp_path / "voices.json")
+    assert voices.body("Serene") == {"type": "runway-preset", "presetId": "Serene"}
+    voices.add("British narrator", "66d776fb-a9f3-4e0c-99fc-5ec1bb06cac1", "A refined British man, RP accent, calm")
+    assert voices.body("British narrator") == {"type": "custom", "id": "66d776fb-a9f3-4e0c-99fc-5ec1bb06cac1"}
+    assert "British narrator" in voices.names()
+    from app.config import MEASURED_CREDITS
+    assert MEASURED_CREDITS["voice_design"]["credits"] == 50

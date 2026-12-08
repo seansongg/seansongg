@@ -53,7 +53,8 @@ class VoiceTurbo(_Audio):
     per_1000 = 3.0
 
     def options(self) -> dict:
-        return {"tts": {"voices": VOICES, "expressive": False}}
+        from .. import voices
+        return {"tts": {"voices": voices.names() + VOICES, "expressive": False, "designed": voices.names()}}
 
     def estimate(self, task_type, params, inputs):
         chars = len(params.get("text") or "")
@@ -62,8 +63,8 @@ class VoiceTurbo(_Audio):
 
     async def submit(self, job):
         p = job["params"]
-        body = {"model": self.model, "promptText": p["text"][:5000],
-                "voice": {"type": "runway-preset", "presetId": p.get("voice", "Maya")}}
+        from .. import voices
+        body = {"model": self.model, "promptText": p["text"][:5000], "voice": voices.body(p.get("voice"))}
         if p.get("speed"):
             body["speed"] = max(0.7, min(1.2, float(p["speed"])))
         if p.get("language"):
@@ -76,7 +77,8 @@ class VoiceExpressive(VoiceTurbo):
     per_1000 = 20.0   # 1 credit per 50 characters
 
     def options(self) -> dict:
-        return {"tts": {"voices": VOICES, "expressive": True}}
+        from .. import voices
+        return {"tts": {"voices": voices.names() + VOICES, "expressive": True, "designed": voices.names()}}
 
 
 class SoundEffect(_Audio):

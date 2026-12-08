@@ -20,9 +20,9 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import approvals, assets, boards, direction, motion_stats, reframe, router, voice, checks, finishing, lessons, listing, media, metrics, mixing, products, recipes, regions, store, worker
+from . import approvals, assets, boards, direction, voices, motion_stats, reframe, router, voice, checks, finishing, lessons, listing, media, metrics, mixing, products, recipes, regions, store, worker
 from . import review as picreview
-from .config import BRAND, DATA, INPUTS, OUTPUTS, ROOT, RUNWAY, TASKS
+from .config import BRAND, DATA, INPUTS, MEASURED_CREDITS, OUTPUTS, ROOT, RUNWAY, TASKS
 from .providers import PROVIDERS, pick
 
 
@@ -558,6 +558,52 @@ def direction_check(req: DirCheckReq):
     except ValueError as e:
         return {"notes": [{"level": "warn", "shot": None, "text": str(e), "fix": ""}]}
     return {"notes": direction.check(shots, None, req.look)}
+
+
+class VoiceDesignReq(BaseModel):
+    name: str = Field(min_length=3, max_length=100)
+    prompt: str = Field(min_length=20, max_length=1000)
+    quote_only: bool = False
+
+
+@app.get("/api/voices")
+def designed_voices():
+    return {"voices": voices.all_(), "design_credits": MEASURED_CREDITS["voice_design"]["credits"]}
+
+
+@app.post("/api/voices/design")
+async def design_voice(req: VoiceDesignReq):
+    """Design a narrator from a description (accent, age, tone). Runway doesn't publish the price; it was measured
+    at 50 credits (2026-12-08). The voice is kept and then costs only normal speech."""
+    cost = MEASURED_CREDITS["voice_design"]["credits"]
+    if req.quote_only:
+        return {"credits": cost, "note": "Measured price (Runway doesn't publish one); the voice is kept for reuse."}
+    from .providers.runway import RunwayProvider
+    rp = RunwayProvider()
+    ok, why = rp.available()
+    if not ok:
+        raise HTTPException(400, why)
+    recipes._check_credits(cost)
+    async with rp._client() as c:
+        r = await c.post("/v1/voices", json={"name": req.name, "from": {"type": "text", "prompt": req.prompt, "model": "eleven_ttv_v3"}})
+        if r.status_code >= 400:
+            raise HTTPException(400, f"Runway {r.status_code}: {r.text[:300]}")
+        vid = r.json()["id"]
+    v = voices.add(req.name, vid, req.prompt, status="PROCESSING")
+
+    async def wait():
+        for _ in range(120):
+            await asyncio.sleep(5)
+            try:
+                async with rp._client() as c:
+                    d = (await c.get(f"/v1/voices/{vid}")).json()
+            except Exception:  # noqa: BLE001
+                continue
+            if d.get("status") in ("READY", "FAILED"):
+                voices.update(vid, status=d["status"], preview=d.get("previewUrl"))
+                return
+    asyncio.create_task(wait())
+    return v
 
 
 class ClipVerdictReq(BaseModel):
