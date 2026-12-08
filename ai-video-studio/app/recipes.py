@@ -663,25 +663,36 @@ def _style(brand: dict, logo) -> listing.Style:
 def _scene_prompt(key: str, f: dict, brand: dict) -> str:
     name = f["product_name"].strip()
     people = listing.people_prompt(brand) if not f.get("people") else f["people"].strip().rstrip(".") + "."
-    # Art direction: without it the model defaults to "realistic", i.e. dusty cars and worn tables.
     card = products.get(f.get("product_card"))
-    look = ((f.get("look") or brand.get("scene_look") or LISTING_LOOK).strip().rstrip(".") + ". " + people + " The product exactly as in the "
-            "reference image: same shape, colour, materials and hardware. No text, no logos, no watermarks")
-    guards = lessons.guards(f.get("product_card"))
-    if guards:
-        look += ". " + guards
-    if f.get("person_ref"):
-        look += (" Any hands or arms belong to the same person as in the person reference photo: same skin tone, "
-                 "same build, same wristwatch on the same wrist, same sleeves (or bare arms) as there.")
-    if card:   # the product's own facts go last, so they are the final word the model reads
-        look += " " + products.prompt(card, products.refs(card))
+    look = (f.get("look") or brand.get("scene_look") or LISTING_LOOK).strip().rstrip(".") + "."
+    exact = "The product exactly as in the reference image: same shape, colour, materials and hardware. No text, no logos, no watermarks."
+    person = ("Any hands or arms belong to the same person as in the person reference photo: same skin tone, build, "
+              "wristwatch on the same wrist, and sleeves." if f.get("person_ref") else "")
+    facts = products.prompt(card, products.refs(card)) if card else ""
     if key == "life":
-        return f"{name} in a calm, well-styled home setting where it would really be used, seen whole, {look}"
-    c = _lines(f.get("steps"))[int(key[-1])]
-    return (f"One single photograph, not a collage or split screen, with no captions, labels or any text. It shows "
-            f"this step, with only hands in view: {c} If the step is about the {name}, it is exactly the product in "
-            f"the reference. If the step is about something else (a car door, a phone), show that thing and leave the "
-            f"product out. Natural light, {look}")
+        head = f"{name} in a calm, well-styled home setting where it would really be used, seen whole."
+    else:
+        c = _lines(f.get("steps"))[int(key[-1])]
+        head = (f"One single photograph, not a collage or split screen, with no captions, labels or any text. It shows "
+                f"this step, with only hands in view: {c} If the step is about the {name}, it is exactly the product in "
+                f"the reference. If the step is about something else (a car door, a phone), show that thing and leave the "
+                f"product out. Natural light.")
+    # (priority, text): 0 never dropped; higher numbers go first when the prompt is too long
+    return _fit_prompt([(0, head), (3, look), (2, people), (0, exact), (1, lessons.guards(f.get("product_card"))),
+                        (0, person), (0, facts)])
+
+
+PROMPT_MAX = 2900     # Runway's limit is 3000 characters; keep a margin
+
+
+def _fit_prompt(parts: list[tuple[int, str]]) -> str:
+    """Join prompt parts in order; when too long, drop the lowest-priority parts first (higher number = drop
+    sooner) so the step, the product facts and the person never get cut."""
+    keep = [p for p in parts if p[1]]
+    while len(" ".join(t for _, t in keep)) > PROMPT_MAX and any(pr > 0 for pr, _ in keep):
+        worst = max(range(len(keep)), key=lambda i: keep[i][0])
+        keep.pop(worst)
+    return " ".join(t for _, t in keep)[:PROMPT_MAX]
 
 
 def _scene_refs(f: dict) -> list[dict]:

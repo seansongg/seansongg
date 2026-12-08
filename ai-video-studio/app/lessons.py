@@ -20,22 +20,20 @@ _lock = threading.Lock()
 # id, title, guard (None = review only), check, what happened
 BUILTIN = [
     {"id": "hardware-shape", "title": "Hardware drawn differently from the real part",
-     "guard": "Hardware (latches, clasps, hinges) matches the reference close-ups exactly; nothing bends, curls, "
-              "protrudes or has a lip that the real part does not have.",
+     "guard": "Hardware exactly as in the close-ups: nothing bent, curled or protruding.",
      "check": "Does every piece of hardware (latch, clasp, hinge) match the reference close-ups in shape and "
               "proportion, with no curved, protruding or tongue-like part the real one lacks?",
      "from": "A U-shaped latch bending toward the camera; a chrome lip sticking out under the thumb."},
     {"id": "state-physics", "title": "Physically impossible state",
-     "guard": "The product's state is physically consistent: a fastened latch means the lid sits fully closed "
-              "with no gap; an open lid means the latch is undone.",
+     "guard": "Fastened latch means a fully closed lid.",
      "check": "Is the product's state physically possible, e.g. no gap under the lid while the latch is fastened?",
      "from": "Latch fastened while the lid was visibly open."},
     {"id": "floating", "title": "Objects floating",
-     "guard": "Every object rests on a surface or inside the product with a soft contact shadow; nothing hovers.",
+     "guard": "Nothing floats.",
      "check": "Does every object rest on a surface or inside the product, none floating or hovering?",
      "from": "A watch and a velvet tray that seemed to float above the box."},
     {"id": "scale", "title": "Wrong size",
-     "guard": "Everything is at true real-world size relative to the product's outer size and to adult hands.",
+     "guard": "True real-world sizes.",
      "check": "Are all objects a believable real size next to the product and the hands (a watch, a key, a passport)?",
      "from": "A child-sized watch; a passport wallet far too small for the box."},
     {"id": "materials", "title": "Material details that aren't real",
@@ -43,11 +41,11 @@ BUILTIN = [
      "check": "Do the surfaces and materials match the product facts (e.g. no stitching on seamless suede, right colours)?",
      "from": "Stitching drawn on a seamless suede lid."},
     {"id": "hands", "title": "Hands",
-     "guard": "Hands are anatomically correct, with natural joints and the right number of fingers.",
+     "guard": "Natural hands, five fingers.",
      "check": "Do the hands look anatomically right (five fingers each, natural joints, nothing merged)?",
      "from": "Hands that read as the wrong person for the brand; risk of extra or merged fingers."},
     {"id": "grime", "title": "Worn or dirty props",
-     "guard": "Props and surfaces are spotless and well kept.",
+     "guard": "Spotless props.",
      "check": "Are props and surfaces clean and premium (no dust, scratches, dirty cars or worn tables)?",
      "from": "A grimy car and a worn table in a premium listing."},
     {"id": "stray-text", "title": "Stray text or logos",
@@ -99,7 +97,7 @@ def applicable(product: str | None) -> list[dict]:
 
 def guards(product: str | None) -> str:
     g = [x["guard"] for x in applicable(product) if x.get("guard")]
-    return ("Avoid these known mistakes: " + " ".join(g)) if g else ""
+    return ("Known mistakes to avoid: " + " ".join(g)) if g else ""
 
 
 def checks(product: str | None, card: dict | None = None) -> list[dict]:

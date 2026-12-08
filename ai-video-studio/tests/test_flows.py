@@ -52,6 +52,25 @@ def test_new_pictures_wait_to_be_picked_and_undo_brings_back_the_old_one(client,
     assert r.json()["fields"]["_scenes"]["step1"] == before
 
 
+def test_scene_prompts_stay_under_the_providers_limit(client, photos):
+    """A long product card plus lessons pushed a prompt past 3000 characters; the request was refused (2026-12-08)."""
+    from app import products, lessons
+    card = products.save({"name": "Long card", "size": "19 x 12 x 7 cm", "facts": ["A fact that is quite long " * 6] * 20,
+                          "avoid": ["Something to avoid that is long " * 4] * 20, "photos": []})
+    extra = [lessons.add(f"Lesson {i}", "Check?", guard="A long guard sentence " * 8) for i in range(6)]
+    try:
+        run = _listing(client, photos)
+        f = dict(recipes.get_run(run["id"])["fields"], product_card=card["id"], person_ref=photos["step1"]["id"], look="Premium " * 80)
+        for key in ("life", "step0", "step1"):
+            p = recipes._scene_prompt(key, f, recipes.ACT["brand"]()[0])
+            assert len(p) <= 3000 and "same person" in p
+        assert "Put your key inside." in recipes._scene_prompt("step0", f, recipes.ACT["brand"]()[0])
+    finally:
+        for x in extra:
+            lessons.remove(x["id"])
+        products.delete(card["id"])
+
+
 def test_person_reference_goes_with_every_new_scene(client, photos):
     """Two scenes of one set showed different people (watch on one wrist only) (2026-12-08)."""
     run = _listing(client, photos)
@@ -60,7 +79,7 @@ def test_person_reference_goes_with_every_new_scene(client, photos):
     assert r["fields"]["person_ref"] == r["fields"]["_scenes"]["step1"]
     f = recipes.get_run(rid)["fields"]
     assert any(x["tag"] == "person" and x["asset"] == f["person_ref"] for x in recipes._scene_refs(f))
-    assert "same wristwatch" in recipes._scene_prompt("step0", f, recipes.ACT["brand"]()[0])
+    assert "same person as in the person reference" in recipes._scene_prompt("step0", f, recipes.ACT["brand"]()[0])
 
 
 def test_a_picture_that_fails_its_check_never_replaces_the_one_in_use(client, photos, monkeypatch):
