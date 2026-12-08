@@ -180,7 +180,9 @@ async def run_product_launch(ctx: Ctx, f: dict) -> None:
                                       ratio="720:1280", project_code=project, board=board)
         jobs.append(ctx.add_job(s, j))
     shots = await ctx.wait([j["id"] for j in jobs])
-    ctx.done(s, "3 × 5 s")
+    notes = [f"Shot {i + 1}: " + "; ".join(c["text"] for c in (j["inputs"].get("vcheck") or {}).get("checks", []) if c["level"] == "warn")
+             for i, j in enumerate(shots) if (j["inputs"].get("vcheck") or {}).get("verdict") == "warn"]
+    ctx.done(s, "3 × 5 s" + (". Motion check: " + " | ".join(notes) + " Look before sending." if notes else ""))
 
     s = ctx.step("Voiceover and music")
     vo = ctx.add_job(s, await ctx.act["audio"]("tts", text=f["tagline"], voice=f.get("voice") or "Serene", project_code=project))

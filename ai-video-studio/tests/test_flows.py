@@ -404,3 +404,18 @@ def test_sign_off_goes_maker_ad_client_and_a_later_change_needs_approval_again(c
     assert r["stage"] == "draft" and r["changed_since_approval"] == ["steps"]
     chip = next(x for x in client.get("/api/runs").json() if x["id"] == rid)["approval"]
     assert chip["stage"] == "draft" and chip["changed"]
+
+
+def test_every_generated_clip_gets_a_motion_check_and_marking_the_product_reruns_it(client, photos):
+    r = client.post("/api/generate", json={"prompt": "Slow push-in on the box", "image": photos["product"]["id"], "duration": 4})
+    assert r.status_code == 200, r.text
+    jid = (r.json()[0] if isinstance(r.json(), list) else r.json())["id"]
+    j = wait_until(lambda: (lambda x: x if x["status"] == "succeeded" else None)(client.get(f"/api/jobs/{jid}").json()), 120)
+    v = j["inputs"]["vcheck"]
+    assert v["verdict"] in ("ok", "check", "warn") and j["inputs"]["vcheck_sheet"]
+    assert any("Mark the product" in c["text"] for c in v["checks"])                 # no box yet
+    assert client.post(f"/api/jobs/{jid}/motion-check", json={"box": [0.1, 0.1, 0.11, 0.11]}).status_code == 400
+    j = client.post(f"/api/jobs/{jid}/motion-check", json={"box": [0.2, 0.2, 0.8, 0.8]}).json()
+    assert j["inputs"]["vcheck_box"] == [0.2, 0.2, 0.8, 0.8]
+    assert not any("Mark the product" in c["text"] for c in j["inputs"]["vcheck"]["checks"])
+    assert client.post(f"/api/jobs/{jid}/motion-review", json={}).status_code == 400   # no Claude in tests

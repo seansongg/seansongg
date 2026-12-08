@@ -1425,6 +1425,7 @@ function showMonitor() {
   if (j.inputs.finish_error) links.push('Finishing step failed: ' + esc(j.inputs.finish_error));
   if (aud && j.status === 'succeeded') links.push(`<a href="${esc(outUrl(j))}" download>Download audio</a>`, 'Use it on a clip: open the clip, then Sound → Mix.');
   $('monLinks').innerHTML = links.join(' · ');
+  renderMotion(j);
   // review + actions
   $('review').hidden = j.status !== 'succeeded';
   for (const b of $('reviewSeg').children) b.setAttribute('aria-checked', b.dataset.v === (j.review_status || 'draft'));
@@ -1710,6 +1711,7 @@ $('tplFields').addEventListener('click', e => {
   const x = (S.spScenes || []).find(v => v.asset === b.dataset.a); if (x) openBox(x.asset, x.url, x.box, loadScenePick);
 });
 function openBox(aid, url, box, after) {
+  if (aid) S.boxJob = null;
   S.boxA = aid; S.boxR = box ? [...box] : null; S.boxAfter = after;
   $('boxImg').src = url; $('boxErr').hidden = true; drawBox(); $('boxDlg').showModal();
 }
@@ -1725,6 +1727,14 @@ $('boxStage').addEventListener('pointermove', e => { if (!boxStart) return; cons
 $('boxStage').addEventListener('pointerup', () => { boxStart = null; });
 async function saveBox(box) {
   $('boxErr').hidden = true;
+  if (S.boxJob) {
+    try {
+      const nj = await post(`/api/jobs/${S.boxJob}/motion-check`, { box: box || null });
+      const j = S.jobs.find(x => x.id === S.boxJob); if (j) Object.assign(j, nj);
+      $('boxDlg').close(); S.boxJob = null; S.shown = ''; showMonitor();
+    } catch (x) { $('boxErr').textContent = x.message; $('boxErr').hidden = false; }
+    return;
+  }
   try { await post(`/api/assets/${S.boxA}/box`, { box }); $('boxDlg').close(); if (S.boxAfter) await S.boxAfter(); }
   catch (x) { $('boxErr').textContent = x.message; $('boxErr').hidden = false; }
 }
@@ -1785,4 +1795,39 @@ $('apDlg').addEventListener('click', async e => {
     renderApproval(); refreshRuns();
   } catch (x) { apErr(x); }
 });
+
+/* ---------- motion check on generated clips ---------- */
+const MM_LEVEL = { ok: 'OK', warn: 'Check', check: 'Look', info: 'Note' };
+function renderMotion(j) {
+  const v = j.inputs?.vcheck, gen = j.task_type === 'image_to_video' || j.task_type === 'text_to_video';
+  $('monMotion').hidden = !(gen && j.status === 'succeeded' && v);
+  if ($('monMotion').hidden) return;
+  $('mmVerdict').textContent = v.verdict === 'warn' ? '· something to look at' : v.verdict === 'check' ? '· worth a look' : v.verdict === 'ok' ? '· looks steady' : '';
+  $('mmList').innerHTML = v.checks.map(c => `<li class="n-${c.level === 'warn' ? 'warn' : c.level === 'ok' ? 'ok' : 'check'}"><b>${esc(MM_LEVEL[c.level] || 'Note')}</b>${c.t != null && c.level !== 'ok' ? `<button type="button" class="linkbtn mm-seek" data-t="${c.t}">${Number(c.t).toFixed(1)} s</button> ` : ''}${esc(c.text)}</li>`).join('');
+  $('mmSheet').hidden = !j.inputs.vcheck_sheet;
+  if (j.inputs.vcheck_sheet) $('mmSheet').href = `/files/outputs/${j.inputs.vcheck_sheet}?v=${encodeURIComponent(String((v.track || []).length) + v.verdict)}`;
+  $('mmClaude').hidden = !(S.cfg?.review_available) || !j.inputs.vcheck_sheet;
+  const r = j.inputs.vreview;
+  $('mmClaudeList').innerHTML = r ? `<li class="n-${r.verdict === 'fail' ? 'warn' : 'ok'}"><b>Claude</b>${esc(r.summary || '')}</li>` + (r.checks || []).filter(c => !c.ok).map(c => `<li class="n-warn"><b>${esc(c.title)}</b>${esc(c.note)}</li>`).join('') : '';
+  $('mmErr').hidden = true;
+}
+$('mmList').addEventListener('click', e => {
+  const b = e.target.closest('.mm-seek'); if (!b) return;
+  const vid = $('scrOut').querySelector('video'); if (vid) { vid.currentTime = Number(b.dataset.t); vid.pause(); }
+});
+$('mmMark').onclick = () => {
+  const j = S.jobs.find(x => x.id === S.sel); if (!j) return;
+  const url = j.inputs.character_url && !j.inputs.continues ? j.inputs.character_url : (j.inputs.thumb ? `/files/outputs/${j.inputs.thumb}` : null);
+  if (!url) return;
+  S.boxJob = j.id;
+  openBox(null, url, j.inputs.vcheck_box || null, null);
+};
+$('mmClaude').onclick = async () => {
+  const j = S.jobs.find(x => x.id === S.sel); if (!j) return;
+  if (!confirm('Have Claude check the frames for about $0.08?')) return;
+  $('mmClaude').disabled = true; $('mmClaude').textContent = 'Checking…';
+  try { const nj = await post(`/api/jobs/${j.id}/motion-review`, {}); Object.assign(j, nj); S.shown = ''; showMonitor(); }
+  catch (x) { $('mmErr').textContent = x.message; $('mmErr').hidden = false; }
+  finally { $('mmClaude').disabled = false; $('mmClaude').textContent = 'Check the frames with Claude · ~$0.08'; }
+};
 }

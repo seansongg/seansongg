@@ -105,9 +105,14 @@ def guards(product: str | None) -> str:
     return ("Known mistakes to avoid: " + " ".join(g)) if g else ""
 
 
-def checks(product: str | None, card: dict | None = None, person_ref: bool = False) -> list[dict]:
+def checks(product: str | None, card: dict | None = None, person_ref: bool = False, video: bool = False) -> list[dict]:
     """The questions every new picture must pass, the product card's own facts included."""
     out = [{"id": x["id"], "question": x["check"], "title": x["title"]} for x in applicable(product)]
+    if video:
+        out.insert(0, {"id": "morph", "title": "Product changes while it moves",
+                       "question": "Across the moments in time order, does the product keep exactly the same shape, parts and "
+                                   "details (nothing melting, stretching, merging, appearing or disappearing), and is there no "
+                                   "sudden cut where the brief asked for one continuous move?"})
     if person_ref:
         out.append({"id": "same-person", "title": "Same person and setting as the set",
                     "question": "Do the hands and arms belong to the same person as in the PERSON REFERENCE (skin, build, same "

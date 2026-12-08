@@ -188,3 +188,46 @@ def test_hands_lesson_counts_hands():
 def test_military_grade_is_a_claim_that_needs_proof():
     """'Three layers of military-grade shielding' passed the claim check in the first ad batch (2026-12-08)."""
     assert any("Grade or test claim" in c["text"] for c in listing.text_checks(["Military-grade shielding."]))
+
+
+def _clip(path, kind, secs=4, fps=24):
+    """A synthetic clip: a textured product moving smoothly over a textured background, with one fault."""
+    import cv2
+    rng = np.random.default_rng(0)
+    bg = cv2.resize(rng.integers(60, 200, (18, 32, 3)).astype(np.uint8), (640, 360), interpolation=cv2.INTER_CUBIC)
+    prod = cv2.resize(np.random.default_rng(5).integers(0, 255, (10, 14, 3)).astype(np.uint8), (140, 100), interpolation=cv2.INTER_NEAREST)
+    other = cv2.resize(np.random.default_rng(9).integers(0, 255, (10, 14, 3)).astype(np.uint8), (140, 100), interpolation=cv2.INTER_NEAREST)
+    out = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (640, 360))
+    for i in range(secs * fps):
+        t = i / fps
+        f = bg.copy()
+        x = int(200 + 40 * t)
+        p = other if kind == "morph" and t >= 2.0 else cv2.resize(prod, (200, 70)) if kind == "stretch" and t >= 2.0 else prod
+        f[120:120 + p.shape[0], x:x + p.shape[1]] = p
+        if kind == "flicker" and abs(t - 1.5) < 0.09:
+            f = np.clip(f.astype(int) + 60, 0, 255).astype(np.uint8)
+        if kind == "cut" and t >= 2.0:
+            f = cv2.resize(np.random.default_rng(3).integers(60, 200, (18, 32, 3)).astype(np.uint8), (640, 360), interpolation=cv2.INTER_CUBIC)
+        out.write(f)
+    out.release()
+    first = bg.copy()
+    first[120:220, 200:340] = prod
+    cv2.imwrite(str(path.with_suffix(".png")), first)
+    return path
+
+
+def test_motion_check_finds_morphs_jumps_and_flicker_at_the_right_time(tmp_path):
+    """AI clips melt or swap the product mid-move (a real Gen-4.5 headphone clip turned into one cup and cut at
+    0.8-1.0 s on 'slow push-in'): the check must say what and when, and stay quiet on a clean clip."""
+    from app import vcheck
+    box = (200 / 640, 120 / 360, 340 / 640, 220 / 360)
+    res = {k: vcheck.check(_clip(tmp_path / f"{k}.mp4", k), tmp_path / f"{k}.png", box, tmp_path / f"{k}.jpg")
+           for k in ("ok", "morph", "stretch", "flicker", "cut")}
+    warn = lambda k: [c for c in res[k]["checks"] if c["level"] == "warn"]
+    assert res["ok"]["verdict"] == "ok" and not warn("ok")
+    for k in ("morph", "stretch"):
+        assert any("changes shape" in c["text"] and abs(c["t"] - 2.0) < 0.3 for c in warn(k)), k
+    assert any("flickers" in c["text"] for c in warn("flicker")) and not any("jump" in c["text"] for c in warn("flicker"))
+    assert any("Sudden jump" in c["text"] and abs(c["t"] - 2.0) < 0.3 for c in warn("cut"))
+    assert (tmp_path / "morph.jpg").exists()
+    assert any("Starts on your picture" in c["text"] for c in res["ok"]["checks"])

@@ -621,3 +621,6 @@ dialog.phone .lk-stage img{width:400px;height:400px;max-width:100%;object-fit:co
 .cm{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:13px}
 .cm li{background:var(--panel-2,var(--panel));border-radius:6px;padding:5px 8px}
 .cm li.res{opacity:.55}
+
+.motion{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.motion h3{font-size:14px;margin:0 0 6px}

@@ -250,7 +250,7 @@ def config():
         provs.append({"id": p.id, "name": p.name, "model": p.model, "tasks": sorted(p.tasks),
                       "available": ok, "reason": why, "options": p.options()})
     return {"brand": get_brand(), "tasks": TASKS, "providers": provs, "ratios": RUNWAY["ratios"],
-            "formats": list(finishing.FORMATS)}
+            "formats": list(finishing.FORMATS), "review_available": picreview.available()}
 
 
 @app.post("/api/assets")
@@ -399,7 +399,7 @@ async def generate(req: GenReq):
         a = assets.get(req.image)
         if a["kind"] != "image":
             raise HTTPException(400, "The first frame must be a photo.")
-        inputs = {"image": a["path"], "character_url": a["url"], "character_type": "image"}
+        inputs = {"image": a["path"], "character_url": a["url"], "character_type": "image", "asset": a["id"]}
     est = prov.estimate(task, params, inputs)
     return _launch(req.takes, task_type=task, provider=prov.id, model=prov.model, params=params, inputs=inputs,
                    est_seconds=est.seconds, est_credits=est.credits, est_usd=est.usd,
@@ -457,6 +457,49 @@ def job(jid: str):
     if not j:
         raise HTTPException(404, "No such job.")
     return j
+
+
+class MotionReq(BaseModel):
+    box: list[float] | None = Field(None, min_length=4, max_length=4)
+
+
+@app.post("/api/jobs/{jid}/motion-check")
+async def job_motion_check(jid: str, req: MotionReq):
+    """Run the motion check again (free), e.g. after marking the product on the first frame."""
+    j = store.get_job(jid)
+    if not j or j["status"] != "succeeded" or j["task_type"] not in ("image_to_video", "text_to_video"):
+        raise HTTPException(400, "Only finished generated clips can be checked.")
+    raw = OUTPUTS / (j["inputs"].get("raw") or j["output_path"])
+    inputs = dict(j["inputs"])
+    if req.box is not None:
+        x0, y0, x1, y1 = req.box
+        if (abs(x1 - x0) * abs(y1 - y0)) < 0.005:
+            raise HTTPException(400, "Draw a box around the whole product.")
+        inputs["vcheck_box"] = [min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)]
+    j2 = {**j, "inputs": inputs}
+    inputs.update(await asyncio.to_thread(worker.motion_check, j2, raw))
+    store.update_job(jid, inputs=json.dumps(inputs))
+    return store.get_job(jid)
+
+
+@app.post("/api/jobs/{jid}/motion-review")
+async def job_motion_review(jid: str):
+    """Claude looks at the clip's sampled frames against the first frame and the lessons (about $0.08)."""
+    j = store.get_job(jid)
+    if not j or not (j["inputs"].get("vcheck_sheet")):
+        raise HTTPException(400, "Run the motion check first.")
+    if not picreview.available():
+        raise HTTPException(400, "Frame review needs Claude: run `ant auth login` or set ANTHROPIC_API_KEY, then restart.")
+    sheet = assets.register(OUTPUTS / j["inputs"]["vcheck_sheet"], origin=jid)
+    what = ("a contact sheet of moments from one video clip, in time order left to right, top to bottom, labelled with "
+            f"seconds; the clip was asked to show: {j['params'].get('prompt', '')[:300]}")
+    try:
+        r = await asyncio.to_thread(picreview.review, sheet["id"], j["inputs"].get("asset"), None, None, what, None, True)
+    except RuntimeError as e:
+        raise HTTPException(400, str(e))
+    inputs = dict(j["inputs"], vreview=r)
+    store.update_job(jid, inputs=json.dumps(inputs))
+    return store.get_job(jid)
 
 
 @app.post("/api/jobs/{jid}/cancel")

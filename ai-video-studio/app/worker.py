@@ -51,6 +51,21 @@ async def _download(src: str, dest: Path) -> None:
         shutil.copy(Path(src), dest)
 
 
+def motion_check(job: dict, raw: Path, box=None) -> dict:
+    """Run the local motion check on a generated clip; never fails the job."""
+    from . import review, vcheck
+    try:
+        inp = job["inputs"]
+        box = box or inp.get("vcheck_box") or review.marked_box(inp.get("asset"))
+        start = Path(inp["image"]) if inp.get("image") and not inp.get("continues") else None
+        sheet = OUTPUTS / f"{job['id']}_frames.jpg"
+        r = vcheck.check(raw, start, tuple(box) if box else None, sheet)
+        return {"vcheck": r, "vcheck_sheet": sheet.name if sheet.exists() else None}
+    except Exception as e:  # noqa: BLE001
+        log.exception("motion check failed")
+        return {"vcheck": {"checks": [{"level": "info", "text": f"Motion check could not run: {str(e)[:120]}"}], "verdict": None}}
+
+
 async def _finish(job: dict, src: str) -> tuple[str, dict]:
     """Save the result; returns (output name, extra fields for job.inputs)."""
     if job["task_type"] in AUDIO_TASKS:
@@ -102,6 +117,8 @@ async def _finish(job: dict, src: str) -> tuple[str, dict]:
             await asyncio.to_thread(finishing.replace_audio, raw, src_video, with_sound)
             name = with_sound.name
         return name, extra
+    if job["task_type"] in ("image_to_video", "text_to_video"):
+        extra.update(await asyncio.to_thread(motion_check, job, raw))
     if job["task_type"] not in ("performance", "video_edit"):
         return name, extra  # generated clips come back finished (Veo adds its own sound)
     audio = job["inputs"].get("audio")

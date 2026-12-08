@@ -83,11 +83,11 @@ SCHEMA = {
 
 
 def review(asset_id: str, product_photo: str | None, card: dict | None, product_id: str | None,
-           what: str = "", person_ref: str | None = None) -> dict:
+           what: str = "", person_ref: str | None = None, video: bool = False) -> dict:
     """Run the automatic review (Claude) on one picture. Raises RuntimeError when it can't."""
     import anthropic   # only needed when reviews are on
 
-    qs = lessons.checks(product_id, card, person_ref=bool(person_ref and person_ref != asset_id))
+    qs = lessons.checks(product_id, card, person_ref=bool(person_ref and person_ref != asset_id), video=video)
     content = [{"type": "text", "text": "PICTURE TO CHECK:"}, _img_block(assets.get(asset_id)["path"])]
     if person_ref and person_ref != asset_id:
         content += [{"type": "text", "text": "PERSON REFERENCE (the same person and setting must appear):"},
