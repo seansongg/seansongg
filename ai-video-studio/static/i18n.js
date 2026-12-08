@@ -87,6 +87,7 @@
     'New picture · ~7 cr': '새 사진 · 약 7크레딧',
     'Making…': '만드는 중…',
     'Fix part': '부분 수정',
+    'Use this person for the set': '이 사람을 세트 기준으로', 'Person for the set': '세트 기준 인물',
     'A+ page preview (how it reads on Amazon; not for upload)': 'A+ 페이지 미리보기 (아마존에서 보이는 모습, 업로드용 아님)',
     'Amazon A+ content': '아마존 A+ 콘텐츠', '4 Basic modules: header, 3 features, highlights, description': '기본 모듈 4개: 헤더, 특징 3개, 하이라이트, 설명',
     "Clean A+ module images at Amazon's sizes (no text in the pictures, as Amazon asks) and a copy sheet for every text field, checked for character limits, claims Amazon rejects and facts that contradict your product card.":

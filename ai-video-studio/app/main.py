@@ -1148,6 +1148,16 @@ async def run_fix_scene(rid: str, key: str, req: FixReq):
         raise HTTPException(400, str(e))
 
 
+@app.post("/api/runs/{rid}/scenes/{key}/person")
+async def run_person_ref(rid: str, key: str):
+    """Use this scene's person (hands, watch, sleeves) for every new scene in the set; key 'none' clears it."""
+    _run_or_404(rid)
+    try:
+        return recipes.set_person_ref(rid, None if key == "none" else key)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 @app.post("/api/runs/{rid}/scenes/{key}/undo")
 async def run_undo_scene(rid: str, key: str):
     _run_or_404(rid)

@@ -670,6 +670,9 @@ def _scene_prompt(key: str, f: dict, brand: dict) -> str:
     guards = lessons.guards(f.get("product_card"))
     if guards:
         look += ". " + guards
+    if f.get("person_ref"):
+        look += (" Any hands or arms belong to the same person as in the person reference photo: same skin tone, "
+                 "same build, same wristwatch on the same wrist, same sleeves (or bare arms) as there.")
     if card:   # the product's own facts go last, so they are the final word the model reads
         look += " " + products.prompt(card, products.refs(card))
     if key == "life":
@@ -684,8 +687,11 @@ def _scene_prompt(key: str, f: dict, brand: dict) -> str:
 def _scene_refs(f: dict) -> list[dict]:
     """The product photo plus the product card's part close-ups."""
     card = products.get(f.get("product_card"))
-    return [{"asset": f["product_photo"], "tag": "product", "person": False}] + \
+    refs = [{"asset": f["product_photo"], "tag": "product", "person": False}] + \
         [{"asset": r["asset"], "tag": r["tag"], "person": False} for r in products.refs(card)]
+    if f.get("person_ref"):     # the same person in every scene of a set: hands, skin, watch, sleeves
+        refs.append({"asset": f["person_ref"], "tag": "person", "person": True})
+    return refs
 
 
 def _checks(texts: list[str], f: dict) -> list[dict]:
@@ -952,6 +958,16 @@ def track_scene_job(rid: str, key: str, job_id: str) -> dict:
     _tasks.add(t)
     t.add_done_callback(_tasks.discard)
     return run
+
+
+def set_person_ref(rid: str, key: str | None) -> dict:
+    """Make one scene the person reference for the set (or clear it). Free."""
+    run = get_run(rid)
+    if key and not (run["fields"].get("_scenes") or {}).get(key):
+        raise ValueError("That picture is empty.")
+    run["fields"]["person_ref"] = run["fields"]["_scenes"][key] if key else None
+    _save(run)
+    return get_run(rid)
 
 
 def undo_scene(rid: str, key: str) -> dict:
