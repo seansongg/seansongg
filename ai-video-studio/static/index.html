@@ -496,6 +496,15 @@
   <form method="dialog" class="inline gap"><button class="btn ghost">Close</button></form>
 </dialog>
 
+<dialog id="sbDlg" class="full take-dlg" aria-labelledby="sbTitle">
+  <div class="q-wrap">
+    <header class="inline gap"><div><h2 id="sbTitle">Storyboard</h2><p class="sub" id="sbSub">Check every still first. Only approved stills are turned into motion.</p></div><form method="dialog"><button class="btn ghost">Close</button></form></header>
+    <p class="err" id="sbErr" hidden></p>
+    <ol class="sb-shots" id="sbShots"></ol>
+    <div class="sb-bar"><label>Clips per shot<select id="sbTakes"><option>1</option><option>2</option><option>3</option></select></label><button type="button" class="btn" id="sbAnimate">Animate approved shots</button><span class="sub" id="sbQuote"></span><button type="button" class="btn ghost" id="sbJoin">Join the picked clips</button><span id="sbFilm"></span></div>
+  </div>
+</dialog>
+
 <dialog id="apDlg" class="full take-dlg" aria-labelledby="apTitle">
   <div class="q-wrap">
     <header class="inline gap"><div><h2 id="apTitle">Sign-off</h2><p class="sub" id="apTitle2"></p></div><form method="dialog"><button class="btn ghost">Close</button></form></header>

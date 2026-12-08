@@ -492,6 +492,257 @@ def recent_scenes(limit: int = 24) -> list[dict]:
     return out[:limit]
 
 
+# ---------------------------------------------------------------- storyboard film (keyframes first)
+
+CAMERA = {
+    "Static": "The camera stays still on a tripod; only small natural movement in the scene.",
+    "Push in": "The camera pushes in slowly and smoothly toward the product, one continuous move, no cuts.",
+    "Pull back": "The camera pulls back slowly and smoothly to reveal more of the scene, one continuous move, no cuts.",
+    "Orbit left": "The camera arcs slowly to the left around the product, keeping it centred, one continuous move.",
+    "Orbit right": "The camera arcs slowly to the right around the product, keeping it centred, one continuous move.",
+    "Tilt up": "The camera tilts up slowly and smoothly, one continuous move.",
+    "Slide sideways": "The camera slides sideways slowly on a dolly, parallel to the product, one continuous move.",
+    "Handheld": "Gentle handheld camera, slight natural sway, following the action, no cuts.",
+}
+SHOT_RATIOS = {"Vertical 9:16": ("720:1280", "9:16"), "Square 1:1": ("960:960", "1:1"), "Wide 16:9": ("1280:720", "16:9")}
+HOLD_STILL = ("The product keeps exactly its shape, parts, colours and proportions in every frame: nothing bends, melts, "
+              "stretches, merges, appears or disappears. Hands keep five fingers.")
+
+
+def parse_shots(text: str) -> list[dict]:
+    """One shot per line: 'what happens // camera move'. The camera move is optional (default Push in)."""
+    out = []
+    for line in _lines(text)[:8]:
+        what, _, cam = line.partition("//")
+        cam = next((k for k in CAMERA if k.lower() == cam.strip().lower()), "Push in" if not cam.strip() else None)
+        if cam is None:
+            raise ValueError(f"Unknown camera move in \"{line.strip()[:60]}\". Use one of: {', '.join(CAMERA)}.")
+        if what.strip():
+            out.append({"text": what.strip(), "camera": cam})
+    return out
+
+
+def _keyframe_prompt(i: int, f: dict, brand: dict) -> str:
+    sh = f["_shots"][i]
+    name = f["product_name"].strip()
+    people = listing.people_prompt(brand) if not f.get("people") else f["people"].strip().rstrip(".") + "."
+    look = (f.get("look") or brand.get("scene_look") or LISTING_LOOK).strip().rstrip(".") + "."
+    card = products.get(f.get("product_card"))
+    head = (f"The opening frame of a film shot, one single photograph, no text: {sh['text']} It shows the {name}, "
+            f"exactly the product in the reference, composed so the camera can move ({sh['camera'].lower()}).")
+    pr = f.get("person_ref") and f.get("person_ref") != sh.get("key")    # never a shot's own still as its reference
+    person = ("Any hands or arms belong to the same person as in the person reference photo, in the same room and light."
+              if pr else "")
+    return _fit_prompt([(0, head), (3, look), (2, people), (1, lessons.guards(f.get("product_card"))), (0, person),
+                        (0, products.prompt(card, products.refs(card)) if card else "")])
+
+
+def _keyframe_refs(i: int, f: dict) -> list[dict]:
+    sh = f["_shots"][i]
+    refs = [{"asset": f["product_photo"], "tag": "product", "person": False}] + \
+        [{"asset": r["asset"], "tag": r["tag"], "person": False} for r in products.refs(products.get(f.get("product_card")))]
+    pr = f.get("person_ref")
+    if pr and pr != sh.get("key"):
+        refs.append({"asset": pr, "tag": "person", "person": True})
+    return refs
+
+
+async def run_storyboard(ctx: Ctx, f: dict) -> None:
+    shots = parse_shots(f.get("shots"))
+    if not shots:
+        raise ValueError("Write at least one shot.")
+    f["_shots"] = [{**sh, "key": None, "takes": [], "approved": False, "videos": [], "video": None} for sh in shots]
+    brand, _ = ctx.act["brand"]()
+    _, aspect = SHOT_RATIOS.get(f.get("ratio") or "Vertical 9:16", SHOT_RATIOS["Vertical 9:16"])
+    s = ctx.step(f"{len(shots)} keyframe(s): stills first, motion only after you approve them")
+    jobs = []
+    for i in range(len(shots)):
+        j = ctx.add_job(s, await ctx.act["images"](_keyframe_prompt(i, f, brand), refs=_keyframe_refs(i, f), aspect=aspect,
+                                                    project_code=f.get("project_code", ""), board=f.get("board") or None))
+        jobs.append(j)
+    done = await ctx.wait([j["id"] for j in jobs])
+    for i, j in enumerate(done):
+        aid = j["inputs"]["result_asset"]["id"]
+        f["_shots"][i]["key"] = aid
+        f["_shots"][i]["takes"] = [aid]
+        metrics.log("made", rid=ctx.run["id"], key=f"shot{i}", asset=aid, credits=metrics.job_credits(j["id"]), source="keyframe", used=True)
+    if not f.get("person_ref") and f["_shots"]:
+        f["person_ref"] = f["_shots"][0]["key"]       # the first keyframe sets the person and place for the rest
+    _save(ctx.run)
+    ctx.done(s, "Review the keyframes: pick, remake or approve each one, then animate the approved shots.")
+
+
+def _shot(run: dict, i: int) -> dict:
+    sh = (run["fields"].get("_shots") or [])
+    if run["recipe"] != "storyboard_film" or not 0 <= i < len(sh):
+        raise ValueError("No such shot.")
+    return sh[i]
+
+
+async def new_keyframes(rid: str, i: int, count: int = 1) -> dict:
+    """More keyframe takes for one shot (about 7 credits each). They wait to be picked."""
+    run = get_run(rid)
+    f = run["fields"]
+    _shot(run, i)
+    if (f.get("_kbusy") or {}).get(str(i)):
+        raise ValueError("Keyframes for this shot are already being made.")
+    count = max(1, min(4, int(count)))
+    _check_credits(count * SCENE_CREDITS)
+    brand, _ = ACT["brand"]()
+    _, aspect = SHOT_RATIOS.get(f.get("ratio") or "Vertical 9:16", SHOT_RATIOS["Vertical 9:16"])
+    jobs = [await ACT["images"](_keyframe_prompt(i, f, brand), refs=_keyframe_refs(i, f), aspect=aspect,
+                                project_code=f.get("project_code", ""), board=f.get("board") or None) for _ in range(count)]
+    with _run_lock(rid):
+        run = get_run(rid)
+        run["fields"].setdefault("_kbusy", {})[str(i)] = [j["id"] for j in jobs]
+        run["error"] = None
+        _save(run)
+    t = asyncio.create_task(_collect_keyframes(rid, i, [j["id"] for j in jobs]))
+    _tasks.add(t)
+    t.add_done_callback(_tasks.discard)
+    return get_run(rid)
+
+
+async def _collect_keyframes(rid: str, i: int, job_ids: list[str]) -> None:
+    waited, done = 0, []
+    while waited < 1800:
+        done = [store.get_job(j) for j in job_ids]
+        if all(j and j["status"] in ("succeeded", "failed", "cancelled") for j in done):
+            break
+        await asyncio.sleep(POLL)
+        waited += POLL
+    got = []
+    for j in done:
+        if j and j["status"] == "succeeded":
+            aid = j["inputs"]["result_asset"]["id"]
+            got.append(aid)
+            metrics.log("made", rid=rid, key=f"shot{i}", asset=aid, credits=metrics.job_credits(j["id"]), source="keyframe")
+    with _run_lock(rid):
+        run = get_run(rid)
+        f = run["fields"]
+        f.setdefault("_kbusy", {}).pop(str(i), None)
+        sh = f["_shots"][i]
+        for aid in got:
+            copy = sh.get("key") and await asyncio.to_thread(regions.near_copy, assets.get(aid)["path"], assets.get(sh["key"])["path"])
+            if not copy:
+                sh["takes"].append(aid)
+        if not got:
+            run["error"] = "None of the new keyframes came through."
+        _save(run)
+
+
+def shot_update(rid: str, i: int, pick: str | None = None, approve: bool | None = None, camera: str | None = None,
+                video: str | None = None) -> dict:
+    """Pick a keyframe, approve it, change the camera move or pick a video take. Free."""
+    with _run_lock(rid):
+        run = get_run(rid)
+        sh = _shot(run, i)
+        if pick is not None:
+            if pick not in sh["takes"]:
+                raise ValueError("That keyframe isn't one of this shot's.")
+            if pick != sh["key"]:
+                sh["key"], sh["approved"], sh["video"] = pick, False, None
+                metrics.log("used", rid=rid, key=f"shot{i}", asset=pick)
+        if camera is not None:
+            if camera not in CAMERA:
+                raise ValueError("Unknown camera move.")
+            if camera != sh["camera"]:
+                sh["camera"], sh["video"] = camera, None
+        if approve is not None:
+            if approve and (review.get(sh["key"]) or {}).get("verdict") == "fail":
+                raise ValueError("This keyframe failed its check; pick or make another one first.")
+            sh["approved"] = bool(approve)
+        if video is not None:
+            if video not in [v["job"] for v in sh["videos"]]:
+                raise ValueError("That clip isn't one of this shot's.")
+            sh["video"] = video
+        _save(run)
+    return get_run(rid)
+
+
+def _animate_plan(run: dict, only: list[int] | None = None) -> list[int]:
+    """Approved shots with no clip yet; or, when asked for, more clips for chosen approved shots."""
+    _refresh_videos(run)
+    shots = run["fields"].get("_shots") or []
+    if only is not None:
+        return [i for i in only if 0 <= i < len(shots) and shots[i]["approved"]
+                and not any(v.get("status") == "running" for v in shots[i]["videos"])]
+    return [i for i, sh in enumerate(shots) if sh["approved"] and not sh["videos"]]
+
+
+def animate_quote(rid: str, takes: int = 1, only: list[int] | None = None) -> dict:
+    run = get_run(rid)
+    todo = _animate_plan(run, only)
+    secs = int(run["fields"].get("shot_seconds") or 5)
+    per = ACT["video_credits"](secs) if "video_credits" in ACT else secs * 12
+    return {"shots": [i + 1 for i in todo], "takes": takes, "seconds": secs, "credits": round(per * len(todo) * takes, 1)}
+
+
+async def animate(rid: str, takes: int = 1, only: list[int] | None = None) -> dict:
+    """Turn every approved keyframe without a clip into motion (video credits). Each clip gets the motion check."""
+    run = get_run(rid)
+    f = run["fields"]
+    todo = _animate_plan(run, only)
+    if not todo:
+        raise ValueError("Approve at least one keyframe first." if only is None else "That shot isn't approved, or its clips are still being made.")
+    takes = max(1, min(3, int(takes)))
+    q = animate_quote(rid, takes, only)
+    _check_credits(q["credits"])
+    ratio, _ = SHOT_RATIOS.get(f.get("ratio") or "Vertical 9:16", SHOT_RATIOS["Vertical 9:16"])
+    name = f["product_name"].strip()
+    made = {}
+    for i in todo:
+        sh = f["_shots"][i]
+        prompt = f"{sh['text']} The {name}. {CAMERA[sh['camera']]} {HOLD_STILL}"
+        made[i] = []
+        for _ in range(takes):
+            j = await ACT["generate"](prompt, image=sh["key"], duration=q["seconds"], ratio=ratio,
+                                      project_code=f.get("project_code", ""), board=f.get("board") or None)
+            made[i].append(j["id"])
+    with _run_lock(rid):
+        run = get_run(rid)
+        for i, ids in made.items():
+            run["fields"]["_shots"][i]["videos"] += [{"job": jid, "status": "running"} for jid in ids]
+        run["error"] = None
+        _save(run)
+    return get_run(rid)
+
+
+def _refresh_videos(d: dict) -> None:
+    """Fill in each shot's clips from their jobs: status, url, motion check."""
+    for sh in (d["fields"] or {}).get("_shots") or []:
+        for v in sh["videos"]:
+            j = store.get_job(v["job"])
+            if not j:
+                continue
+            v["status"] = {"succeeded": "done", "failed": "failed", "cancelled": "failed"}.get(j["status"], "running")
+            if v["status"] == "done":
+                v["url"] = f"/files/outputs/{j['output_path']}"
+                v["thumb"] = f"/files/outputs/{j['inputs']['thumb']}" if j["inputs"].get("thumb") else None
+                v["vcheck"] = j["inputs"].get("vcheck")
+                v["sheet"] = f"/files/outputs/{j['inputs']['vcheck_sheet']}" if j["inputs"].get("vcheck_sheet") else None
+        done = [v for v in sh["videos"] if v["status"] == "done"]
+        if not sh.get("video") and len(done) == 1 and (done[0].get("vcheck") or {}).get("verdict") != "warn":
+            sh["auto_video"] = done[0]["job"]        # one clean take: offered as the pick, never chosen silently
+
+
+async def assemble(rid: str) -> dict:
+    """Join the picked clips in order into one film (local)."""
+    run = get_run(rid)
+    f = run["fields"]
+    shots = f.get("_shots") or []
+    missing = [i + 1 for i, sh in enumerate(shots) if not sh.get("video")]
+    if missing:
+        raise ValueError("Pick a clip for shot " + ", ".join(map(str, missing)) + " first.")
+    fmt = {"Vertical 9:16": "9:16", "Square 1:1": "1:1", "Wide 16:9": "16:9"}.get(f.get("ratio") or "Vertical 9:16", "9:16")
+    j = await ACT["sequence"]([sh["video"] for sh in shots], fmt, 0.3, f.get("project_code", ""))
+    with _run_lock(rid):
+        run = get_run(rid)
+        run["fields"]["_film"] = j["id"]
+        _save(run)
+    return get_run(rid)
+
+
 # ---------------------------------------------------------------- ad batch
 
 BATCH_MAX = 60
@@ -1108,6 +1359,15 @@ def get_run(rid: str) -> dict:
     except Exception:  # noqa: BLE001
         d["card_gaps"] = []
     d["set_review"] = _set_review_view(d["fields"] or {})
+    if d.get("recipe") == "storyboard_film":
+        _refresh_videos(d)
+        fj = store.get_job((d["fields"] or {}).get("_film")) if (d["fields"] or {}).get("_film") else None
+        d["film"] = ({"status": fj["status"], "url": f"/files/outputs/{fj['output_path']}" if fj["status"] == "succeeded" else None}
+                     if fj else None)
+        for sh in (d["fields"] or {}).get("_shots") or []:
+            sh["key_url"] = assets.get(sh["key"])["url"] if sh.get("key") else None
+            sh["take_urls"] = [{"asset": a_, "url": assets.get(a_)["url"], "review": review.get(a_)} for a_ in sh.get("takes", [])]
+            sh["box"] = review.marked_box(sh.get("key"))
     if d.get("recipe") == "ad_batch":
         try:
             d["perf"] = perf_view(d)
@@ -1839,6 +2099,29 @@ RECIPES = {
              "fields": ["hooks", "ad_sub", "ad_cta", "ad_offer", "formats"]},
         ],
         "run": run_ad_batch,
+    },
+    "storyboard_film": {
+        "title": "Storyboard film", "length": "2 to 8 shots, keyframes first",
+        "what": "Write the shots and the camera moves. Each shot starts as a still you can check, remake and approve (about 7 credits each); only approved stills are turned into motion, so expensive video is never spent on a wrong picture. Every clip gets the motion check; you pick the takes and the studio joins them.",
+        "fields": [
+            {"id": "product_photo", "type": "image", "label": "Product photo (real photo, plain background)", "required": True},
+            {"id": "product_name", "type": "text", "label": "What the product is", "placeholder": "a grey suede signal-blocking key box", "required": True},
+            {"id": "product_card", "type": "product", "label": "Product card (real parts, facts, what never to show)"},
+            {"id": "shots", "type": "textarea", "label": "Shots, one per line: what happens // camera move", "required": True,
+             "placeholder": "The closed box on a hallway console, morning light // Push in\nA hand drops the car key inside // Static\nThe lid closes and the latch clicks shut // Orbit left"},
+            {"id": "ratio", "type": "select", "label": "Frame", "options": list(SHOT_RATIOS)},
+            {"id": "shot_seconds", "type": "select", "label": "Seconds per shot", "options": ["5", "4", "8"]},
+            {"id": "people", "type": "people", "label": "People in the shots"},
+            {"id": "look", "type": "textarea", "label": "Look (optional)", "placeholder": "Premium and clean: spotless surfaces, soft natural light"},
+        ],
+        "sections": [
+            {"id": "product", "title": "Product", "hint": "The real photo and card keep the product right in every still.",
+             "fields": ["product_photo", "product_name", "product_card"]},
+            {"id": "shots", "title": "Shots", "hint": "Camera moves: " + ", ".join(CAMERA) + ".",
+             "fields": ["shots", "ratio", "shot_seconds"]},
+            {"id": "look", "title": "Look and people", "fields": ["people", "look"]},
+        ],
+        "run": run_storyboard,
     },
     "lookbook": {
         "title": "Lookbook stills", "length": "4 images",

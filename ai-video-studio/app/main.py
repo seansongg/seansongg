@@ -1026,6 +1026,7 @@ recipes.bind({
     "upscale": lambda jid: upscale(jid, UpscaleReq()),
     "dub": lambda jid, lang: dub(jid, DubReq(lang=lang)),
     "import_video": _import_video,
+    "video_credits": lambda secs: pick("image_to_video").estimate("image_to_video", {"duration": secs}, {}).credits or 0,
     "credits": lambda: runway_balance(),
     "brand": lambda: (brand(), Path(assets.get(brand()["logo"])["path"]) if brand().get("logo") else None),
 })
@@ -1460,6 +1461,65 @@ def asset_box(aid: str, req: BoxReq):
         raise HTTPException(404, "No such picture.")
     try:
         return {"box": picreview.mark_box(aid, req.box)}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+# ---------- storyboard film ----------
+class KeyReq(BaseModel):
+    count: int = Field(1, ge=1, le=4)
+
+
+class ShotReq(BaseModel):
+    pick: str | None = None
+    approve: bool | None = None
+    camera: str | None = None
+    video: str | None = None
+
+
+class AnimateReq(BaseModel):
+    takes: int = Field(1, ge=1, le=3)
+    shots: list[int] | None = None        # more clips for these shots (0-based); default: approved shots with none
+
+
+@app.post("/api/runs/{rid}/shots/{i}/keyframes")
+async def sb_keyframes(rid: str, i: int, req: KeyReq):
+    _run_or_404(rid)
+    try:
+        return await recipes.new_keyframes(rid, i, req.count)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/runs/{rid}/shots/{i}")
+def sb_shot(rid: str, i: int, req: ShotReq):
+    _run_or_404(rid)
+    try:
+        return recipes.shot_update(rid, i, req.pick, req.approve, req.camera, req.video)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/runs/{rid}/animate/quote")
+def sb_quote(rid: str, takes: int = 1, shot: int | None = None):
+    _run_or_404(rid)
+    return recipes.animate_quote(rid, max(1, min(3, takes)), [shot] if shot is not None else None)
+
+
+@app.post("/api/runs/{rid}/animate")
+async def sb_animate(rid: str, req: AnimateReq):
+    _run_or_404(rid)
+    try:
+        return await recipes.animate(rid, req.takes, req.shots)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/runs/{rid}/assemble")
+async def sb_assemble(rid: str):
+    _run_or_404(rid)
+    try:
+        return await recipes.assemble(rid)
     except ValueError as e:
         raise HTTPException(400, str(e))
 

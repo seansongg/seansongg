@@ -463,3 +463,53 @@ def test_a_brand_kit_on_the_old_default_name_shows_the_new_product_name(client):
             main.BRAND_FILE.unlink(missing_ok=True)
         else:
             main.BRAND_FILE.write_text(old)
+
+
+def test_storyboard_spends_video_only_on_approved_stills_and_joins_the_picked_clips(client, photos):
+    """Keyframes first: an unapproved or failed still is never animated; every clip gets the motion check."""
+    from app import review
+    with __import__("pytest").raises(ValueError):
+        recipes.parse_shots("A shot // Zoom wildly")
+    f = {"product_photo": photos["product"]["id"], "product_name": "grey key box", "project_code": "TEST",
+         "shots": "The closed box on a console // Push in\nA hand drops the key inside // Static", "shot_seconds": "4"}
+    run = wait_run(client, client.post("/api/templates/storyboard_film/run", json={"fields": f}).json()["id"])
+    assert run["status"] == "done", run.get("error")
+    rid = run["id"]
+    shots = run["fields"]["_shots"]
+    assert len(shots) == 2 and all(s["key"] for s in shots) and shots[1]["camera"] == "Static"
+    assert run["fields"]["person_ref"] == shots[0]["key"]                     # the first still sets person and place
+    assert "person reference" not in recipes._keyframe_prompt(0, run["fields"], recipes.ACT["brand"]()[0])
+    assert "person reference" in recipes._keyframe_prompt(1, run["fields"], recipes.ACT["brand"]()[0])
+    assert client.post(f"/api/runs/{rid}/animate", json={"takes": 1}).status_code == 400   # nothing approved
+    review.mark(shots[1]["key"], False, "Three hands")
+    assert client.post(f"/api/runs/{rid}/shots/1", json={"approve": True}).status_code == 400   # failed still
+    client.post(f"/api/runs/{rid}/shots/0", json={"approve": True})
+    q = client.get(f"/api/runs/{rid}/animate/quote?takes=2").json()
+    assert q["shots"] == [1] and q["seconds"] == 4 and q["takes"] == 2
+    r = client.post(f"/api/runs/{rid}/animate", json={"takes": 2}).json()
+    assert len(r["fields"]["_shots"][0]["videos"]) == 2 and not r["fields"]["_shots"][1]["videos"]
+    vids = wait_until(lambda: (lambda x: x if all(v["status"] == "done" for v in x["fields"]["_shots"][0]["videos"]) else None)(
+        client.get(f"/api/runs/{rid}").json()), 120)["fields"]["_shots"][0]["videos"]
+    assert all(v["vcheck"] and v["vcheck"]["verdict"] for v in vids)
+    assert client.post(f"/api/runs/{rid}/assemble").status_code == 400          # shot 2 has no clip yet
+    assert client.get(f"/api/runs/{rid}/animate/quote").json()["shots"] == []   # shot 1 has clips: not again unless asked
+    assert client.get(f"/api/runs/{rid}/animate/quote?shot=0").json()["shots"] == [1]
+    # shot 2: a new still, approve it, animate, pick
+    keys = client.post(f"/api/runs/{rid}/shots/1/keyframes", json={"count": 1})
+    assert keys.status_code == 200
+    takes = wait_until(lambda: (lambda x: x if not (x["fields"].get("_kbusy") or {}).get("1") else None)(client.get(f"/api/runs/{rid}").json()))
+    new = [t for t in takes["fields"]["_shots"][1]["takes"] if t != shots[1]["key"]]
+    if new:                                                                  # mock may echo the same picture: then it's dropped
+        client.post(f"/api/runs/{rid}/shots/1", json={"pick": new[0]})
+    else:
+        review.mark(shots[1]["key"], True, "ok")
+    assert client.post(f"/api/runs/{rid}/shots/1", json={"approve": True}).status_code == 200
+    client.post(f"/api/runs/{rid}/animate", json={"takes": 1})
+    run = wait_until(lambda: (lambda x: x if all(v["status"] == "done" for s in x["fields"]["_shots"] for v in s["videos"]) else None)(
+        client.get(f"/api/runs/{rid}").json()), 120)
+    for i, s in enumerate(run["fields"]["_shots"]):
+        client.post(f"/api/runs/{rid}/shots/{i}", json={"video": s["videos"][0]["job"]})
+    r = client.post(f"/api/runs/{rid}/assemble")
+    assert r.status_code == 200, r.text
+    film = wait_until(lambda: (lambda x: x if (x.get("film") or {}).get("url") else None)(client.get(f"/api/runs/{rid}").json()), 120)["film"]
+    assert film["status"] == "succeeded"

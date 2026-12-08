@@ -33,6 +33,12 @@ made from, sudden jumps, flicker, and, once the product is marked on the first f
 keeps its shape from moment to moment. Problems are listed with the second they happen; a contact sheet of
 the moments goes with it, and Claude can check that sheet against the lessons (about $0.08).
 
+## Films: stills first
+**Storyboard film** makes each shot as a still first (about 7 credits): pick, remake, mark the product,
+approve. Only approved stills are turned into motion, with a named camera move and a line that holds the
+product's shape; a still that failed its check can't be approved. Each clip gets the motion check; a shot
+that already has clips is not animated again unless asked; the picked clips are joined in order.
+
 ## Ad results
 Batch ads are named for what they are (project, run, picture, headline, format), in ads.csv and as the image
 file names. An ad report (CSV from Meta, Google or TikTok, English or Korean columns) comes back by those

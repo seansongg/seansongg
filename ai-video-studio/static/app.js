@@ -804,6 +804,7 @@ async function refreshRuns() {
     ${r.error ? `<p class="err">${esc(r.error)}</p>` : ''}
     ${r.recipe === 'amazon_listing' && r.outputs.some(o => o.slot) ? `<button type="button" class="btn lk-open" data-id="${esc(r.id)}">Review listing</button>` : ''}
     ${r.status === 'done' && r.outputs.some(o => o.slot) ? `<button type="button" class="btn ghost ap-open" data-id="${esc(r.id)}">Sign-off</button> <span class="ap-chip ap-${esc(r.approval?.stage || 'draft')}">${esc(r.approval?.label || 'With the maker')}${r.approval?.changed ? ' · changed since approval' : ''}${r.approval?.open_comments ? ` · ${r.approval.open_comments} open comment(s)` : ''}</span>` : ''}
+    ${r.recipe === 'storyboard_film' && r.status === 'done' ? `<button type="button" class="btn sb-open" data-id="${esc(r.id)}">Open storyboard</button>` : ''}
     ${r.recipe === 'ad_batch' && r.status === 'done' ? `<button type="button" class="btn ab-open" data-id="${esc(r.id)}">Review batch</button> <a class="btn ghost" href="/api/runs/${esc(r.id)}/zip" download>Download passed ads (ZIP)</a>` : ''}
     ${r.recipe === 'social_ads' && r.outputs.some(o => o.slot) ? `<button type="button" class="btn sa-open" data-id="${esc(r.id)}">Review ads</button> <a class="btn ghost" href="/api/runs/${esc(r.id)}/zip" download>Download all (ZIP)</a>` : ''}
     ${r.outputs.length ? `<div class="files">${r.outputs.map(o => /\.(jpe?g|png|webp)$/i.test(o.url)
@@ -1871,4 +1872,73 @@ $('abPerf').addEventListener('click', async e => {
   tplQuote();
   document.querySelector('[data-sec="words"]')?.scrollIntoView({ behavior: 'smooth' });
 });
+
+/* ---------- storyboard film: keyframes first, then motion ---------- */
+const CAMERAS = ['Static', 'Push in', 'Pull back', 'Orbit left', 'Orbit right', 'Tilt up', 'Slide sideways', 'Handheld'];
+let sbTimer;
+$('runList').addEventListener('click', e => { const b = e.target.closest('.sb-open'); if (b) openStoryboard(b.dataset.id); });
+async function openStoryboard(id) {
+  S.sb = await api('/api/runs/' + id); $('sbErr').hidden = true; await renderStoryboard(); $('sbDlg').showModal();
+}
+async function renderStoryboard() {
+  const r = S.sb, f = r.fields, shots = f._shots || [], kb = f._kbusy || {};
+  $('sbSub').textContent = `${shots.filter(s => s.approved).length} of ${shots.length} stills approved · ${shots.filter(s => s.video).length} clip(s) picked`;
+  $('sbShots').innerHTML = shots.map((sh, i) => {
+    const vids = sh.videos || [];
+    return `<li class="sb-shot ${sh.approved ? 'ok' : ''}">
+      <div class="sb-head"><b>Shot ${i + 1}</b> <span>${esc(sh.text)}</span>
+        <select class="sb-cam" data-i="${i}" aria-label="Camera move">${CAMERAS.map(c => `<option ${c === sh.camera ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
+      <div class="sb-row">
+        <div class="sb-keys">${(sh.take_urls || []).map(t => `<figure class="${t.asset === sh.key ? 'on' : ''}"><img src="${esc(t.url)}" alt="" data-pick="${esc(t.asset)}" data-i="${i}">${t.review?.verdict === 'fail' ? '<span class="rv fail">Failed check</span>' : ''}</figure>`).join('')}
+          ${kb[String(i)] ? '<em>Making…</em>' : ''}</div>
+        <div class="sb-acts">
+          <button type="button" class="btn ${sh.approved ? 'ghost' : ''} sb-approve" data-i="${i}" data-v="${sh.approved ? 0 : 1}">${sh.approved ? 'Approved · undo' : 'Approve this still'}</button>
+          <button type="button" class="btn ghost sb-more" data-i="${i}" ${kb[String(i)] ? 'disabled' : ''}>Another still · ~7 cr</button>
+          <button type="button" class="linkbtn sb-mark" data-i="${i}">${sh.box ? 'Product marked' : 'Mark the product'}</button>
+          ${sh.approved && vids.length && !vids.some(v => v.status === 'running') ? `<button type="button" class="btn ghost sb-again" data-i="${i}">Another clip</button>` : ''}
+        </div>
+        <div class="sb-vids">${vids.map((v, n) => v.status === 'done'
+          ? `<figure class="${v.job === sh.video ? 'on' : ''}"><video src="${esc(v.url)}" muted loop playsinline preload="metadata" onmouseenter="this.play()" onmouseleave="this.pause()"></video>
+              <span class="rv ${v.vcheck?.verdict === 'warn' ? 'fail' : v.vcheck?.verdict === 'check' ? 'diff' : 'pass'}">${v.vcheck?.verdict === 'warn' ? 'Motion problem' : v.vcheck?.verdict === 'check' ? 'Worth a look' : 'Steady'}</span>
+              <small>${esc((v.vcheck?.checks || []).filter(c => c.level === 'warn' || c.level === 'check').map(c => c.text).join(' ') || '')}</small>
+              <button type="button" class="btn ${v.job === sh.video ? '' : 'ghost'} sb-vid" data-i="${i}" data-j="${esc(v.job)}">${v.job === sh.video ? 'Picked' : 'Use this clip'}</button>${v.sheet ? ` <a class="linkbtn" href="${esc(v.sheet)}" target="_blank" rel="noopener">Frames</a>` : ''}</figure>`
+          : `<figure><span class="ph">${v.status === 'failed' ? 'Failed' : 'Animating…'}</span></figure>`).join('')}</div>
+      </div></li>`;
+  }).join('');
+  try { const q = await api(`/api/runs/${r.id}/animate/quote?takes=${$('sbTakes').value}`); S.sbQ = q;
+    $('sbAnimate').disabled = !q.shots.length;
+    $('sbQuote').textContent = q.shots.length ? `Shot ${q.shots.join(', ')} · ${q.seconds} s each · ~${Math.round(q.credits)} cr` : 'Approve stills to animate them.'; } catch {}
+  $('sbJoin').disabled = !shots.length || shots.some(s => !s.video);
+  $('sbFilm').innerHTML = r.film ? (r.film.url ? `<a class="btn" href="${esc(r.film.url)}" target="_blank" rel="noopener">Watch the film</a>` : '<em>Joining…</em>') : '';
+  clearTimeout(sbTimer);
+  const busy = Object.keys(kb).length || shots.some(s => (s.videos || []).some(v => v.status === 'running')) || (r.film && !r.film.url && r.film.status !== 'failed');
+  if (busy && $('sbDlg').open !== false) sbTimer = setTimeout(async () => { try { S.sb = await api('/api/runs/' + S.sb.id); renderStoryboard(); } catch {} }, 3000);
+}
+const sbPost = async (path, body) => { $('sbErr').hidden = true; try { S.sb = await post(`/api/runs/${S.sb.id}${path}`, body); await renderStoryboard(); } catch (x) { $('sbErr').textContent = x.message; $('sbErr').hidden = false; } };
+$('sbShots').addEventListener('click', e => {
+  const t = e.target;
+  if (t.dataset.pick) return sbPost(`/shots/${t.dataset.i}`, { pick: t.dataset.pick });
+  const ap = t.closest('.sb-approve'); if (ap) return sbPost(`/shots/${ap.dataset.i}`, { approve: ap.dataset.v === '1' });
+  const mo = t.closest('.sb-more'); if (mo) { if (confirm('Make another still for this shot for about 7 credits?')) sbPost(`/shots/${mo.dataset.i}/keyframes`, { count: 1 }); return; }
+  const vd = t.closest('.sb-vid'); if (vd) return sbPost(`/shots/${vd.dataset.i}`, { video: vd.dataset.j });
+  const ag = t.closest('.sb-again');
+  if (ag) {
+    (async () => {
+      const q = await api(`/api/runs/${S.sb.id}/animate/quote?takes=1&shot=${ag.dataset.i}`);
+      if (confirm(`Make another clip of shot ${Number(ag.dataset.i) + 1} for about ${Math.round(q.credits)} credits?`)) sbPost('/animate', { takes: 1, shots: [Number(ag.dataset.i)] });
+    })();
+    return;
+  }
+  const mk = t.closest('.sb-mark');
+  if (mk) { const sh = S.sb.fields._shots[mk.dataset.i]; openBox(sh.key, sh.key_url, sh.box, async () => { S.sb = await api('/api/runs/' + S.sb.id); renderStoryboard(); }); }
+});
+$('sbShots').addEventListener('change', e => { const c = e.target.closest('.sb-cam'); if (c) sbPost(`/shots/${c.dataset.i}`, { camera: c.value }); });
+$('sbTakes').onchange = renderStoryboard;
+$('sbAnimate').onclick = () => {
+  const q = S.sbQ; if (!q || !q.shots.length) return;
+  if (!confirm(`Animate shot ${q.shots.join(', ')} (${q.takes} clip(s) each) for about ${Math.round(q.credits)} credits?`)) return;
+  sbPost('/animate', { takes: Number($('sbTakes').value) });
+};
+$('sbJoin').onclick = () => sbPost('/assemble', {});
+$('sbDlg').addEventListener('close', () => clearTimeout(sbTimer));
 }
