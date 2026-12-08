@@ -1596,6 +1596,7 @@ class KeyReq(BaseModel):
 
 
 class ShotReq(BaseModel):
+    text: str | None = Field(None, max_length=400)
     pick: str | None = None
     approve: bool | None = None
     camera: str | None = None
@@ -1630,7 +1631,7 @@ async def sb_find(rid: str, i: int):
 def sb_shot(rid: str, i: int, req: ShotReq):
     _run_or_404(rid)
     try:
-        return recipes.shot_update(rid, i, req.pick, req.approve, req.camera, req.video)
+        return recipes.shot_update(rid, i, req.pick, req.approve, req.camera, req.video, req.text)
     except ValueError as e:
         raise HTTPException(400, str(e))
 

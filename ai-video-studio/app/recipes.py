@@ -510,6 +510,23 @@ HOLD_STILL = ("The product keeps exactly its shape, parts, colours and proportio
               "stretches, merges, appears or disappears. Hands keep five fingers.")
 
 
+SHOT_RULES = [
+    (r"\b(hang\w*|dangl\w*|undone|unfastened|loose)\b",
+     "Describing loose or hanging hardware makes the model invent it (a hanging U-shaped loop, 2026-12-08). Say what "
+     "happens and let the open-product photo show the hardware."),
+    (r"\bclos\w*\b.{0,40}\b(fasten\w*|lock\w*|latch\w*|clasp\w*)\b",
+     "One still can't both close and fasten: it shows a half-closed lid with the latch done up. Make the still the "
+     "closed lid with the hand on the latch (the clip can show the press)."),
+    (r"\b(then|after that|and then|before)\b",
+     "A still shows one moment. Split a sequence of actions into separate shots."),
+]
+
+
+def shot_warnings(text: str) -> list[str]:
+    """Wording that makes still pictures go wrong, learnt from real failures."""
+    return [why for rx, why in SHOT_RULES if re.search(rx, text, re.I)]
+
+
 def parse_shots(text: str) -> list[dict]:
     """One shot per line: 'what happens // camera move'. The camera move is optional (default Push in)."""
     out = []
@@ -519,7 +536,7 @@ def parse_shots(text: str) -> list[dict]:
         if cam is None:
             raise ValueError(f"Unknown camera move in \"{line.strip()[:60]}\". Use one of: {', '.join(CAMERA)}.")
         if what.strip():
-            out.append({"text": what.strip(), "camera": cam})
+            out.append({"text": what.strip(), "camera": cam, "warnings": shot_warnings(what)})
     return out
 
 
@@ -532,8 +549,12 @@ def _keyframe_prompt(i: int, f: dict, brand: dict) -> str:
     head = (f"The opening frame of a film shot, one single photograph, no text: {sh['text']} It shows the {name}, "
             f"exactly the product in the reference, composed so the camera can move ({sh['camera'].lower()}).")
     pr = f.get("person_ref") and f.get("person_ref") != sh.get("key")    # never a shot's own still as its reference
-    person = ("Any hands or arms belong to the same person as in the person reference photo, in the same room and light."
-              if pr else "")
+    person = ("Any hands or arms belong to the same person as in the person reference photo: same skin, watch and sleeves "
+              "(or bare forearm)." if pr else "")
+    place = i > 0 and (f["_shots"][0] or {}).get("key")
+    if place:
+        person += (" Unless this shot happens somewhere else (outdoors, at a car), it is the same room, the same table "
+                   "surface and the same light as the place reference photo.")
     return _fit_prompt([(0, head), (3, look), (2, people), (1, lessons.guards(f.get("product_card"))), (0, person),
                         (0, products.prompt(card, products.refs(card)) if card else "")])
 
@@ -545,6 +566,9 @@ def _keyframe_refs(i: int, f: dict) -> list[dict]:
     pr = f.get("person_ref")
     if pr and pr != sh.get("key"):
         refs.append({"asset": pr, "tag": "person", "person": True})
+    place = (f["_shots"][0] or {}).get("key") if i > 0 else None
+    if place and place not in (pr, sh.get("key")):      # the first still sets the room, table and light for the rest
+        refs.append({"asset": place, "tag": "place", "person": True})
     return refs
 
 
@@ -555,13 +579,22 @@ async def run_storyboard(ctx: Ctx, f: dict) -> None:
     f["_shots"] = [{**sh, "key": None, "takes": [], "approved": False, "videos": [], "video": None} for sh in shots]
     brand, _ = ctx.act["brand"]()
     _, aspect = SHOT_RATIOS.get(f.get("ratio") or "Vertical 9:16", SHOT_RATIOS["Vertical 9:16"])
+    warn = [f"Shot {i + 1}: {w}" for i, sh in enumerate(shots) for w in sh["warnings"]]
+    if warn:
+        s = ctx.step("Check the shot wording")
+        ctx.done(s, " | ".join(warn))
     s = ctx.step(f"{len(shots)} keyframe(s): stills first, motion only after you approve them")
+    # the first still sets the room, table and light: make it first, then the rest with it as a reference
+    first = ctx.add_job(s, await ctx.act["images"](_keyframe_prompt(0, f, brand), refs=_keyframe_refs(0, f), aspect=aspect,
+                                                    project_code=f.get("project_code", ""), board=f.get("board") or None))
+    (first,) = await ctx.wait([first["id"]])
+    f["_shots"][0]["key"] = first["inputs"]["result_asset"]["id"]
     jobs = []
-    for i in range(len(shots)):
+    for i in range(1, len(shots)):
         j = ctx.add_job(s, await ctx.act["images"](_keyframe_prompt(i, f, brand), refs=_keyframe_refs(i, f), aspect=aspect,
                                                     project_code=f.get("project_code", ""), board=f.get("board") or None))
         jobs.append(j)
-    done = await ctx.wait([j["id"] for j in jobs])
+    done = [first] + (await ctx.wait([j["id"] for j in jobs]) if jobs else [])
     use_claude = _auto_claude()
     for i, j in enumerate(done):
         aid = j["inputs"]["result_asset"]["id"]
@@ -671,7 +704,7 @@ def find_product(rid: str, i: int) -> dict:
 
 
 def shot_update(rid: str, i: int, pick: str | None = None, approve: bool | None = None, camera: str | None = None,
-                video: str | None = None) -> dict:
+                video: str | None = None, text: str | None = None) -> dict:
     """Pick a keyframe, approve it, change the camera move or pick a video take. Free."""
     with _run_lock(rid):
         run = get_run(rid)
@@ -682,6 +715,8 @@ def shot_update(rid: str, i: int, pick: str | None = None, approve: bool | None 
             if pick != sh["key"]:
                 sh["key"], sh["approved"], sh["video"] = pick, False, None
                 metrics.log("used", rid=rid, key=f"shot{i}", asset=pick)
+        if text is not None and text.strip() and text.strip() != sh["text"]:
+            sh["text"], sh["warnings"], sh["approved"] = text.strip()[:400], shot_warnings(text), False
         if camera is not None:
             if camera not in CAMERA:
                 raise ValueError("Unknown camera move.")

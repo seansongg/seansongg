@@ -421,3 +421,14 @@ def test_a_persons_mark_is_never_overwritten_by_an_automatic_one(tmp_path):
     assert review.box_source("as_test_box2") == "auto-claude"
     review.mark_box("as_test_box2", [0.3, 0.3, 0.7, 0.7])
     assert review.box_source("as_test_box2") == "person" and review.marked_box("as_test_box2") == (0.3, 0.3, 0.7, 0.7)
+
+
+def test_shot_wording_that_breaks_stills_is_flagged():
+    """'The latch hangs undone' drew a hanging U-loop; 'closes the lid and fastens the latch' drew a half-closed lid
+    with the latch done up (real keyframes, 2026-12-08)."""
+    from app import recipes
+    shots = recipes.parse_shots("A hand drops the key in; the latch hangs undone // Static\n"
+                                "The hand closes the lid and fastens the silver latch // Static\n"
+                                "The closed box on a console, morning light // Push in")
+    assert "hanging" in " ".join(shots[0]["warnings"]) and "half-closed" in " ".join(shots[1]["warnings"])
+    assert shots[2]["warnings"] == []

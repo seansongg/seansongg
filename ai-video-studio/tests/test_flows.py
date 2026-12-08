@@ -676,3 +676,18 @@ def test_any_video_can_be_finished_and_two_voices_never_stack(client, photos):
     fin = wait_until(lambda: (lambda x: x["finished"] if (x.get("finished") or {}).get("status") in ("done", "failed") else None)(
         client.get(f"/api/jobs/{clip}/finish").json()), 120)
     assert fin["status"] == "done" and store.get_job(clip)["inputs"]["finish"]["original"] == 0.3
+
+
+
+def test_later_stills_take_the_first_one_as_the_place(client, photos):
+    """One keyframe came out on a black marble table while the others were on oak: stills were made at the same
+    time, so none could follow the first one's room (2026-12-08)."""
+    f = {"product_photo": photos["product"]["id"], "product_name": "grey key box", "project_code": "TEST",
+         "shots": "The box on a console // Push in\nA hand drops the key inside // Static", "shot_seconds": "4"}
+    run = wait_run(client, client.post("/api/templates/storyboard_film/run", json={"fields": f}).json()["id"])
+    fl = recipes.get_run(run["id"])["fields"]
+    refs = recipes._keyframe_refs(1, fl)
+    assert any(r["tag"] == "place" and r["asset"] == fl["_shots"][0]["key"] for r in refs) or fl["person_ref"] == fl["_shots"][0]["key"]
+    assert "same table surface" in recipes._keyframe_prompt(1, fl, recipes.ACT["brand"]()[0])
+    jobs = [j for j in store.list_jobs(50) if j["task_type"] == "image_gen" and fl["_shots"][1]["key"] == (j["inputs"].get("result_asset") or {}).get("id")]
+    assert jobs and any(r.get("asset") == fl["_shots"][0]["key"] for r in jobs[0]["params"].get("refs", [])) or fl["person_ref"] == fl["_shots"][0]["key"]

@@ -1897,8 +1897,9 @@ async function renderStoryboard() {
   $('sbShots').innerHTML = shots.map((sh, i) => {
     const vids = sh.videos || [];
     return `<li class="sb-shot ${sh.approved ? 'ok' : ''}">
-      <div class="sb-head"><b>Shot ${i + 1}</b> <span>${esc(sh.text)}</span>
+      <div class="sb-head"><b>Shot ${i + 1}</b> <input class="sb-text" data-i="${i}" value="${esc(sh.text)}" aria-label="What happens in this shot">
         <select class="sb-cam" data-i="${i}" aria-label="Camera move">${CAMERAS.map(c => `<option value="${esc(c)}" ${c === sh.camera ? 'selected' : ''}>${esc(c)}${(r.camera_advice || {})[c] ? ' ⚠' : ''}</option>`).join('')}</select></div>
+      ${(sh.warnings || []).map(w => `<p class="sb-warn">✎ ${esc(w)}</p>`).join('')}
       ${(r.camera_advice || {})[sh.camera] ? `<p class="sb-warn">⚠ ${esc(r.camera_advice[sh.camera].text)}${r.camera_advice[sh.camera].instead ? ` <button type="button" class="linkbtn sb-swap" data-i="${i}" data-c="${esc(PRESET_OF[r.camera_advice[sh.camera].instead] || r.camera_advice[sh.camera].instead)}">Use ${esc(PRESET_OF[r.camera_advice[sh.camera].instead] || r.camera_advice[sh.camera].instead)}</button>` : ''}</p>` : ''}
       <div class="sb-row">
         <div class="sb-keys">${(sh.take_urls || []).map(t => `<figure class="${t.asset === sh.key ? 'on' : ''}"><img src="${esc(t.url)}" alt="" data-pick="${esc(t.asset)}" data-i="${i}">${t.review?.verdict === 'fail' ? '<span class="rv fail">Failed check</span>' : ''}</figure>`).join('')}
@@ -1948,7 +1949,10 @@ $('sbShots').addEventListener('click', e => {
   const mk = t.closest('.sb-mark');
   if (mk) { const sh = S.sb.fields._shots[mk.dataset.i]; openBox(sh.key, sh.key_url, sh.box, async () => { S.sb = await api('/api/runs/' + S.sb.id); renderStoryboard(); }); }
 });
-$('sbShots').addEventListener('change', e => { const c = e.target.closest('.sb-cam'); if (c) sbPost(`/shots/${c.dataset.i}`, { camera: c.value }); });
+$('sbShots').addEventListener('change', e => {
+  const c = e.target.closest('.sb-cam'); if (c) return sbPost(`/shots/${c.dataset.i}`, { camera: c.value });
+  const t = e.target.closest('.sb-text'); if (t) sbPost(`/shots/${t.dataset.i}`, { text: t.value });
+});
 $('sbTakes').onchange = renderStoryboard;
 $('sbAnimate').onclick = () => {
   const q = S.sbQ; if (!q || !q.shots.length) return;
