@@ -164,3 +164,30 @@ def fact_checks(texts: list[str], card: dict | None) -> list[dict]:
                 out.append({"level": "warn", "text": f"\"{t.strip()[:80]}\" gives a size that doesn't match the product card "
                             f"({card['size']})."})
     return out
+
+
+OPEN_WORDS = ("open", "inside", "put", "place", "insert", "take out", "remove")
+COLOUR_WORDS = ("colour", "color", "tone", "grey", "gray", "black", "white", "gold", "beige", "champagne", "silver",
+                "navy", "brown", "cream", "tan", "green", "blue", "red", "pink")
+
+
+def gaps(card: dict | None, steps: list[str] | None = None) -> list[str]:
+    """What the card is missing that generated pictures will otherwise guess at."""
+    if not card:
+        return ["No product card: pictures will guess at hardware, colours and inside details."]
+    out = []
+    parts = " ".join(p["part"].lower() for p in card.get("photos", []))
+    facts = " ".join(card.get("facts", [])).lower()
+    if not card.get("photos"):
+        out.append("No close-up photos of real parts.")
+    shows_open = any(w in (s or "").lower() for s in (steps or []) for w in OPEN_WORDS)
+    if shows_open and "open" not in parts:
+        out.append("Some steps show the product open, but the card has no photo of it open: add one so open-state "
+                   "hardware and the inside are drawn right.")
+    if not any(w in facts for w in ("inside", "interior", "lining", "lined")):
+        out.append("No fact about the inside (lining colour, material): pictures may invent it.")
+    elif not any(c in facts for c in COLOUR_WORDS):
+        out.append("No colours in the facts: say the colour of each visible surface (outside, inside, hardware).")
+    if not card.get("size"):
+        out.append("No outer size: things placed with the product may come out the wrong scale.")
+    return out

@@ -24,6 +24,10 @@ BUILTIN = [
      "check": "Does every piece of hardware (latch, clasp, hinge) match the reference close-ups in shape and "
               "proportion, with no curved, protruding or tongue-like part the real one lacks?",
      "from": "A U-shaped latch bending toward the camera; a chrome lip sticking out under the thumb."},
+    {"id": "open-state", "title": "Hardware drawn wrong when the product is open",
+     "guard": "Open, the hardware still looks like the real part: nothing stands up like a handle.",
+     "check": "When the product is shown open, does its hardware still look like the real part (no loop or tab standing up like a handle, no invented pieces)?",
+     "from": "An open lid with the latch loop standing upright like a handle."},
     {"id": "state-physics", "title": "Physically impossible state",
      "guard": "Fastened latch means a fully closed lid.",
      "check": "Is the product's state physically possible, e.g. no gap under the lid while the latch is fastened?",
@@ -100,9 +104,14 @@ def guards(product: str | None) -> str:
     return ("Known mistakes to avoid: " + " ".join(g)) if g else ""
 
 
-def checks(product: str | None, card: dict | None = None) -> list[dict]:
+def checks(product: str | None, card: dict | None = None, person_ref: bool = False) -> list[dict]:
     """The questions every new picture must pass, the product card's own facts included."""
     out = [{"id": x["id"], "question": x["check"], "title": x["title"]} for x in applicable(product)]
+    if person_ref:
+        out.append({"id": "same-person", "title": "Same person and setting as the set",
+                    "question": "Do the hands and arms belong to the same person as in the PERSON REFERENCE (skin, build, same "
+                                "watch, same sleeves or bare arms, no different clothes), and, unless the step happens "
+                                "elsewhere, the same room, table and light?"})
     for i, f in enumerate((card or {}).get("facts") or []):
         out.append({"id": f"fact-{i + 1}", "title": "Product fact", "question": f"Does the picture respect this fact: {f}?"})
     for i, a in enumerate((card or {}).get("avoid") or []):

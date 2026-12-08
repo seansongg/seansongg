@@ -667,7 +667,8 @@ def _scene_prompt(key: str, f: dict, brand: dict) -> str:
     look = (f.get("look") or brand.get("scene_look") or LISTING_LOOK).strip().rstrip(".") + "."
     exact = "The product exactly as in the reference image: same shape, colour, materials and hardware. No text, no logos, no watermarks."
     person = ("Any hands or arms belong to the same person as in the person reference photo: same skin tone, build, "
-              "wristwatch on the same wrist, and sleeves." if f.get("person_ref") else "")
+              "wristwatch on the same wrist, and the same sleeves or bare arms (no other clothes). Unless the step happens "
+              "elsewhere (outdoors, at a car), it is the same room, table and light as in that photo." if f.get("person_ref") else "")
     facts = products.prompt(card, products.refs(card)) if card else ""
     if key == "life":
         head = f"{name} in a calm, well-styled home setting where it would really be used, seen whole."
@@ -889,6 +890,10 @@ def get_run(rid: str) -> dict:
     d["review_available"] = review.available()
     d["checklist"] = review.checklist((d["fields"] or {}).get("product_card"),
                                       products.get((d["fields"] or {}).get("product_card"))) if d.get("recipe") == "amazon_listing" else []
+    try:
+        d["card_gaps"] = products.gaps(products.get((d["fields"] or {}).get("product_card")), _lines((d["fields"] or {}).get("steps")))
+    except Exception:  # noqa: BLE001
+        d["card_gaps"] = []
     d["scene_undo"] = {k: len(v) for k, v in ((d["fields"] or {}).get("_history") or {}).items() if v}
     if d.get("recipe") == "amazon_listing":
         try:
@@ -1078,7 +1083,7 @@ def review_scene(rid: str, key: str, asset_id: str) -> dict:
     run = get_run(rid)
     f = run["fields"]
     pid = f.get("product_card")
-    return review.review(asset_id, f.get("product_photo"), products.get(pid), pid, _scene_what(key, f))
+    return review.review(asset_id, f.get("product_photo"), products.get(pid), pid, _scene_what(key, f), f.get("person_ref"))
 
 
 def pick_take(rid: str, key: str, asset_id: str) -> dict:

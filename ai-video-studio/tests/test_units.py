@@ -128,3 +128,19 @@ def test_an_object_drawn_across_the_painted_edge_is_kept_whole(tmp_path):
     a = np.asarray(Image.open(out).convert("RGB")).astype(int)
     assert (np.abs(a[200, 160] - [20, 20, 30]) < 25).all()          # left half of the object: kept, not faded
     assert (a[20, 20] == [200, 160, 130]).all()                      # far away: original
+
+
+def test_product_card_gaps_name_what_pictures_would_guess():
+    """B drew a standing latch loop and a white lining: the card had no open photo and no inside colour (2026-12-08)."""
+    card = {"facts": ["Two layers of signal-blocking fabric"], "photos": [{"asset": "x", "part": "latch, closed"}], "size": ""}
+    g = " ".join(products.gaps(card, ["Put your key inside.", "Close the lid."]))
+    assert "no photo of it open" in g and "inside" in g and "outer size" in g
+    full = {"facts": ["Lining inside is a warm gold champagne tone"], "photos": [{"asset": "x", "part": "latch, closed"},
+            {"asset": "y", "part": "box open"}], "size": "19 x 12 x 7 cm"}
+    assert products.gaps(full, ["Put your key inside."]) == []
+
+
+def test_same_person_check_only_with_a_reference():
+    ids = {c["id"] for c in lessons.checks(None, None, person_ref=True)}
+    assert "same-person" in ids and "open-state" in ids
+    assert "same-person" not in {c["id"] for c in lessons.checks(None, None)}
