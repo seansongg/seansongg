@@ -247,6 +247,13 @@ def test_a_hand_on_the_product_is_never_called_fine(tmp_path):
     assert not any("keeps its look" in c["text"] for c in r["checks"])
     clean = vcheck.check(_clip(tmp_path / "ok.mp4", "ok"), None, box)
     assert not any("hand is on" in c["text"] for c in clean["checks"])
+    frames = [(t / 6, None, None) for t in range(12)]
+    blip = [{"t": t / 6, "box": list(box)} for t in range(12)]
+    import numpy as _np
+    col = _np.zeros((180, 320, 3), _np.uint8)
+    hand = col.copy(); hand[60:110, 100:170] = (95, 135, 195)
+    fr = [(t / 6, None, hand if t < 2 else col) for t in range(12)]    # skin for 0.2 s only: not a hand
+    assert vcheck._handling([(t, _np.zeros((180, 320), _np.float32), c) for t, _, c in fr], blip) == []
 
 
 def test_hand_actions_get_physics_and_the_parts_facts_in_the_video_prompt(monkeypatch):

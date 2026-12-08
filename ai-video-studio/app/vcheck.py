@@ -28,6 +28,7 @@ MORPH = 0.55              # product similarity to the moment before, below this:
 DRIFT = 0.35              # similarity to the first frame, below this: it looks quite different
 HANDLE_MIN = 0.08         # share of the product's box in skin tones that reads as a hand on it
 HANDLE_OVER = 0.06        # ...and this much above the clip's own lowest share
+HANDLE_SECONDS = 0.5      # ...for at least this long
 SKIN_LO, SKIN_HI = (40, 138, 80), (240, 175, 125)     # YCrCb
 
 
@@ -128,7 +129,9 @@ def _handling(frames, track) -> list[tuple[float, float]]:
             start = None
     if start is not None:
         spans.append((round(start, 1), round(hits[-1][0], 1)))
-    return spans
+    # a hand stays a while; a blip of skin-toned pixels (oak table, warm light, the first frames settling) doesn't:
+    # a still latch close-up was flagged for 0.0-0.2 s (2026-12-08)
+    return [(a, b) for a, b in spans if b - a >= HANDLE_SECONDS]
 
 
 def _sheet(frames, flagged: set[int], track: list[dict], out: Path) -> None:
