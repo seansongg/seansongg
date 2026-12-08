@@ -598,7 +598,7 @@ def _keyframe_refs(i: int, f: dict) -> list[dict]:
     opposite = {p["asset"] for p in _state_photos(card, other)} if other else set()
     main_is_opposite = f["product_photo"] in opposite
     same = [p for p in same if p["asset"] != f["product_photo"]]
-    whole = [p for p in same if not re.search(r"\b(latch|clasp|hinge|detail|close-up)\b", p["part"], re.I)]
+    whole = [p for p in same if products.is_whole(p["part"])]
     lead = [{"asset": p["asset"], "tag": "product" if n == 0 and main_is_opposite and whole else f"state{n + 1}", "person": False}
             for n, p in enumerate(whole + [p for p in same if p not in whole])]
     if main_is_opposite and whole:

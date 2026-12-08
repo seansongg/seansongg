@@ -175,6 +175,13 @@ COLOUR_WORDS = ("colour", "color", "tone", "grey", "gray", "black", "white", "go
                 "navy", "brown", "cream", "tan", "green", "blue", "red", "pink")
 
 
+def is_whole(part: str) -> bool:
+    """Does a card photo show the whole product ('box closed, front') rather than one part ('latch, closed')?"""
+    if re.search(r"\b(box|whole|full|entire|product|front view)\b", part, re.I):
+        return True
+    return not re.search(r"^\s*(latch|clasp|hinge|lining|detail|plate)|close-?up", part, re.I)
+
+
 def gaps(card: dict | None, steps: list[str] | None = None) -> list[str]:
     """What the card is missing that generated pictures will otherwise guess at."""
     if not card:
@@ -195,8 +202,7 @@ def gaps(card: dict | None, steps: list[str] | None = None) -> list[str]:
     if not card.get("size"):
         out.append("No outer size: things placed with the product may come out the wrong scale.")
     shows_closed = any(re.search(r"\b(clos\w*|shut|fasten\w*|latch\w*)\b", st or "", re.I) for st in (steps or []))
-    whole_closed = [p for p in card.get("photos", []) if re.search(r"\bclosed\b", p["part"], re.I)
-                    and not re.search(r"\b(latch|clasp|hinge|detail|close-up)\b", p["part"], re.I)]
+    whole_closed = [p for p in card.get("photos", []) if re.search(r"\bclosed\b", p["part"], re.I) and is_whole(p["part"])]
     if shows_closed and not whole_closed:
         out.append("Some steps show the product closed, but the card has no photo of the whole product closed: add one "
                    "(label it 'box closed'), or pictures copy the open photo and show the inside where it should be hidden.")

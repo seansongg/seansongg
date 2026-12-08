@@ -449,3 +449,9 @@ def test_subtle_colours_are_measured_not_described_with_loud_words(tmp_path):
     im.paste((137, 129, 123), (20, 20, 80, 80))
     im.save(tmp_path / "p.png")
     assert products.sample_colour(tmp_path / "p.png", (0.25, 0.25, 0.75, 0.75)) == "#89817b"
+
+
+def test_whole_product_photos_are_told_from_close_ups():
+    """'box closed, front, latch fastened' was taken for a latch close-up, so the real closed photo wasn't used."""
+    assert products.is_whole("box closed, front, latch fastened") and products.is_whole("box open, lid up")
+    assert not products.is_whole("latch, closed")
