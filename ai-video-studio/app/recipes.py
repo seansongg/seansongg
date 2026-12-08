@@ -268,8 +268,9 @@ def _social_prompt(f: dict, brand: dict) -> str:
     people = listing.people_prompt(brand) if not f.get("people") else f["people"].strip().rstrip(".") + "."
     brief = (f.get("scene_brief") or "where it would really be used at home").strip().rstrip(".")
     card = products.get(f.get("product_card"))
-    text = (f"Vertical photograph for a social media ad: {name}, {brief}. The product is seen whole and sharp in the "
-            "upper-middle of the frame; the lower third is calm and uncluttered (it will carry text). "
+    text = (f"Vertical photograph for a social media ad: {name}, {brief}. The product is seen whole and sharp, "
+            "centred, entirely within the upper 45% of the frame and about a third of the frame wide; the lower half "
+            "is calm, uncluttered surface or background (it will carry text). "
             f"{(f.get('look') or brand.get('scene_look') or LISTING_LOOK).strip().rstrip('.')}. {people} "
             "The product exactly as in the reference image: same shape, colour, materials and hardware. "
             "No text, no logos, no watermarks.")
@@ -326,11 +327,16 @@ async def run_social_ads(ctx: Ctx, f: dict) -> None:
         f["_scene"] = aid
         ctx.done(s)
 
+    box = None
+    if scene is not None and review.available():
+        s = ctx.step("Find the product in the scene (Claude, about $0.02)")
+        box = await asyncio.to_thread(review.locate, scene, product, f["product_name"].strip())
+        ctx.done(s, "Found it: the photo can fill the frame." if box else "Not found: the whole photo is shown, never cropped into.")
     for slot, spec in social.FORMATS.items():
         s = ctx.step(spec["label"])
         img, checks = await asyncio.to_thread(social.compose, slot, scene, product, st, f["ad_headline"].strip(),
                                               (f.get("ad_sub") or "").strip(), f.get("ad_cta") or "Shop now",
-                                              (f.get("ad_offer") or "").strip())
+                                              (f.get("ad_offer") or "").strip(), box)
         checks = checks + [c for c in words if c.get("level") != "ok"]
         _store_social(ctx.run, slot, spec["label"], img, checks)
         ctx.done(s, _report(checks))

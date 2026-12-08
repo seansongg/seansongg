@@ -126,3 +126,64 @@ def review(asset_id: str, product_photo: str | None, card: dict | None, product_
 def checklist(product_id: str | None, card: dict | None) -> list[dict]:
     """The same checks, for a person to go through when automatic review is off."""
     return lessons.checks(product_id, card)
+
+
+BOX_SCHEMA = {
+    "type": "object",
+    "properties": {"found": {"type": "boolean"}, "x0": {"type": "integer"}, "y0": {"type": "integer"},
+                   "x1": {"type": "integer"}, "y1": {"type": "integer"}},
+    "required": ["found", "x0", "y0", "x1", "y1"],
+    "additionalProperties": False,
+}
+USD_PER_LOCATE = 0.02
+
+
+def locate(scene: Path, product_photo: Path, name: str) -> tuple[float, float, float, float] | None:
+    """The product's bounding box in a scene, as fractions (x0, y0, x1, y1), from Claude. Cached per file.
+    None when Claude isn't set up or the product isn't found; layouts then never crop the photo."""
+    if not available():
+        return None
+    key = f"box:{scene.name}:{int(scene.stat().st_mtime)}"
+    hit = _load().get(key)
+    if hit is not None:
+        return tuple(hit["box"]) if hit.get("box") else None
+    import anthropic
+
+    im = Image.open(scene).convert("RGB")
+    im.thumbnail((1024, 1024))                       # small enough that Claude does not resize it
+    W, H = im.size
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=88)
+    scene_block = {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                               "data": base64.standard_b64encode(buf.getvalue()).decode()}}
+    content = [{"type": "text", "text": "SCENE:"}, scene_block,
+               {"type": "text", "text": "THE PRODUCT (reference photo):"}, _img_block(str(product_photo), 512),
+               {"type": "text", "text": (
+                   f"Find {name} (the product in the reference photo) in the SCENE, which is {W} x {H} pixels. "
+                   "Give the tightest box around the whole product, including an open lid or any part held by a hand, "
+                   "as absolute pixel coordinates in the SCENE: x0, y0 (top left) and x1, y1 (bottom right). "
+                   "If it is not in the scene, set found to false.")}]
+    client = anthropic.Anthropic(base_url=os.getenv("STUDIO_ANTHROPIC_BASE_URL", "https://api.anthropic.com"))
+    try:
+        resp = client.beta.messages.create(
+            model=MODEL, max_tokens=4000,
+            betas=["server-side-fallback-2026-07-01"], fallbacks="default",
+            output_config={"effort": "medium", "format": {"type": "json_schema", "schema": BOX_SCHEMA}},
+            messages=[{"role": "user", "content": content}],
+        )
+    except anthropic.APIError:
+        return None
+    if resp.stop_reason == "refusal":
+        return None
+    d = json.loads(next((b.text for b in resp.content if b.type == "text"), "{}"))
+    box = None
+    if d.get("found"):
+        x0, x1 = sorted((min(max(d["x0"], 0), W), min(max(d["x1"], 0), W)))
+        y0, y1 = sorted((min(max(d["y0"], 0), H), min(max(d["y1"], 0), H)))
+        if (x1 - x0) * (y1 - y0) > 0.01 * W * H:
+            box = (x0 / W, y0 / H, x1 / W, y1 / H)
+    with _lock:
+        all_ = _load()
+        all_[key] = {"box": box}
+        PATH.write_text(json.dumps(all_, indent=1, ensure_ascii=False))
+    return box

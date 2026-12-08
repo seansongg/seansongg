@@ -46,131 +46,180 @@ def _logo(c: Image.Image, st: listing.Style, xy, width: int, colour) -> None:
     c.paste(Image.new("RGB", lg.size, colour), (xy[0] - width // 2, xy[1]), alpha)
 
 
-def _text_block_height(d, st, w, headline, sub, offer, has_logo, fmt):
+def _words(d, st, width, headline, sub, offer, has_logo, fmt, side=False):
+    """Fonts, wrapped lines and the height of the word block for a column `width` wide."""
+    w = FORMATS[fmt]["size"][0]
     big = {"story_9x16": 0.1, "feed_4x5": 0.085}.get(fmt, 0.072)
-    hf, hl = listing._fit(d, headline, st, "serif", int(w * big), int(w * 0.86), max_lines=2, min_size=int(w * 0.055))
-    sf = st.font("light", int(w * 0.036))
-    sl = listing._wrap(d, sub, sf, int(w * 0.86))[:2] if sub else []
+    lines = 3 if side else 2
+    hf, hl = listing._fit(d, headline, st, "serif", int(w * big), width, max_lines=lines, min_size=int(w * 0.05))
+    sf = st.font("light", int(w * 0.034))
+    sl = listing._wrap(d, sub, sf, width)[:3 if side else 2] if sub else []
     cf = st.font("text", int(w * 0.034))
     of = st.font("num", int(w * 0.03))
     pill_h = int(cf.size * 2.3)
-    parts = {
-        "logo": int(w * 0.05) if has_logo else 0,
-        "offer": int(of.size * 1.9) + int(w * 0.025) if offer else 0,
-        "head": len(hl) * int(hf.size * 1.05),
-        "sub": (len(sl) * int(sf.size * 1.35) + int(sf.size * 0.6)) if sl else 0,
-        "gap": int(w * 0.04),
-        "pill": pill_h,
-    }
-    return sum(parts.values()), (hf, hl, sf, sl, cf, of, pill_h)
+    inline_offer = fmt == "feed_1x1" and not side   # square: the offer sits beside the button, saving a row
+    parts = [int(w * (0.04 if fmt == "feed_1x1" else 0.05)) if has_logo else 0,
+             (int(of.size * 1.9) + int(w * 0.025)) if offer and not inline_offer else 0,
+             len(hl) * int(hf.size * 1.05),
+             (len(sl) * int(sf.size * 1.35) + int(sf.size * 0.6)) if sl else 0,
+             int(w * 0.035), pill_h]
+    return sum(parts), dict(hf=hf, hl=hl, sf=sf, sl=sl, cf=cf, of=of, pill_h=pill_h, inline_offer=inline_offer)
+
+
+def _draw_words(c, st, f, x, y, width, align, text_col, pill_fill, pill_text, offer, cta, fmt):
+    """Logo, offer, headline, sub and button from (x, y). align 'center' (x = middle) or 'left'. Returns (bottom, ink area)."""
+    d = ImageDraw.Draw(c)
+    w = FORMATS[fmt]["size"][0]
+    anchor = "mt" if align == "center" else "lt"
+    area = 0
+    if st.logo:
+        lw = int(w * (0.14 if fmt == "feed_1x1" else 0.17))
+        _logo(c, st, (x if align == "center" else x + lw // 2, y), lw, text_col)
+        y += int(w * (0.04 if fmt == "feed_1x1" else 0.05))
+    of, cf, pill_h = f["of"], f["cf"], f["pill_h"]
+    if offer and not f["inline_offer"]:
+        ow = int(d.textlength(offer, font=of)) + int(of.size * 1.6)
+        bx = x - ow // 2 if align == "center" else x
+        d.rounded_rectangle([bx, y, bx + ow, y + int(of.size * 1.9)], radius=8, outline=text_col, width=2)
+        d.text((bx + ow // 2, y + int(of.size * 0.95)), offer, font=of, fill=text_col, anchor="mm")
+        y += int(of.size * 1.9) + int(w * 0.025)
+    for ln in f["hl"]:
+        d.text((x, y), ln, font=f["hf"], fill=text_col, anchor=anchor)
+        b = d.textbbox((x, y), ln, font=f["hf"], anchor=anchor)
+        area += (b[2] - b[0]) * (b[3] - b[1])
+        y += int(f["hf"].size * 1.05)
+    if f["sl"]:
+        y += int(f["sf"].size * 0.6)
+        for ln in f["sl"]:
+            d.text((x, y), ln, font=f["sf"], fill=text_col, anchor=anchor)
+            b = d.textbbox((x, y), ln, font=f["sf"], anchor=anchor)
+            area += (b[2] - b[0]) * (b[3] - b[1])
+            y += int(f["sf"].size * 1.35)
+    y += int(w * 0.035)
+    cta = (cta or "Shop now").strip()
+    pw = int(d.textlength(cta, font=cf)) + int(cf.size * 2.4)
+    ow = (int(d.textlength(offer, font=of)) + int(of.size * 1.6)) if offer and f["inline_offer"] else 0
+    gap = int(w * 0.02) if ow else 0
+    row = pw + gap + ow
+    px = x - row // 2 if align == "center" else x
+    d.rounded_rectangle([px, y, px + pw, y + pill_h], radius=pill_h // 2, fill=pill_fill)
+    d.text((px + pw // 2, y + pill_h // 2), cta, font=cf, fill=pill_text, anchor="mm")
+    area += pw * pill_h
+    if ow:
+        ox = px + pw + gap
+        d.rounded_rectangle([ox, y + 4, ox + ow, y + pill_h - 4], radius=8, outline=text_col, width=2)
+        d.text((ox + ow // 2, y + pill_h // 2), offer, font=of, fill=text_col, anchor="mm")
+    return y + pill_h, area
+
+
+def _fit_box(img_w, img_h, box, frame_w, frame_h, keep_top, keep_bottom, margin):
+    """Cover-crop offsets that keep the product box inside [keep_top, keep_bottom] and inside the width, or None."""
+    sc = max(frame_w / img_w, frame_h / img_h)
+    W, H = img_w * sc, img_h * sc
+    bx0, by0, bx1, by1 = box[0] * W, box[1] * H, box[2] * W, box[3] * H
+    if bx1 - bx0 > frame_w - 2 * margin or by1 - by0 > keep_bottom - keep_top:
+        return None
+    oy = min(max(by1 - keep_bottom, 0), H - frame_h)
+    if by0 - oy < keep_top:
+        oy = max(0, by0 - keep_top)
+    if by1 - oy > keep_bottom or by0 - oy < keep_top - 1:
+        return None
+    ox = min(max((bx0 + bx1) / 2 - frame_w / 2, 0), W - frame_w)
+    if bx0 - ox < margin - 1 or bx1 - ox > frame_w - margin + 1:
+        return None
+    return sc, int(ox), int(oy)
 
 
 def compose(fmt: str, scene: Path | None, product: Path, st: listing.Style, headline: str, sub: str = "",
-            cta: str = "Shop now", offer: str = "") -> tuple[Image.Image, list[dict]]:
-    """Product (or scene) in the upper zone, words in their own zone below, never on top of the product."""
+            cta: str = "Shop now", offer: str = "", box: tuple | None = None) -> tuple[Image.Image, list[dict]]:
+    """Lay out one ad. The words never sit on the product. With the product's box in the scene (from Claude),
+    the photo can fill the frame (words below or beside it); without it the photo is never cropped into."""
     spec = FORMATS[fmt]
     w, h = spec["size"]
     top_safe, bottom_safe = int(h * spec["safe"][0]), int(h * spec["safe"][1])
     st.start()
     probe = ImageDraw.Draw(Image.new("RGB", (w, h)))
-    block_h, (hf, hl, sf, sl, cf, of, pill_h) = _text_block_height(probe, st, w, headline, sub, offer, bool(st.logo), fmt)
+    margin = int(w * 0.07)
+    block_h, f = _words(probe, st, w - 2 * margin, headline, sub, offer, bool(st.logo), fmt)
     y_end = h - bottom_safe - int(h * 0.025)
-    y0 = y_end - block_h                          # top of the words
+    y0 = y_end - block_h
     ink, paper = st.ink, st.paper
-    on_photo = scene is not None
+    layout, text_col = "plain", ink
+    words_x, words_y, words_w, align = w // 2, y0, w - 2 * margin, "center"
 
-    if on_photo:
+    if scene is not None:
         img = ImageOps.exif_transpose(Image.open(scene)).convert("RGB")
-        sc = max(w / img.width, h / img.height)
-        im = img.resize((max(w, round(img.width * sc)), max(h, round(img.height * sc))), Image.LANCZOS)
-        fx, fy = listing.product_focus(scene, band=False)
-        target_y = max(top_safe, int(h * 0.06)) + (y0 - max(top_safe, int(h * 0.06))) * 0.62
-        oy = int(min(max(fy * im.height - target_y, 0), im.height - h))
-        ox = int(min(max(fx * im.width - w / 2, 0), im.width - w))
-        c = im.crop((ox, oy, ox + w, oy + h))
-        product_y = fy * im.height - oy                               # where the product now sits
-        if product_y > y0 - h * 0.08:
-            # the words would cover the product: scene in its own panel above, words on paper below
-            panel_h = y0 - int(h * 0.04)
-            c = Image.new("RGB", (w, h), paper)
-            keep = min(1.0, (panel_h / w) * img.width / img.height)   # share of the photo's height a full-width crop keeps
-            if keep >= 0.8:
-                sc2 = max(w / img.width, panel_h / img.height)
-                im2 = img.resize((max(w, round(img.width * sc2)), max(panel_h, round(img.height * sc2))), Image.LANCZOS)
-                oy2 = int(min(max(fy * im2.height - panel_h * 0.66, 0), im2.height - panel_h))
-                ox2 = int(min(max(fx * im2.width - w / 2, 0), im2.width - w))
-                c.paste(im2.crop((ox2, oy2, ox2 + w, oy2 + panel_h)), (0, 0))
-            else:
-                # cropping would cut the product: show the whole photo, framed on the paper
-                pad = int(h * 0.04)
-                ph = panel_h - pad
-                pw = min(w - 2 * int(w * 0.07), round(img.width * ph / img.height))
-                ph = round(img.height * pw / img.width)
-                c.paste(img.resize((pw, ph), Image.LANCZOS), ((w - pw) // 2, pad + (panel_h - pad - ph) // 2))
-            on_photo = False
-    if on_photo:
-        # soft dark scrim under the words so they read on any photo
-        grad_top = max(0, y0 - int(h * 0.16))
-        ramp = np.clip((np.arange(h) - grad_top) / max(1, (y0 + block_h * 0.25) - grad_top), 0, 1)
-        mask = Image.fromarray((ramp * 200).astype("uint8")[:, None].repeat(w, 1), "L")
-        c = Image.composite(Image.new("RGB", (w, h), tuple(int(v * 0.45) for v in ink)), c, mask)
-        text_col = paper
-        product_box = (0, int(product_y) - 1, w, int(product_y) + 1)
-    elif scene is not None:
-        text_col = ink
-        product_box = (0, 0, w, y0 - int(h * 0.04))                    # the scene panel ends above the words
+        fit = _fit_box(img.width, img.height, box, w, h, max(top_safe, int(h * 0.03)), y0 - int(h * 0.05), margin // 2) if box else None
+        if fit:                                      # full-bleed photo, words on a soft scrim below the product
+            sc, ox, oy = fit
+            c = img.resize((round(img.width * sc), round(img.height * sc)), Image.LANCZOS).crop((ox, oy, ox + w, oy + h))
+            grad_top = max(0, y0 - int(h * 0.16))
+            ramp = np.clip((np.arange(h) - grad_top) / max(1, (y0 + block_h * 0.25) - grad_top), 0, 1)
+            mask = Image.fromarray((ramp * 200).astype("uint8")[:, None].repeat(w, 1), "L")
+            c = Image.composite(Image.new("RGB", (w, h), tuple(int(v * 0.45) for v in ink)), c, mask)
+            layout, text_col = "bleed", paper
+            product_bottom = int(box[3] * img.height * sc - oy)
+        else:
+            side = None
+            if box and fmt == "feed_1x1":               # photo on the left, words on the right
+                pw = int(w * 0.56)
+                side = _fit_box(img.width, img.height, box, pw, h, int(h * 0.04), h - int(h * 0.04), int(pw * 0.04))
+            if side:
+                sc, ox, oy = side
+                c = Image.new("RGB", (w, h), paper)
+                c.paste(img.resize((round(img.width * sc), round(img.height * sc)), Image.LANCZOS).crop((ox, oy, ox + pw, oy + h)), (0, 0))
+                col_x, col_w = pw + int(w * 0.05), w - pw - int(w * 0.09)
+                block_h, f = _words(probe, st, col_w, headline, sub, offer, bool(st.logo), fmt, side=True)
+                layout, words_x, words_y, words_w, align = "side", col_x, (h - block_h) // 2, col_w, "left"
+                product_bottom = -1
+            else:                                    # no reliable box: never crop into the photo
+                panel_h = y0 - int(h * 0.04)
+                c = Image.new("RGB", (w, h), paper)
+                keep = min(1.0, (panel_h / w) * img.width / img.height)
+                pfit = _fit_box(img.width, img.height, box, w, panel_h, int(panel_h * 0.03), panel_h - int(panel_h * 0.03), margin // 2) if box else None
+                if pfit:                                 # full-width panel, cropped around the product's known box
+                    sc2, ox2, oy2 = pfit
+                    c.paste(img.resize((round(img.width * sc2), round(img.height * sc2)), Image.LANCZOS).crop((ox2, oy2, ox2 + w, oy2 + panel_h)), (0, 0))
+                elif keep >= 0.97:
+                    sc2 = w / img.width
+                    im2 = img.resize((w, round(img.height * sc2)), Image.LANCZOS)
+                    oy2 = (im2.height - panel_h) // 2
+                    c.paste(im2.crop((0, oy2, w, oy2 + panel_h)), (0, 0))
+                else:
+                    pad = int(h * 0.04)        # a photo may run under the story's top bar; only words must avoid it
+                    ph = panel_h - pad
+                    pw2 = min(w - 2 * int(w * 0.06), round(img.width * ph / img.height))
+                    ph = round(img.height * pw2 / img.width)
+                    c.paste(img.resize((pw2, ph), Image.LANCZOS), ((w - pw2) // 2, pad + (panel_h - pad - ph) // 2))
+                layout = "panel"
+                product_bottom = panel_h
     else:
         c = Image.new("RGB", (w, h), paper)
         zone_top = max(top_safe, int(h * 0.05))
         avail = y0 - int(h * 0.03) - zone_top
         on = listing._photo_on_paper(st, product, w, avail) or listing._product_on(st, product, w, avail)
         c.paste(on, (0, zone_top))
-        text_col = ink
-        # the product's own extent, from where it differs from the paper
         diff = np.abs(np.asarray(on, float) - np.array(paper, float)).sum(2) > 40
         ys = np.where(diff.any(1))[0]
-        product_box = (0, zone_top + int(ys.min()), w, zone_top + int(ys.max())) if len(ys) else (0, zone_top, w, zone_top + avail)
+        product_bottom = zone_top + int(ys.max()) if len(ys) else zone_top + avail
 
-    d = ImageDraw.Draw(c)
-    ink_area = 0
-    pill_fill, pill_text = (paper, ink) if on_photo else (ink, paper)
-    y = y0
-    if st.logo:
-        _logo(c, st, (w // 2, y), int(w * 0.17), text_col)
-        y += int(w * 0.05)
-    if offer:
-        ow = int(d.textlength(offer, font=of)) + int(of.size * 1.6)
-        d.rounded_rectangle([(w - ow) // 2, y, (w + ow) // 2, y + int(of.size * 1.9)], radius=8, outline=text_col, width=2)
-        d.text((w // 2, y + int(of.size * 0.95)), offer, font=of, fill=text_col, anchor="mm")
-        y += int(of.size * 1.9) + int(w * 0.025)
-    for ln in hl:
-        d.text((w // 2, y), ln, font=hf, fill=text_col, anchor="mt")
-        b = d.textbbox((w // 2, y), ln, font=hf, anchor="mt")
-        ink_area += (b[2] - b[0]) * (b[3] - b[1])
-        y += int(hf.size * 1.05)
-    if sl:
-        y += int(sf.size * 0.6)
-        for ln in sl:
-            d.text((w // 2, y), ln, font=sf, fill=text_col, anchor="mt")
-            b = d.textbbox((w // 2, y), ln, font=sf, anchor="mt")
-            ink_area += (b[2] - b[0]) * (b[3] - b[1])
-            y += int(sf.size * 1.35)
-    y += int(w * 0.04)
-    cta = (cta or "Shop now").strip()
-    pw = int(d.textlength(cta, font=cf)) + int(cf.size * 2.4)
-    d.rounded_rectangle([(w - pw) // 2, y, (w + pw) // 2, y + pill_h], radius=pill_h // 2, fill=pill_fill)
-    ink_area += pw * pill_h
-    d.text((w // 2, y + pill_h // 2), cta, font=cf, fill=pill_text, anchor="mm")
-
-    checks = layout_checks(c, st, fmt, y0, y + pill_h, top_safe, bottom_safe, text_col, on_photo, product_box, ink_area / (w * h))
+    pill_fill, pill_text = (paper, ink) if layout == "bleed" else (ink, paper)
+    bottom, area = _draw_words(c, st, f, words_x, words_y, words_w, align, text_col, pill_fill, pill_text, offer, cta, fmt)
+    checks = layout_checks(c, st, fmt, words_y, bottom, top_safe, bottom_safe, text_col, layout == "bleed",
+                           (0, 0, w, product_bottom), area / (w * h), words_x if align == "left" else None)
+    checks.append({"level": "info", "text": {"bleed": "Layout: photo fills the frame, words below the product.",
+                                             "side": "Layout: photo on the left, words on the right.",
+                                             "panel": "Layout: the whole photo above the words (no crop into the product).",
+                                             "plain": "Layout: the product on your brand colour."}[layout]})
     return c, checks
 
 
 def layout_checks(img: Image.Image, st: listing.Style, fmt: str, text_top: int, text_bottom: int,
-                  top_safe: int, bottom_safe: int, text_col, on_photo: bool, product_box=None, ink_share: float = 0.0) -> list[dict]:
+                  top_safe: int, bottom_safe: int, text_col, on_photo: bool, product_box=None, ink_share: float = 0.0,
+                  col_x: int | None = None) -> list[dict]:
     w, h = img.size
     out = []
-    if product_box:
+    if product_box and col_x is None:
         covered = product_box[3] > text_top + 4
         out.append({"level": "warn" if covered else "ok",
                     "text": ("The words may sit on the product. " + ("Use a scene where the product is higher in the frame, or a calmer lower third."
@@ -183,7 +232,8 @@ def layout_checks(img: Image.Image, st: listing.Style, fmt: str, text_top: int, 
     out.append({"level": "ok" if ink_share <= 0.2 else "warn",
                 "text": f"Words and button cover {ink_share:.0%} of the picture." + ("" if ink_share <= 0.2 else " Over 20% tends to reach fewer people: shorten it.")})
     # contrast of the text against what is actually behind it
-    region = np.asarray(img.crop((int(w * 0.1), text_top, int(w * 0.9), max(text_top + 1, text_bottom))).convert("RGB")).reshape(-1, 3).astype(float)
+    x0, x1 = (col_x, w - int(w * 0.04)) if col_x is not None else (int(w * 0.1), int(w * 0.9))
+    region = np.asarray(img.crop((x0, text_top, x1, max(text_top + 1, text_bottom))).convert("RGB")).reshape(-1, 3).astype(float)
     far = np.abs(region - np.array(text_col, float)).sum(1) > 120          # leave the letters out of the background
     bg = tuple(int(v) for v in np.median(region[far] if far.any() else region, axis=0))
     cr = contrast(text_col, bg)

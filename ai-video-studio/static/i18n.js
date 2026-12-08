@@ -87,6 +87,7 @@
     'New picture · ~7 cr': '새 사진 · 약 7크레딧',
     'Making…': '만드는 중…',
     'Fix part': '부분 수정',
+    'Find the product in the scene (Claude, about $0.02)': '장면에서 제품 위치 찾기 (Claude, 약 $0.02)',
     'The painted part is the product (use its product card)': '칠한 부분이 제품이에요 (제품 카드 사용)',
     'Social ad set': '소셜 광고 세트', '3 images (1:1, 4:5, 9:16) + optional 9:16 reel': '이미지 3장 (1:1, 4:5, 9:16) + 선택: 9:16 릴스',
     'One product photo becomes a feed square, a feed portrait and a story ad in your brand fonts, with a call to action, safe areas for Stories, and claim, contrast and size checks. Optional short reel.':
