@@ -126,6 +126,60 @@ def review(asset_id: str, product_photo: str | None, card: dict | None, product_
                              "checks": checks, "summary": data.get("summary", "")})
 
 
+SET_THINGS = ["person (skin tone, build)", "watch", "sleeves or bare arms", "table or surface", "room and light",
+              "product colour, lining colour and hardware"]
+USD_PER_SET = 0.12   # 5-6 pictures at 768 px in one call (estimate)
+SET_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "pictures": {"type": "array", "items": {
+            "type": "object",
+            "properties": {"label": {"type": "string"}, "same": {"type": "boolean"},
+                           "differences": {"type": "array", "items": {"type": "string"}}},
+            "required": ["label", "same", "differences"], "additionalProperties": False}},
+        "summary": {"type": "string"},
+    },
+    "required": ["pictures", "summary"],
+    "additionalProperties": False,
+}
+
+
+def compare_set(items: list[tuple[str, str, str]], person_ref: str | None, card: dict | None) -> dict:
+    """Compare the pictures of one set with each other (and with the person reference): do they look like
+    one shoot? items: (label, asset_id, what it shows). Returns {pictures: [{label, same, differences}], summary}."""
+    import anthropic
+
+    content = []
+    if person_ref:
+        content += [{"type": "text", "text": "PERSON AND SETTING REFERENCE (the set should match this):"}, _img_block(assets.get(person_ref)["path"], 768)]
+    for label, aid, what in items:
+        content += [{"type": "text", "text": f"PICTURE {label} ({what}):"}, _img_block(assets.get(aid)["path"], 768)]
+    facts = "; ".join((card or {}).get("facts") or []) or "none given"
+    content.append({"type": "text", "text": (
+        "These pictures are one product listing and must look like one photo shoot of the same person with the same "
+        f"product. Product facts: {facts}. For every picture, compare: " + ", ".join(SET_THINGS) + ". "
+        "A step that clearly happens somewhere else (outdoors, at a car) may have a different room, table and light, "
+        "but the person, watch, clothing and product must still match. For each picture give same true or false and "
+        "short concrete differences (what differs and from which picture). Then one sentence on what to fix first, "
+        "or 'The set is consistent.'")})
+    client = anthropic.Anthropic(base_url=os.getenv("STUDIO_ANTHROPIC_BASE_URL", "https://api.anthropic.com"))
+    try:
+        resp = client.beta.messages.create(
+            model=MODEL, max_tokens=16000,
+            betas=["server-side-fallback-2026-07-01"], fallbacks="default",
+            output_config={"effort": "high", "format": {"type": "json_schema", "schema": SET_SCHEMA}},
+            messages=[{"role": "user", "content": content}],
+        )
+    except anthropic.APIError as e:
+        raise RuntimeError(f"Set check failed: {e}") from e
+    if resp.stop_reason == "refusal":
+        raise RuntimeError("The reviewer declined to check this set.")
+    data = json.loads(next((b.text for b in resp.content if b.type == "text"), "{}"))
+    labels = [x[0] for x in items]
+    pics = [p for p in data.get("pictures", []) if p.get("label") in labels]
+    return {"pictures": pics, "summary": data.get("summary", ""), "model": resp.model, "by": "claude"}
+
+
 def checklist(product_id: str | None, card: dict | None) -> list[dict]:
     """The same checks, for a person to go through when automatic review is off."""
     return lessons.checks(product_id, card)

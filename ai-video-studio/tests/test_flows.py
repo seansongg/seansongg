@@ -194,3 +194,33 @@ def test_aplus_blocks_rejected_claims_and_ships_images_with_a_copy_sheet(client,
     assert any(o.get("preview") for o in run["outputs"])          # page preview is made, but not put in the upload ZIP
     header = next(o for o in run["outputs"] if o.get("slot") == "header")
     assert Image.open(assets.get(header["asset"])["path"]).size == (1940, 1200)   # 970 x 600 at 2x
+
+
+
+def test_set_check_marks_the_odd_picture_and_goes_stale_when_it_changes(client, photos, monkeypatch):
+    """Key-in and latch scenes showed different people and tables (2026-12-08): the set is compared as a whole."""
+    from app import recipes, review
+    rid = _listing(client, photos)["id"]
+    run = recipes.get_run(rid)
+    keys = [k for k, a in run["fields"]["_scenes"].items() if a]
+    assert len(keys) >= 2
+    seen = {}
+
+    def fake(items, person_ref, card):
+        seen["labels"] = [x[0] for x in items]
+        return {"pictures": [{"label": x[0], "same": x[0] != "Step 2", "differences": [] if x[0] != "Step 2" else ["grey sleeve; others bare arm"]}
+                             for x in items], "summary": "Step 2 has a different sleeve.", "by": "claude"}
+    monkeypatch.setattr(review, "available", lambda: True)
+    monkeypatch.setattr(review, "compare_set", fake)
+    r = client.post(f"/api/runs/{rid}/set-check").json()
+    assert set(seen["labels"]) == {recipes._scene_label(k) for k in keys}
+    assert r["set_review"]["by_key"]["step1"]["same"] is False and not r["set_review"]["stale"]
+    assert any("Step 2 doesn't match" in c["text"] for c in r["set_checks"])
+    # the odd picture is replaced: its old verdict no longer counts
+    f = recipes.get_run(rid)["fields"]
+    f["_scenes"]["step1"] = f["_scenes"][keys[0]] if keys[0] != "step1" else f["_scenes"][keys[1]]
+    with recipes._run_lock(rid):
+        run = recipes.get_run(rid); run["fields"]["_scenes"] = f["_scenes"]; recipes._save(run)
+    r = client.get(f"/api/runs/{rid}").json()
+    assert r["set_review"]["stale"] and "step1" in r["set_review"]["changed"]
+    assert not any("Step 2 doesn't match" in c["text"] for c in r["set_checks"])

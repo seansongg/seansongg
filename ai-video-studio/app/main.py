@@ -1223,6 +1223,18 @@ async def run_report_scene(rid: str, key: str, req: ReportReq):
     return {"lesson": item, "run": recipes.get_run(rid)}
 
 
+@app.post("/api/runs/{rid}/set-check")
+async def run_set_check(rid: str):
+    """Compare all pictures of a listing with each other (Claude, about $0.12)."""
+    _run_or_404(rid)
+    if not picreview.available():
+        raise HTTPException(400, "The set check needs Claude: run `ant auth login` or set ANTHROPIC_API_KEY, then restart.")
+    try:
+        return await asyncio.to_thread(recipes.check_set, rid)
+    except (RuntimeError, ValueError) as e:
+        raise HTTPException(400, str(e))
+
+
 @app.post("/api/runs/{rid}/scenes/{key}/review")
 async def run_review_scene(rid: str, key: str, req: ReviewReq2):
     """Check one picture with Claude now (about $0.08)."""

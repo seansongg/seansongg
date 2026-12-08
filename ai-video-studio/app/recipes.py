@@ -894,12 +894,20 @@ def get_run(rid: str) -> dict:
         d["card_gaps"] = products.gaps(products.get((d["fields"] or {}).get("product_card")), _lines((d["fields"] or {}).get("steps")))
     except Exception:  # noqa: BLE001
         d["card_gaps"] = []
+    d["set_review"] = _set_review_view(d["fields"] or {})
+    d["set_usd"] = review.USD_PER_SET
     d["scene_undo"] = {k: len(v) for k, v in ((d["fields"] or {}).get("_history") or {}).items() if v}
     if d.get("recipe") == "amazon_listing":
         try:
             d["product_url"] = assets.get(d["fields"]["product_photo"])["url"]
             imgs = {o["slot"]: assets.get(o["asset"])["path"] for o in d["outputs"] if o.get("slot") and o.get("asset")}
             d["set_checks"] = listing.set_checks(imgs) if imgs else []
+            sr = d.get("set_review")
+            if sr:
+                for k, v in sr["by_key"].items():
+                    if not v["same"] and k not in sr["changed"]:
+                        d["set_checks"].insert(0, {"level": "warn", "text": f"{_scene_label(k)} doesn't match the rest of the set: "
+                                                   + "; ".join(v["differences"][:3])})
         except Exception:  # noqa: BLE001 - a missing file shouldn't hide the run
             d["set_checks"] = []
     return d
@@ -974,6 +982,42 @@ def track_scene_job(rid: str, key: str, job_id: str) -> dict:
     _tasks.add(t)
     t.add_done_callback(_tasks.discard)
     return run
+
+
+def _scene_label(key: str) -> str:
+    return "Scene" if key == "life" else f"Step {int(key[-1]) + 1}"
+
+
+def check_set(rid: str) -> dict:
+    """Compare every picture of the listing with the others and the person reference (Claude, about $0.12)."""
+    run = get_run(rid)
+    f = run["fields"]
+    scenes = {k: a for k, a in (f.get("_scenes") or {}).items() if a}
+    if len(scenes) < 2:
+        raise ValueError("There must be at least two pictures to compare.")
+    items = [(_scene_label(k), a, _scene_what(k, f)) for k, a in scenes.items()]
+    res = review.compare_set(items, f.get("person_ref"), products.get(f.get("product_card")))
+    by_label = {_scene_label(k): k for k in scenes}
+    res["by_key"] = {by_label[p["label"]]: {"same": p["same"], "differences": p["differences"]}
+                     for p in res["pictures"] if p["label"] in by_label}
+    res["assets"] = scenes
+    res["person_ref"] = f.get("person_ref")
+    with _run_lock(rid):
+        run = get_run(rid)
+        run["fields"]["_set_review"] = res
+        _save(run)
+    return get_run(rid)
+
+
+def _set_review_view(f: dict) -> dict | None:
+    """The last set check, with pictures changed since then marked."""
+    r = f.get("_set_review")
+    if not r:
+        return None
+    now = {k: a for k, a in (f.get("_scenes") or {}).items() if a}
+    changed = [k for k in now if r.get("assets", {}).get(k) != now[k]]
+    return {"summary": r.get("summary", ""), "by_key": r.get("by_key", {}), "changed": changed,
+            "stale": bool(changed) or r.get("person_ref") != f.get("person_ref")}
 
 
 def set_person_ref(rid: str, key: str | None) -> dict:

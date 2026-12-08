@@ -453,7 +453,7 @@
     <header class="lk-head">
       <div><h2 id="lkTitle">Listing review</h2><p class="sub" id="lkSub"></p></div>
       <details class="lk-set" id="lkSet"><summary id="lkSetSum">Whole set</summary><ul class="notes" id="lkSetList"></ul></details>
-      <div class="inline"><span class="lk-vid" id="lkVid"></span><button type="button" class="btn ghost" id="lkVidGo">Make video</button><a class="btn" id="lkZip" download>Download all (ZIP)</a><button type="button" class="btn ghost" id="lkClose">Close</button></div>
+      <div class="inline"><span class="lk-vid" id="lkVid"></span><button type="button" class="btn ghost" id="lkSetCmp" hidden>Compare the whole set</button><button type="button" class="btn ghost" id="lkVidGo">Make video</button><a class="btn" id="lkZip" download>Download all (ZIP)</a><button type="button" class="btn ghost" id="lkClose">Close</button></div>
     </header>
     <div class="lk-body">
       <ol class="lk-thumbs" id="lkThumbs" aria-label="Images in upload order"></ol>
@@ -494,6 +494,15 @@
     <header class="inline gap"><div><h2 id="takeTitle">Pick a picture</h2><p class="sub">Compare with the real parts on the right. The picture you replace can come back with Undo; the others stay here to pick later.</p></div><form method="dialog"><button class="btn ghost">Close</button></form></header>
     <div class="take-body"><div class="take-grid" id="takeGrid"></div><aside class="take-ref"><div id="takeRef"></div><div id="takeList"></div></aside></div>
     <p class="err" id="takeErr" hidden></p>
+  </div>
+</dialog>
+
+<dialog id="setDlg" class="full take-dlg" aria-labelledby="setTitle">
+  <div class="take-wrap">
+    <header class="inline gap"><div><h2 id="setTitle">Compare the set</h2><p class="sub">Every picture side by side. They should look like one shoot: same person, watch, sleeves, table and light (a step at the car may have its own place), same product colours and hardware.</p></div><span class="inline"><button type="button" class="btn" id="setGo" hidden>Check the set</button><form method="dialog"><button class="btn ghost">Close</button></form></span></header>
+    <p class="sub" id="setSum"></p>
+    <div class="set-grid" id="setGrid"></div>
+    <p class="err" id="setErr" hidden></p>
   </div>
 </dialog>
 

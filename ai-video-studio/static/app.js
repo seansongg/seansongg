@@ -923,10 +923,14 @@ function renderListing() {
     }).join('')}<button type="button" class="btn" id="lkApply">Update this image · free</button>` : '<p class="sub">The main image is your photo on pure white; change the photo to change it.</p>';
   const keys = (LK_SCENES[o.slot] || []).filter(k => k === 'life' || Number(k.slice(-1)) < (f.steps || '').split('\n').filter(x => x.trim()).length);
   const gapsHtml = (r.card_gaps || []).length ? `<ul class="notes">${r.card_gaps.map(g => `<li class="n-check"><b>Card</b>${esc(g)} <button type="button" class="linkbtn prod-manage">Edit card</button></li>`).join('')}</ul>` : '';
+  const nsc = Object.keys(r.scene_urls || {}).length;
+  $('lkSetCmp').hidden = nsc < 2;
+  const sdiff = Object.entries(r.set_review?.by_key || {}).filter(([k, v]) => !v.same && !(r.set_review.changed || []).includes(k)).length;
+  $('lkSetCmp').textContent = sdiff ? `Compare the whole set (${sdiff} differ)` : 'Compare the whole set';
   $('lkScenes').innerHTML = keys.length ? `<h3>Pictures</h3>${gapsHtml}<div class="lk-scenes">${keys.map(k => {
       const a = (r.scene_urls || {})[k]; const label = k === 'life' ? 'Scene' : 'Step ' + (Number(k.slice(-1)) + 1);
       return `<div class="lk-sc ${S.lkCmp === k ? 'on' : ''}">${a ? `<button type="button" class="lk-cmpbtn" data-k="${esc(k)}" title="Compare with your product photo"><img src="${esc(a)}" alt=""></button>` : '<span class="ph">none</span>'}
-        <span>${esc(label)} ${rvBadge((r.scene_reviews || {})[k])}</span>${busy[k] ? '<em>Making…</em>' : `<span class="lk-row">${a ? `<button type="button" class="btn ghost lk-fix" data-k="${esc(k)}">Fix part</button>` : ''}<span class="lk-newrow"><select class="lk-n" data-k="${esc(k)}" aria-label="How many new pictures"><option value="1">1</option><option value="2">2</option><option value="4">4</option></select><button type="button" class="btn ghost lk-new" data-k="${esc(k)}">New picture · ~7 cr</button></span>${(r.scene_takes || {})[k] ? `<button type="button" class="btn lk-takes" data-k="${esc(k)}">Pick from ${r.scene_takes[k].length} new</button>` : ''}${(r.scene_undo || {})[k] ? `<button type="button" class="btn ghost lk-undo" data-k="${esc(k)}">Undo · free</button>` : ''}${a ? `<button type="button" class="btn ghost lk-report" data-k="${esc(k)}">Report a problem</button>` : ''}${a && k !== 'life' ? (f.person_ref === r.fields._scenes[k] ? '<em class="sub">Person for the set</em>' : `<button type="button" class="linkbtn lk-person" data-k="${esc(k)}">Use this person for the set</button>`) : ''}${a && r.review_available && !(r.scene_reviews || {})[k] ? `<button type="button" class="btn ghost lk-check" data-k="${esc(k)}">Check · ~$0.08</button>` : ''}</span>`}</div>`;
+        <span>${esc(label)} ${rvBadge((r.scene_reviews || {})[k])}${setBadge(r, k)}</span>${busy[k] ? '<em>Making…</em>' : `<span class="lk-row">${a ? `<button type="button" class="btn ghost lk-fix" data-k="${esc(k)}">Fix part</button>` : ''}<span class="lk-newrow"><select class="lk-n" data-k="${esc(k)}" aria-label="How many new pictures"><option value="1">1</option><option value="2">2</option><option value="4">4</option></select><button type="button" class="btn ghost lk-new" data-k="${esc(k)}">New picture · ~7 cr</button></span>${(r.scene_takes || {})[k] ? `<button type="button" class="btn lk-takes" data-k="${esc(k)}">Pick from ${r.scene_takes[k].length} new</button>` : ''}${(r.scene_undo || {})[k] ? `<button type="button" class="btn ghost lk-undo" data-k="${esc(k)}">Undo · free</button>` : ''}${a ? `<button type="button" class="btn ghost lk-report" data-k="${esc(k)}">Report a problem</button>` : ''}${a && k !== 'life' ? (f.person_ref === r.fields._scenes[k] ? '<em class="sub">Person for the set</em>' : `<button type="button" class="linkbtn lk-person" data-k="${esc(k)}">Use this person for the set</button>`) : ''}${a && r.review_available && !(r.scene_reviews || {})[k] ? `<button type="button" class="btn ghost lk-check" data-k="${esc(k)}">Check · ~$0.08</button>` : ''}</span>`}</div>`;
     }).join('')}</div>` : '';
   clearTimeout(lkTimer);
   if ((Object.keys(busy).length || vb) && $('lkDlg').open) lkTimer = setTimeout(async () => { try { S.lk = await api('/api/runs/' + S.lk.id); renderListing(); refreshRuns(); } catch {} }, 3000);
@@ -999,6 +1003,39 @@ $('lkScenes').addEventListener('change', e => {
   const n = Number(sel.value), b = sel.parentElement.querySelector('.lk-new');
   b.textContent = n > 1 ? `New pictures ×${n} · ~${n * 7} cr` : 'New picture · ~7 cr';
 });
+
+/* ---------- compare the whole set ---------- */
+function setBadge(r, k) {
+  const v = r.set_review?.by_key?.[k];
+  if (!v || v.same || (r.set_review.changed || []).includes(k)) return '';
+  return ` <span class="rv diff" title="${esc(v.differences.join('; '))}">Differs from set</span>`;
+}
+function openSet() {
+  $('setErr').hidden = true; renderSet(); $('setDlg').showModal();
+}
+function renderSet() {
+  const r = S.lk, f = r.fields, sr = r.set_review, urls = r.scene_urls || {};
+  const keys = Object.keys(urls).sort((a, b) => (a === 'life' ? -1 : b === 'life' ? 1 : a.localeCompare(b)));
+  const refKey = keys.find(k => f._scenes[k] === f.person_ref);
+  $('setGrid').innerHTML = keys.map(k => {
+    const v = sr?.by_key?.[k], changed = (sr?.changed || []).includes(k);
+    const label = k === 'life' ? 'Scene' : 'Step ' + (Number(k.slice(-1)) + 1);
+    const res = !sr ? '' : changed ? '<span class="sub">Changed since the last check</span>'
+      : v ? (v.same ? '<span class="rv pass">Matches</span>' : `<span class="rv diff">Differs</span><ul>${v.differences.map(d => `<li>${esc(d)}</li>`).join('')}</ul>`) : '';
+    return `<figure class="${k === refKey ? 'ref' : ''}"><img src="${esc(urls[k])}" alt=""><figcaption><b>${esc(label)}</b>${k === refKey ? ' · <span>Person for the set</span>' : ''}</figcaption>${res}</figure>`;
+  }).join('');
+  $('setSum').textContent = sr ? (sr.stale ? 'Pictures changed since the last check. ' : '') + sr.summary : (r.review_available ? '' : 'Automatic set check needs Claude on this computer; compare by eye meanwhile.');
+  const go = $('setGo'); go.hidden = !r.review_available; go.disabled = false;
+  go.textContent = `${sr ? 'Check again' : 'Check the set'} · ~$${(r.set_usd || 0.12).toFixed(2)}`;
+}
+$('lkSetCmp').onclick = openSet;
+$('setGrid').addEventListener('click', e => { if (e.target.tagName === 'IMG') e.target.classList.toggle('big'); });
+$('setGo').onclick = async () => {
+  if (!confirm(`Check the whole set with Claude for about $${(S.lk.set_usd || 0.12).toFixed(2)}?`)) return;
+  const go = $('setGo'); go.disabled = true; go.textContent = 'Checking…'; $('setErr').hidden = true;
+  try { S.lk = await post(`/api/runs/${S.lk.id}/set-check`, {}); renderSet(); renderListing(); }
+  catch (x) { $('setErr').textContent = x.message; $('setErr').hidden = false; go.disabled = false; renderSet(); }
+};
 
 /* ---------- pick one of several new pictures ---------- */
 function openTakes(key) {
