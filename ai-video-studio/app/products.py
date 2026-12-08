@@ -113,7 +113,7 @@ def prompt(card: dict | None, with_refs: list[dict] | None = None) -> str:
     if card.get("avoid"):
         # image models often ignore "never show X"; stating what IS there works better, so say both
         items = [a.rstrip(".") for a in card["avoid"]]
-        bits.append("Never show: " + "; ".join(items) + ". Before finishing, check the product: it has "
+        bits.append("Before finishing, check the product: it has "      # stated once, as a check: "never show X" alone is ignored
                     + "; ".join("no " + _strip_article(a) for a in items)
                     + ", and every surface and edge looks exactly like the facts and reference photos above.")
     return " ".join(bits)
@@ -194,6 +194,12 @@ def gaps(card: dict | None, steps: list[str] | None = None) -> list[str]:
         out.append("No colours in the facts: say the colour of each visible surface (outside, inside, hardware).")
     if not card.get("size"):
         out.append("No outer size: things placed with the product may come out the wrong scale.")
+    shows_closed = any(re.search(r"\b(clos\w*|shut|fasten\w*|latch\w*)\b", st or "", re.I) for st in (steps or []))
+    whole_closed = [p for p in card.get("photos", []) if re.search(r"\bclosed\b", p["part"], re.I)
+                    and not re.search(r"\b(latch|clasp|hinge|detail|close-up)\b", p["part"], re.I)]
+    if shows_closed and not whole_closed:
+        out.append("Some steps show the product closed, but the card has no photo of the whole product closed: add one "
+                   "(label it 'box closed'), or pictures copy the open photo and show the inside where it should be hidden.")
     out += colour_warnings(card)
     return out
 

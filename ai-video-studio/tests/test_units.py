@@ -56,7 +56,7 @@ def test_fact_check_flags_wrong_layer_count_and_size():
 def test_card_prompt_restates_never_show_as_a_final_check():
     """'No stitching' alone was ignored (2026-12-08)."""
     p = products.prompt(CARD)
-    assert "Never show" in p and "no visible stitching" in p and "19 x 12 x 7 cm" in p
+    assert "check the product" in p and "no visible stitching" in p and "19 x 12 x 7 cm" in p
 
 
 def test_lessons_reach_prompts_and_checks():

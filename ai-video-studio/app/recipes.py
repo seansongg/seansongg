@@ -522,6 +522,25 @@ SHOT_RULES = [
 ]
 
 
+OPEN_RX = re.compile(r"\b(open\w*|inside|into the|drops?|puts?|places?|takes? out|lid (stands|is) up)\b", re.I)
+CLOSED_RX = re.compile(r"\b(closed|shut|fasten\w*|latch\w*|locks?|locked|clasp\w*)\b", re.I)
+
+
+def shot_state(text: str) -> str | None:
+    """'open', 'closed' or None, from what the shot says happens."""
+    o, c = bool(OPEN_RX.search(text)), bool(CLOSED_RX.search(text))
+    if o and not re.search(r"\b(closed|shut)\b", text, re.I):
+        return "open"
+    if c:
+        return "closed"
+    return None
+
+
+def _state_photos(card: dict | None, state: str) -> list[dict]:
+    """The card's close-ups of the product in this state ('box closed', 'latch, closed'...)."""
+    return [p for p in (card or {}).get("photos", []) if re.search(rf"\b{state}\b", p["part"], re.I)]
+
+
 def shot_warnings(text: str) -> list[str]:
     """Wording that makes still pictures go wrong, learnt from real failures."""
     return [why for rx, why in SHOT_RULES if re.search(rx, text, re.I)]
@@ -548,6 +567,14 @@ def _keyframe_prompt(i: int, f: dict, brand: dict) -> str:
     card = products.get(f.get("product_card"))
     head = (f"The opening frame of a film shot, one single photograph, no text: {sh['text']} It shows the {name}, "
             f"exactly the product in the reference, composed so the camera can move ({sh['camera'].lower()}).")
+    state = shot_state(sh["text"])
+    main_open = f.get("product_photo") in {p["asset"] for p in _state_photos(card, "open")}
+    if state == "closed":
+        head += (" In this shot the product is fully closed: the lid sits flush on the base with no gap, nothing of the inside "
+                 "or the lining shows, and the latch is fastened flat against the front."
+                 + (" The main product photo shows it open; do not copy its open state." if main_open else ""))
+    elif state == "open":
+        head += " In this shot the product is open, exactly as in the open product photo; its hardware stays as in that photo."
     pr = f.get("person_ref") and f.get("person_ref") != sh.get("key")    # never a shot's own still as its reference
     person = ("Any hands or arms belong to the same person as in the person reference photo: same skin, watch and sleeves "
               "(or bare forearm)." if pr else "")
@@ -555,14 +582,34 @@ def _keyframe_prompt(i: int, f: dict, brand: dict) -> str:
     if place:
         person += (" Unless this shot happens somewhere else (outdoors, at a car), it is the same room, the same table "
                    "surface and the same light as the place reference photo.")
-    return _fit_prompt([(0, head), (3, look), (2, people), (1, lessons.guards(f.get("product_card"))), (0, person),
+    # with a person reference the photo shows who it is, so the written people line goes first when space runs out
+    return _fit_prompt([(0, head), (3, look), (4 if pr else 2, people), (1, lessons.guards(f.get("product_card"))), (0, person),
                         (0, products.prompt(card, products.refs(card)) if card else "")])
 
 
 def _keyframe_refs(i: int, f: dict) -> list[dict]:
+    """Product references in the state the shot shows: a closed shot leads with closed-state photos and leaves out
+    open ones (an open photo taught the model a raised lining and a split latch, 2026-12-08)."""
     sh = f["_shots"][i]
-    refs = [{"asset": f["product_photo"], "tag": "product", "person": False}] + \
-        [{"asset": r["asset"], "tag": r["tag"], "person": False} for r in products.refs(products.get(f.get("product_card")))]
+    card = products.get(f.get("product_card"))
+    state = shot_state(sh["text"])
+    other = {"open": "closed", "closed": "open"}.get(state)
+    same = _state_photos(card, state) if state else []
+    opposite = {p["asset"] for p in _state_photos(card, other)} if other else set()
+    main_is_opposite = f["product_photo"] in opposite
+    same = [p for p in same if p["asset"] != f["product_photo"]]
+    whole = [p for p in same if not re.search(r"\b(latch|clasp|hinge|detail|close-up)\b", p["part"], re.I)]
+    lead = [{"asset": p["asset"], "tag": "product" if n == 0 and main_is_opposite and whole else f"state{n + 1}", "person": False}
+            for n, p in enumerate(whole + [p for p in same if p not in whole])]
+    if main_is_opposite and whole:
+        refs = lead                      # a whole photo in the right state replaces the opposite-state main photo
+    elif main_is_opposite:               # only close-ups of this state: keep the main photo for the overall look, after them
+        refs = lead + [{"asset": f["product_photo"], "tag": "product_other_state", "person": False}]
+    else:
+        refs = [{"asset": f["product_photo"], "tag": "product", "person": False}] + lead
+    seen = {r["asset"] for r in refs}
+    refs += [{"asset": r["asset"], "tag": r["tag"], "person": False} for r in products.refs(card)
+             if r["asset"] not in seen and r["asset"] not in opposite]
     pr = f.get("person_ref")
     if pr and pr != sh.get("key"):
         refs.append({"asset": pr, "tag": "person", "person": True})
@@ -1715,7 +1762,9 @@ def get_run(rid: str) -> dict:
     d["checklist"] = review.checklist((d["fields"] or {}).get("product_card"),
                                       products.get((d["fields"] or {}).get("product_card"))) if d.get("recipe") == "amazon_listing" else []
     try:
-        d["card_gaps"] = products.gaps(products.get((d["fields"] or {}).get("product_card")), _lines((d["fields"] or {}).get("steps")))
+        fl = d["fields"] or {}
+        steps = _lines(fl.get("steps")) or [sh["text"] for sh in fl.get("_shots") or []]
+        d["card_gaps"] = products.gaps(products.get(fl.get("product_card")), steps)
     except Exception:  # noqa: BLE001
         d["card_gaps"] = []
     d["set_review"] = _set_review_view(d["fields"] or {})

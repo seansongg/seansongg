@@ -1911,6 +1911,7 @@ async function openStoryboard(id) {
 async function renderStoryboard() {
   const r = S.sb, f = r.fields, shots = f._shots || [], kb = f._kbusy || {};
   $('sbSub').textContent = `${shots.filter(s => s.approved).length} of ${shots.length} stills approved · ${shots.filter(s => s.video).length} clip(s) picked`;
+  $('sbGaps').innerHTML = (r.card_gaps || []).map(g => `<li class="n-check"><b>Card</b><span>${esc(g)}<br><button type="button" class="linkbtn prod-manage">Edit card</button></span></li>`).join('');
   $('sbShots').innerHTML = shots.map((sh, i) => {
     const vids = sh.videos || [];
     return `<li class="sb-shot ${sh.approved ? 'ok' : ''}">

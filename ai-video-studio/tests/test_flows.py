@@ -691,3 +691,31 @@ def test_later_stills_take_the_first_one_as_the_place(client, photos):
     assert "same table surface" in recipes._keyframe_prompt(1, fl, recipes.ACT["brand"]()[0])
     jobs = [j for j in store.list_jobs(50) if j["task_type"] == "image_gen" and fl["_shots"][1]["key"] == (j["inputs"].get("result_asset") or {}).get("id")]
     assert jobs and any(r.get("asset") == fl["_shots"][0]["key"] for r in jobs[0]["params"].get("refs", [])) or fl["person_ref"] == fl["_shots"][0]["key"]
+
+
+def test_a_closed_shot_is_drawn_from_closed_photos_not_the_open_main_photo(client, photos):
+    """The main product photo showed the box open; closed shots copied its raised lining and split latch
+    (real stills, 2026-12-08)."""
+    from app import products
+    assert recipes.shot_state("The lid is fully closed; the hand presses the latch flat") == "closed"
+    assert recipes.shot_state("A hand drops the key into the open box") == "open"
+    card = products.save({"name": "State card", "facts": ["Lining: soft warm grey"], "colours": ["lining = #89817b"],
+                          "photos": [{"asset": photos["product"]["id"], "part": "box open"},
+                                     {"asset": photos["step0"]["id"], "part": "latch, closed"}]})
+    try:
+        assert any("whole product closed" in g for g in products.gaps(card, ["The lid is closed and the latch fastened"]))
+        f = {"product_photo": photos["product"]["id"], "product_card": card["id"], "product_name": "key box",
+             "_shots": [{"text": "The box on a console", "camera": "Push in", "key": None},
+                        {"text": "The lid is fully closed; the hand presses the latch flat", "camera": "Static", "key": None}]}
+        refs = recipes._keyframe_refs(1, f)
+        assert refs[0]["asset"] == photos["step0"]["id"] and refs[-1]["tag"] == "product_other_state"
+        p = recipes._keyframe_prompt(1, f, recipes.ACT["brand"]()[0])
+        assert "do not copy its open state" in p and "nothing of the inside" in p
+        card = products.save({**card, "photos": card["photos"] + [{"asset": photos["step1"]["id"], "part": "box closed, front"}],
+                              "colours": ["lining = #89817b"]})
+        f["product_card"] = card["id"]
+        refs = recipes._keyframe_refs(1, f)
+        assert refs[0]["asset"] == photos["step1"]["id"] and photos["product"]["id"] not in [r["asset"] for r in refs]
+        assert not any("whole product closed" in g for g in products.gaps(card, ["The lid is closed"]))
+    finally:
+        products.delete(card["id"])
