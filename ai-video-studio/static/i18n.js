@@ -6,7 +6,7 @@
    prompts, scripts and file names are never touched. */
 (() => {
   const KO = {
-    'AI video studio': 'AI 영상 스튜디오',
+    'AI video studio': 'AI 영상 스튜디오', 'Aurum': '아우름', 'Creative AI studio': '크리에이티브 AI 스튜디오',
     'Templates': '템플릿', 'Dance & motion': '댄스·모션', 'Images': '이미지', 'Audio': '오디오', 'Video': '영상',
     'Edit a video': '영상 편집', 'Brand kit': '브랜드 키트', 'Task type': '작업 종류',
     // templates

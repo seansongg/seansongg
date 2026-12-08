@@ -445,3 +445,21 @@ def test_batch_results_come_back_by_ad_name_and_seed_the_next_batch(client, phot
     assert p["next"]["hooks"] == "Stop relay theft tonight." and p["next"]["scenes"] == [sc]
     bad = client.post(f"/api/runs/{rid}/results", files={"file": ("x.csv", b"Ad name,Impressions\nOTHER,10\n", "text/csv")})
     assert bad.status_code == 400 and "ads.csv" in bad.json()["detail"]
+
+
+def test_a_brand_kit_on_the_old_default_name_shows_the_new_product_name(client):
+    """The product was renamed from Studio Desk to Aurum (2026-12-08); kits that never changed the default follow it,
+    a client's own brand name is never touched."""
+    from app import main
+    old = main.BRAND_FILE.read_text() if main.BRAND_FILE.exists() else None
+    try:
+        main.BRAND_FILE.write_text('{"name": "Studio Desk", "tagline": "AI video studio", "end_card_text": "Studio Desk"}')
+        b = client.get("/api/brand").json()
+        assert (b["name"], b["tagline"], b["end_card_text"]) == ("Aurum", "Creative AI studio", "Aurum")
+        main.BRAND_FILE.write_text('{"name": "Thorne & Vale", "end_card_text": "Thorne & Vale"}')
+        assert client.get("/api/brand").json()["name"] == "Thorne & Vale"
+    finally:
+        if old is None:
+            main.BRAND_FILE.unlink(missing_ok=True)
+        else:
+            main.BRAND_FILE.write_text(old)

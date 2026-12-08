@@ -1,5 +1,5 @@
 #!/bin/bash
-# Studio Desk self-check for macOS: double-click in Finder after an update.
+# Aurum self-check for macOS: double-click in Finder after an update.
 # Runs every automatic test offline (no Runway, no Claude, no credits) in about two minutes.
 cd "$(dirname "$0")" || exit 1
 [ -d .venv ] || python3 -m venv .venv

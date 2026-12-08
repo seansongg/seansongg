@@ -35,7 +35,7 @@ async def lifespan(_app):
     loop_task.cancel()
 
 
-app = FastAPI(title="Studio Desk", lifespan=lifespan)
+app = FastAPI(title="Aurum", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 app.mount("/files", StaticFiles(directory=DATA), name="files")
 
@@ -572,6 +572,11 @@ def brand() -> dict:
     b = {**BRAND, "end_card_text": BRAND["name"], "disclosure_text": "AI-generated", "logo": None}
     if BRAND_FILE.exists():
         b.update({k: v for k, v in json.loads(BRAND_FILE.read_text()).items() if v is not None})
+    # the product was called Studio Desk until 2026-12-08: a kit still on the old defaults follows the new name
+    old = {"name": "Studio Desk", "end_card_text": "Studio Desk", "tagline": "AI video studio"}
+    for k, v in old.items():
+        if b.get(k) == v:
+            b[k] = BRAND["tagline"] if k == "tagline" else BRAND["name"]
     return b
 
 

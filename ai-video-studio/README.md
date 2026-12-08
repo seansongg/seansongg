@@ -1,4 +1,6 @@
-# Studio Desk — AI video studio (prototype)
+# Aurum (아우름) — creative AI studio (prototype)
+
+Formerly "Studio Desk".
 
 A white-label web studio that puts several AI video models behind one interface.
 The first connected feature is **dance / motion transfer**: upload a photo of a person and a

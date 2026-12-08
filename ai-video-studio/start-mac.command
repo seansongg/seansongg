@@ -1,5 +1,5 @@
 #!/bin/bash
-# Studio Desk launcher for macOS: double-click in Finder.
+# Aurum launcher for macOS: double-click in Finder.
 # First run installs what's missing (Homebrew ffmpeg, a Python virtual env); later runs just start.
 cd "$(dirname "$0")" || exit 1
 set -e
@@ -20,5 +20,5 @@ if [ -z "$RUNWAYML_API_SECRET" ]; then
 fi
 export RUNWAYML_API_SECRET
 ( for i in $(seq 60); do curl -s -o /dev/null http://localhost:8000 && break; sleep 1; done; open "http://localhost:8000" ) &
-echo "Studio Desk is running at http://localhost:8000 (close this window to stop)."
+echo "Aurum is running at http://localhost:8000 (close this window to stop)."
 exec uvicorn app.main:app --port 8000

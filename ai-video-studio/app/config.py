@@ -15,8 +15,8 @@ for d in (INPUTS, OUTPUTS):
     d.mkdir(parents=True, exist_ok=True)
 
 BRAND = {
-    "name": os.getenv("STUDIO_BRAND_NAME", "Studio Desk"),
-    "tagline": os.getenv("STUDIO_BRAND_TAGLINE", "AI video studio"),
+    "name": os.getenv("STUDIO_BRAND_NAME", "Aurum"),
+    "tagline": os.getenv("STUDIO_BRAND_TAGLINE", "Creative AI studio"),
     "primary": os.getenv("STUDIO_BRAND_PRIMARY", "#ededf0"),
     "accent": os.getenv("STUDIO_BRAND_ACCENT", "#8f7bff"),
 }

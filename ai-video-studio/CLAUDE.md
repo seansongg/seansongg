@@ -1,4 +1,4 @@
-# Working on Studio Desk
+# Working on Aurum (아우름, formerly Studio Desk)
 
 ## Unintended results
 When a result is not what the user intended (a wrong-looking picture, a failed job, a wasted credit, a
