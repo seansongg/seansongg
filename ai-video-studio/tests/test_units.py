@@ -136,7 +136,8 @@ def test_product_card_gaps_name_what_pictures_would_guess():
     g = " ".join(products.gaps(card, ["Put your key inside.", "Close the lid."]))
     assert "no photo of it open" in g and "inside" in g and "outer size" in g
     full = {"facts": ["Lining inside is a warm gold champagne tone"], "photos": [{"asset": "x", "part": "latch, closed"},
-            {"asset": "y", "part": "box open"}], "size": "19 x 12 x 7 cm"}
+            {"asset": "y", "part": "box open"}], "size": "19 x 12 x 7 cm",
+            "colours": products.parse_colours("lining = #89817b")}
     assert products.gaps(full, ["Put your key inside."]) == []
 
 
@@ -432,3 +433,19 @@ def test_shot_wording_that_breaks_stills_is_flagged():
                                 "The closed box on a console, morning light // Push in")
     assert "hanging" in " ".join(shots[0]["warnings"]) and "half-closed" in " ".join(shots[1]["warnings"])
     assert shots[2]["warnings"] == []
+
+
+def test_subtle_colours_are_measured_not_described_with_loud_words(tmp_path):
+    """'Warm, slightly gold champagne' turned a warm-grey lining (#89817b) tan (#a38972) in a real still (2026-12-08)."""
+    card = {"facts": ["The lining inside the lid is a warm, slightly gold champagne tone"], "photos": [], "size": "19 x 12 x 7 cm"}
+    assert any("too yellow" in w for w in products.colour_warnings(card))
+    name = products.colour_name("#89817b")
+    assert "grey" in name and not any(h in name for h in ("orange", "gold", "yellow", "beige"))
+    card["colours"] = products.parse_colours("lid lining = #89817b\nnonsense line")
+    assert card["colours"] == [{"part": "lid lining", "hex": "#89817b", "name": name}]
+    assert not products.colour_warnings(card)                     # measured: the loud word no longer matters
+    assert "#89817b" in products.prompt(card) and "don't exaggerate" in products.prompt(card)
+    im = Image.new("RGB", (100, 100), (200, 200, 200))
+    im.paste((137, 129, 123), (20, 20, 80, 80))
+    im.save(tmp_path / "p.png")
+    assert products.sample_colour(tmp_path / "p.png", (0.25, 0.25, 0.75, 0.75)) == "#89817b"

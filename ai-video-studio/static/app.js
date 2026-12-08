@@ -1223,17 +1223,23 @@ function editProd(p) {
   PC.id = p?.id || null; PC.photos = (p?.photos || []).map(x => ({ ...x }));
   $('pName').value = p?.name || ''; $('pSize').value = p?.size || '';
   $('pFacts').value = (p?.facts || []).join('\n'); $('pAvoid').value = (p?.avoid || []).join('\n');
+  $('pColours').value = (p?.colours || []).map(c => `${c.part} = ${c.hex}`).join('\n');
+  $('pColourNames').textContent = (p?.colours || []).map(c => `${c.part}: ${c.name}`).join(' · ');
   $('pDel').hidden = !PC.id; pErr(''); drawProdPhotos(); drawProdList();
 }
 function drawProdPhotos() {
-  $('pPhotos').innerHTML = PC.photos.map((x, i) => `<li><img src="${esc(x.url || '')}" alt=""><input data-i="${i}" value="${esc(x.part)}" placeholder="Which part, e.g. latch, closed" maxlength="60"><button type="button" class="linkbtn" data-rm="${i}">Remove</button></li>`).join('');
+  $('pPhotos').innerHTML = PC.photos.map((x, i) => `<li><img src="${esc(x.url || '')}" alt=""><input data-i="${i}" value="${esc(x.part)}" placeholder="Which part, e.g. latch, closed" maxlength="60"><button type="button" class="linkbtn" data-pick="${i}">Pick a colour</button><button type="button" class="linkbtn" data-rm="${i}">Remove</button></li>`).join('');
 }
 function pErr(m) { $('pErr').textContent = m || ''; $('pErr').hidden = !m; }
 async function openProducts() { await loadProducts(); editProd(S.products.find(p => p.id === document.querySelector('.prod-sel')?.value) || S.products[0]); $('prodDlg').showModal(); }
 document.addEventListener('click', e => { if (e.target.closest('.prod-manage')) openProducts(); });
 $('prodList').addEventListener('click', e => { const b = e.target.closest('button[data-id]'); if (b) editProd(S.products.find(p => p.id === b.dataset.id)); });
 $('pPhotos').addEventListener('input', e => { const i = e.target.dataset.i; if (i !== undefined) PC.photos[i].part = e.target.value; });
-$('pPhotos').addEventListener('click', e => { const i = e.target.dataset.rm; if (i !== undefined) { PC.photos.splice(Number(i), 1); drawProdPhotos(); } });
+$('pPhotos').addEventListener('click', e => {
+  const i = e.target.dataset.rm; if (i !== undefined) { PC.photos.splice(Number(i), 1); drawProdPhotos(); return; }
+  const k = e.target.dataset.pick;
+  if (k !== undefined) { const ph = PC.photos[k]; S.boxPick = { asset: ph.asset, part: ph.part }; openBox(null, ph.url, null, null); S.boxPick = { asset: ph.asset, part: ph.part }; }
+});
 $('pAdd').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   if (PC.photos.length >= 6) return pErr('Up to 6 close-ups per card.');
@@ -1248,7 +1254,7 @@ $('pSave').onclick = async () => {
   if (PC.photos.some(x => !x.part.trim())) return pErr('Say which part each close-up shows.');
   try {
     const c = await post('/api/products', { id: PC.id, name: $('pName').value.trim(), size: $('pSize').value.trim(),
-      facts: lines($('pFacts').value), avoid: lines($('pAvoid').value), photos: PC.photos.map(x => ({ asset: x.asset, part: x.part.trim() })) });
+      facts: lines($('pFacts').value), avoid: lines($('pAvoid').value), colours: lines($('pColours').value), photos: PC.photos.map(x => ({ asset: x.asset, part: x.part.trim() })) });
     await loadProducts(); editProd(S.products.find(p => p.id === c.id));
     const sel = document.querySelector('.prod-sel'); if (sel && !sel.value) { sel.value = c.id; }
     pErr(''); $('pSave').textContent = 'Saved'; setTimeout(() => { $('pSave').textContent = 'Save card'; }, 1500);
@@ -1724,6 +1730,7 @@ $('tplFields').addEventListener('click', e => {
 });
 function openBox(aid, url, box, after) {
   if (aid) S.boxJob = null;
+  S.boxPick = null;
   S.boxA = aid; S.boxR = box ? [...box] : null; S.boxAfter = after;
   $('boxImg').src = url; $('boxErr').hidden = true; drawBox(); $('boxDlg').showModal();
 }
@@ -1739,6 +1746,16 @@ $('boxStage').addEventListener('pointermove', e => { if (!boxStart) return; cons
 $('boxStage').addEventListener('pointerup', () => { boxStart = null; });
 async function saveBox(box) {
   $('boxErr').hidden = true;
+  if (S.boxPick) {          // measuring a colour on a product photo: drag over a plain patch of that part
+    if (!box) { $('boxDlg').close(); S.boxPick = null; return; }
+    try {
+      const c = await post(`/api/assets/${S.boxPick.asset}/colour`, { box });
+      const part = prompt(`Which part has this colour? (${c.hex}, ${c.name})`, S.boxPick.part || '') || '';
+      if (part.trim()) $('pColours').value = ($('pColours').value.trim() + `\n${part.trim()} = ${c.hex}`).trim();
+      $('boxDlg').close(); S.boxPick = null;
+    } catch (x) { $('boxErr').textContent = x.message; $('boxErr').hidden = false; }
+    return;
+  }
   if (S.boxJob) {
     try {
       const nj = await post(`/api/jobs/${S.boxJob}/motion-check`, { box: box || null });

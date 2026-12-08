@@ -66,7 +66,8 @@ def save(card: dict) -> dict:
         photos.append({"asset": a["id"], "part": (p.get("part") or "").strip()[:60] or "detail"})
     c = {"id": card.get("id") or "pc_" + uuid.uuid4().hex[:10], "name": name,
          "size": (card.get("size") or "").strip()[:60],
-         "facts": _clean_lines(card.get("facts")), "avoid": _clean_lines(card.get("avoid")), "photos": photos}
+         "facts": _clean_lines(card.get("facts")), "avoid": _clean_lines(card.get("avoid")), "photos": photos,
+         "colours": parse_colours(card.get("colours"))}
     with _lock:
         cards = [x for x in _load() if x["id"] != c["id"]]
         cards.append(c)
@@ -103,6 +104,9 @@ def prompt(card: dict | None, with_refs: list[dict] | None = None) -> str:
         facts.append(f"outer size {card['size']}")
     if facts:
         bits.append("Facts about the real product that the picture must respect: " + "; ".join(f.rstrip(".") for f in facts) + ".")
+    if card.get("colours"):
+        bits.append("Exact colours, measured from the real product; match them and don't exaggerate them: "
+                    + "; ".join(f"{c['part']} {c['hex']} ({c['name']})" for c in card["colours"]) + ".")
     if with_refs:
         bits.append("Close-up reference photos of the real parts, copy them exactly: "
                     + "; ".join(f"{r['tag']} = {r['part']}" for r in with_refs) + ".")
@@ -190,4 +194,70 @@ def gaps(card: dict | None, steps: list[str] | None = None) -> list[str]:
         out.append("No colours in the facts: say the colour of each visible surface (outside, inside, hardware).")
     if not card.get("size"):
         out.append("No outer size: things placed with the product may come out the wrong scale.")
+    out += colour_warnings(card)
+    return out
+
+
+# ---------------------------------------------------------------- colours measured from the real photo
+
+HEX = re.compile(r"#?([0-9a-fA-F]{6})\b")
+LOUD = re.compile(r"\b(gold\w*|champagne|cream\w*|beige|ivory|amber|honey|tan|yellow\w*|bronze)\b", re.I)
+HUES = [(15, "red"), (40, "orange"), (65, "yellow"), (160, "green"), (200, "teal"), (255, "blue"), (290, "purple"),
+        (335, "pink"), (360, "red")]
+
+
+def colour_name(hex_: str) -> str:
+    """Plain words for a colour that don't overstate it: how light, how grey, which way it leans."""
+    import colorsys
+    r, g, b = (int(hex_.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    h, l, s_ = colorsys.rgb_to_hls(r, g, b)
+    light = "very dark" if l < 0.18 else "dark" if l < 0.35 else "mid" if l < 0.6 else "light" if l < 0.82 else "very pale"
+    hue = next(n for lim, n in HUES if h * 360 <= lim)
+    if s_ < 0.04 or l > 0.97 or l < 0.05:
+        return f"{light} neutral grey" if 0.05 <= l <= 0.97 else ("white" if l > 0.97 else "black")
+    if s_ < 0.12:
+        lean = "warm" if h * 360 < 70 or h * 360 > 330 else "cool"
+        return f"{light} {lean} grey, almost no colour"      # no hue word: models overdo it
+    if s_ < 0.3:
+        return f"{light} muted {hue}-grey"
+    return f"{light} {hue}"
+
+
+def parse_colours(v) -> list[dict]:
+    """Lines like 'lid lining = #89817b' -> [{part, hex, name}]."""
+    out = []
+    lines = v.splitlines() if isinstance(v, str) else [f"{c.get('part')} = {c.get('hex')}" if isinstance(c, dict) else str(c) for c in (v or [])]
+    for line in lines[:8]:
+        part, _, val = line.partition("=")
+        m = HEX.search(val or part)
+        if m and part.strip() and val:
+            hx = "#" + m.group(1).lower()
+            out.append({"part": part.strip()[:40], "hex": hx, "name": colour_name(hx)})
+    return out
+
+
+def sample_colour(path, box) -> str:
+    """The average colour inside a box (fractions) of a photo, as #hex."""
+    from PIL import Image
+    im = Image.open(path).convert("RGB")
+    W, H = im.size
+    x0, y0, x1, y1 = box
+    crop = im.crop((int(W * min(x0, x1)), int(H * min(y0, y1)), max(int(W * max(x0, x1)), int(W * min(x0, x1)) + 1),
+                    max(int(H * max(y0, y1)), int(H * min(y0, y1)) + 1)))
+    px = list(crop.getdata())
+    r, g, b = (sum(p[i] for p in px) / len(px) for i in range(3))
+    return "#" + "".join(f"{round(v):02x}" for v in (r, g, b))
+
+
+def colour_warnings(card: dict | None) -> list[str]:
+    """Colour words that image models overdo, used without a measured colour for that part."""
+    if not card:
+        return []
+    measured = " ".join(c["part"].lower() for c in card.get("colours") or [])
+    out = []
+    for f in card.get("facts") or []:
+        m = LOUD.search(f)
+        if m and not any(w in measured for w in re.findall(r"[a-z]+", f.lower()) if len(w) > 3):
+            out.append(f"\"{m.group(0)}\" in \"{f[:60]}\": words like gold, champagne or beige make image models paint "
+                       "far too yellow (a warm-grey lining came out tan, 2026-12-08). Add the colour measured from the photo.")
     return out

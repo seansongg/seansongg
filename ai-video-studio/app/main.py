@@ -1382,6 +1382,7 @@ class ProductReq(BaseModel):
     facts: list[str] = Field(default_factory=list, max_length=20)
     avoid: list[str] = Field(default_factory=list, max_length=20)
     photos: list[ProductPhoto] = Field(default_factory=list, max_length=6)
+    colours: list[str] = Field(default_factory=list, max_length=8)    # "lid lining = #89817b"
 
 
 @app.get("/api/products")
@@ -1677,6 +1678,20 @@ async def quality_backfill():
         store.update_job(j["id"], inputs=json.dumps(inputs))
         done += 1
     return {"checked": done}
+
+
+class ColourReq(BaseModel):
+    box: list[float] = Field(min_length=4, max_length=4)
+
+
+@app.post("/api/assets/{aid}/colour")
+def asset_colour(aid: str, req: ColourReq):
+    """The real colour inside a box of a photo, with plain words for it (free)."""
+    a = assets.get(aid)
+    if a["kind"] != "image":
+        raise HTTPException(400, "Pick a photo.")
+    hx = products.sample_colour(a["path"], req.box)
+    return {"hex": hx, "name": products.colour_name(hx)}
 
 
 @app.get("/api/quality")
