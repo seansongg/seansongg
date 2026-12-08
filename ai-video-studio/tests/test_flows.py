@@ -419,3 +419,29 @@ def test_every_generated_clip_gets_a_motion_check_and_marking_the_product_reruns
     assert j["inputs"]["vcheck_box"] == [0.2, 0.2, 0.8, 0.8]
     assert not any("Mark the product" in c["text"] for c in j["inputs"]["vcheck"]["checks"])
     assert client.post(f"/api/jobs/{jid}/motion-review", json={}).status_code == 400   # no Claude in tests
+
+
+def test_batch_results_come_back_by_ad_name_and_seed_the_next_batch(client, photos):
+    rng = np.random.default_rng(11)
+    img = Image.fromarray(np.kron(rng.integers(0, 255, (8, 8, 3)), np.ones((96, 96, 1))).astype("uint8"))
+    buf = io.BytesIO(); img.save(buf, "PNG")
+    sc = client.post("/api/assets", files={"file": ("s.png", buf.getvalue(), "image/png")}).json()["id"]
+    f = {"product_photo": photos["product"]["id"], "product_name": "grey key box", "scenes": [sc],
+         "hooks": "Your car key, safely offline.\nStop relay theft tonight.", "formats": "Feed 1:1 only", "project_code": "TEST"}
+    run = wait_run(client, client.post("/api/templates/ad_batch/run", json={"fields": f}).json()["id"])
+    rid = run["id"]
+    ads = [o for o in run["outputs"] if (o.get("slot") or "").startswith("ad_")]
+    assert len(ads) == 2 and all(o["ad_name"].startswith(f"TEST-{rid[-6:]}-S1H") for o in ads)
+    z = zipfile.ZipFile(io.BytesIO(client.get(f"/api/runs/{rid}/zip").content))
+    assert {o["ad_name"] + ".jpg" for o in ads} <= set(z.namelist())
+    by_hook = {o["hook_n"]: o["ad_name"] for o in ads}
+    csv_text = ("Ad name,Impressions,Link clicks,Amount spent (USD)\n"
+                f"{by_hook[1]},9000,90,50\n{by_hook[2]},9000,190,50\nSOMETHING-ELSE,100,1,1\n")
+    r = client.post(f"/api/runs/{rid}/results", files={"file": ("report.csv", csv_text.encode(), "text/csv")})
+    assert r.status_code == 200, r.text
+    p = r.json()["perf"]
+    assert p["matched"] == 2 and p["unmatched"] == ["SOMETHING-ELSE"]
+    assert p["by"]["hook"][0]["label"] == "Stop relay theft tonight." and p["by"]["hook"][0]["call"] == "winner"
+    assert p["next"]["hooks"] == "Stop relay theft tonight." and p["next"]["scenes"] == [sc]
+    bad = client.post(f"/api/runs/{rid}/results", files={"file": ("x.csv", b"Ad name,Impressions\nOTHER,10\n", "text/csv")})
+    assert bad.status_code == 400 and "ads.csv" in bad.json()["detail"]

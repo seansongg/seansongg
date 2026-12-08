@@ -231,3 +231,33 @@ def test_motion_check_finds_morphs_jumps_and_flicker_at_the_right_time(tmp_path)
     assert any("Sudden jump" in c["text"] and abs(c["t"] - 2.0) < 0.3 for c in warn("cut"))
     assert (tmp_path / "morph.jpg").exists()
     assert any("Starts on your picture" in c["text"] for c in res["ok"]["checks"])
+
+
+def test_ad_report_parsing_reads_meta_and_korean_exports():
+    from app import perf
+    meta = ("Reporting starts,Ad name,Impressions,Link clicks,Amount spent (USD),Purchases\n"
+            "2026-12-01,TEST-abc123-S1H1-1x1,\"12,000\",120,$45.10,3\n")
+    rows, _ = perf.parse(meta)
+    assert rows == [{"name": "TEST-abc123-S1H1-1x1", "impressions": 12000.0, "clicks": 120.0, "spend": 45.1, "conversions": 3.0}]
+    ko = "광고 이름\t노출\t링크 클릭\t지출 금액 (KRW)\nTEST-abc123-S2H1-9x16\t5,000\t40\t₩30,000\n"
+    rows, _ = perf.parse(ko)
+    assert rows[0]["impressions"] == 5000 and rows[0]["clicks"] == 40 and rows[0]["spend"] == 30000
+
+
+def test_a_winner_is_called_only_with_enough_data():
+    """Results must not crown a headline on a handful of clicks (dummy numbers)."""
+    from app import perf
+    ads = [{"slot": f"ad_{i}", "scene": "a1", "scene_n": 1, "hook_n": h, "hook": f"Hook {h}", "format": "feed_1x1"}
+           for i, h in enumerate((1, 2))]
+    big = {"ad_0": {"impressions": 8000, "clicks": 80, "spend": 40, "conversions": 0},
+           "ad_1": {"impressions": 8000, "clicks": 160, "spend": 40, "conversions": 0}}
+    a = perf.analyse(big, ads)
+    calls = {r["key"]: r["call"] for r in a["by"]["hook"]}
+    assert calls == {"2": "winner", "1": "behind"} and "wins" in " ".join(a["insights"])
+    nb = perf.next_batch(a, {"hooks": "Hook one\nHook two", "scenes": ["a1"]})
+    assert nb["hooks"] == "Hook two" and nb["dropped_hooks"] == ["Hook one"]
+    small = {"ad_0": {"impressions": 300, "clicks": 3, "spend": 2, "conversions": 0},
+             "ad_1": {"impressions": 300, "clicks": 9, "spend": 2, "conversions": 0}}
+    a = perf.analyse(small, ads)
+    assert all(r["call"] == "too early" for r in a["by"]["hook"]) and "too early" in " ".join(a["insights"])
+    assert perf.next_batch(a, {"hooks": "Hook one\nHook two", "scenes": ["a1"]})["hooks"] == "Hook one\nHook two"

@@ -529,6 +529,12 @@
     <header class="inline gap"><div><h2 id="abTitle">Ad batch</h2><p class="sub" id="abSub"></p></div><span class="inline"><a class="btn" id="abZip" download>Download passed ads (ZIP)</a><form method="dialog"><button class="btn ghost">Close</button></form></span></header>
     <p class="err" id="abErr" hidden></p>
     <h3>Ready to post</h3><div class="set-grid ab-grid" id="abReady"></div>
+    <section class="ab-perf">
+      <h3>Results</h3>
+      <p class="sub">Post the ads with the ad names from ads.csv (the image files carry them too). After they run, export the ad report as CSV from Meta, Google or TikTok and bring it back here to see which headline, picture and format won.</p>
+      <label class="btn ghost ab-up">Bring back results (CSV)<input type="file" id="abCsv" accept=".csv,text/csv,.tsv,text/plain" hidden></label>
+      <div id="abPerf"></div>
+    </section>
     <h3 id="abHeldH">Held back</h3><p class="sub">These failed a check. Read why before using one anyway.</p><div class="set-grid ab-grid" id="abHeld"></div>
   </div>
 </dialog>

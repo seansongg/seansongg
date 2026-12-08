@@ -1687,11 +1687,12 @@ function renderBatch() {
   const r = S.ab, f = r.fields, ads = r.outputs.filter(o => (o.slot || '').startsWith('ad_')), held = f._held || [];
   $('abSub').textContent = `${ads.length} ready · ${held.length} held back` + ((f._dropped_scenes || []).length ? ` · ${f._dropped_scenes.length} scene(s) left out` : '');
   $('abZip').href = `/api/runs/${r.id}/zip`;
-  const card = (o, isHeld) => `<figure><img src="${esc(o.url)}" alt=""><figcaption>${esc(o.label)}<br><span class="sub">“${esc(o.hook || '')}”</span></figcaption>
+  const card = (o, isHeld) => `<figure><img src="${esc(o.url)}" alt=""><figcaption>${esc(o.label)}<br><span class="sub">“${esc(o.hook || '')}”</span>${o.ad_name && !isHeld ? `<br><code class="adname">${esc(o.ad_name)}</code>` : ''}</figcaption>
     ${isHeld ? `<ul>${o.reasons.map(x => `<li>${esc(x)}</li>`).join('')}</ul><button type="button" class="btn ghost ab-use" data-slot="${esc(o.slot)}">Use anyway</button>`
       : `<button type="button" class="linkbtn ab-hold" data-slot="${esc(o.slot)}">Take out</button>`}</figure>`;
   $('abReady').innerHTML = ads.map(o => card(o, false)).join('') || '<p class="sub">None passed every check.</p>';
   $('abHeld').innerHTML = held.map(o => card(o, true)).join('') || '<p class="sub">Nothing held back.</p>';
+  renderPerf(r.perf);
   $('abHeldH').hidden = !held.length && false;
 }
 $('abDlg').addEventListener('click', async e => {
@@ -1830,4 +1831,44 @@ $('mmClaude').onclick = async () => {
   catch (x) { $('mmErr').textContent = x.message; $('mmErr').hidden = false; }
   finally { $('mmClaude').disabled = false; $('mmClaude').textContent = 'Check the frames with Claude · ~$0.08'; }
 };
+
+/* ---------- ad results: what won, and the next batch ---------- */
+const CALL_L = { winner: 'Winner', behind: 'Behind', close: 'Neck and neck', 'too early': 'Too early' };
+const DIM_L = { hook: 'Headlines', scene: 'Pictures', format: 'Formats' };
+function renderPerf(p) {
+  if (!p) { $('abPerf').innerHTML = ''; return; }
+  if (p.error) { $('abPerf').innerHTML = `<p class="err">${esc(p.error)}</p>`; return; }
+  const pctv = v => v == null ? '–' : (v * 100).toFixed(2) + '%';
+  const max = Math.max(...Object.values(p.by).flat().map(r => r.rate || 0), 1e-9);
+  $('abPerf').innerHTML = `<p class="sub">${p.matched} ad(s) matched from ${p.rows} row(s) · compared on ${esc(p.metric)} · ${Math.round(p.totals.impressions).toLocaleString()} impressions${p.unmatched.length ? ` · ${p.unmatched.length} row(s) not from this batch` : ''}</p>
+    <ul class="notes">${p.insights.map(t => `<li class="n-ok"><b>Learned</b>${esc(t)}</li>`).join('')}</ul>
+    ${Object.entries(p.by).map(([dim, rows]) => `<h4>${esc(DIM_L[dim] || dim)}</h4><table class="perf"><thead><tr><th></th><th>Rate</th><th></th><th>Impressions</th><th>Clicks</th><th>Spend</th><th>Chance best</th><th></th></tr></thead><tbody>
+      ${rows.map(r => `<tr class="c-${r.call.replace(' ', '-')}"><td>${esc(r.label)}</td><td>${pctv(r.rate)}</td><td><i class="q-bar" style="width:${Math.round((r.rate || 0) / max * 80)}px"></i></td><td>${Math.round(r.impressions).toLocaleString()}</td><td>${Math.round(r.clicks).toLocaleString()}</td><td>${r.spend.toLocaleString()}</td><td>${Math.round(r.p_best * 100)}%</td><td><b>${esc(CALL_L[r.call] || r.call)}</b></td></tr>`).join('')}</tbody></table>`).join('')}
+    <p class="inline gap"><button type="button" class="btn" id="abNext">Make the next batch from these results</button>${(p.next.dropped_hooks || []).length ? `<span class="sub">Leaves out: ${p.next.dropped_hooks.map(h => '“' + esc(h) + '”').join(', ')}</span>` : ''}</p>`;
+}
+$('abCsv').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  $('abErr').hidden = true;
+  const fd = new FormData(); fd.append('file', f);
+  try { S.ab = await api(`/api/runs/${S.ab.id}/results`, { method: 'POST', body: fd }); renderBatch(); }
+  catch (x) { $('abErr').textContent = x.message; $('abErr').hidden = false; }
+  e.target.value = '';
+});
+$('abPerf').addEventListener('click', async e => {
+  if (e.target.id !== 'abNext') return;
+  const n = S.ab.perf.next;
+  $('abDlg').close();
+  pickTpl('ad_batch');
+  const set = (id, v) => { const el = $('tplFields').querySelector(`[data-id="${id}"]`); if (!el || v == null) return; if (el.type === 'checkbox') el.checked = !!v; else el.value = v; };
+  for (const k of ['product_name', 'hooks', 'ad_sub', 'ad_cta', 'ad_offer', 'formats', 'include_plain']) set(k, n[k]);
+  if (n.product_card) set('product_card', n.product_card);
+  if (n.product_photo) {
+    S.tplVals.product_photo = n.product_photo;
+    const drop = $('tplFields').querySelector('.tf[data-id="product_photo"] .tf-name'); if (drop) drop.textContent = 'From the last batch';
+  }
+  await loadScenePick();
+  for (const cb of $('tplFields').querySelectorAll('.scene-pick input')) cb.checked = (n.scenes || []).includes(cb.value);
+  tplQuote();
+  document.querySelector('[data-sec="words"]')?.scrollIntoView({ behavior: 'smooth' });
+});
 }

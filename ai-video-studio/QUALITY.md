@@ -33,6 +33,12 @@ made from, sudden jumps, flicker, and, once the product is marked on the first f
 keeps its shape from moment to moment. Problems are listed with the second they happen; a contact sheet of
 the moments goes with it, and Claude can check that sheet against the lessons (about $0.08).
 
+## Ad results
+Batch ads are named for what they are (project, run, picture, headline, format), in ads.csv and as the image
+file names. An ad report (CSV from Meta, Google or TikTok, English or Korean columns) comes back by those
+names; headlines, pictures and formats are compared, and a winner is called only with at least 1,000
+impressions per option and a 95% chance of being best. The next batch starts from the winners.
+
 ## Measuring it
 **Quality** (top of the app) counts every picture made, fixed, undone, reported or checked: usable on the first
 try, usable in the end, tries and fixes per picture, credits per usable picture, the commonest mistakes and how

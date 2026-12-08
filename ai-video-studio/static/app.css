@@ -624,3 +624,13 @@ dialog.phone .lk-stage img{width:400px;height:400px;max-width:100%;object-fit:co
 
 .motion{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
 .motion h3{font-size:14px;margin:0 0 6px}
+
+.ab-perf{border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.ab-up{display:inline-block;cursor:pointer}
+table.perf{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:8px}
+table.perf th{font-weight:500;color:var(--muted);text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)}
+table.perf td{padding:5px 6px;border-bottom:1px solid var(--line)}
+table.perf tr.c-winner td{color:#4cc37d}
+table.perf tr.c-behind td{opacity:.6}
+.ab-perf h4{margin:10px 0 4px;font-size:13px}
+code.adname{font-size:11px;user-select:all}

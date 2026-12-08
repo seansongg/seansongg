@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 import tempfile
 from pathlib import Path
 
-from . import aplus, assets, lessons, listing, products, regions, review, social, store, metrics
+from . import aplus, assets, perf, lessons, listing, products, regions, review, social, store, metrics
 from .providers.audio import DUB_LANGS
 
 ACT: dict = {}            # name -> async callable, filled by bind()
@@ -565,7 +565,8 @@ def build_ad_batch(run: dict) -> dict:
                 reasons = [c["text"] for c in allc if c.get("level") in ("warn", "block")]
                 label = f"{'Scene ' + str(si + 1) if aid else 'Brand colour'} · Hook {hi + 1} · {social.FORMATS[fmt]['label']}"
                 slot = f"ad_{n:02d}"
-                meta = {"scene": aid, "scene_n": si + 1, "hook_n": hi + 1, "hook": hook, "format": fmt}
+                meta = {"scene": aid, "scene_n": si + 1, "hook_n": hi + 1, "hook": hook, "format": fmt,
+                        "ad_name": perf.ad_name(f.get("project_code", ""), run["id"], si + 1, hi + 1, fmt)}
                 if reasons:
                     fd, tmp = tempfile.mkstemp(suffix=".jpg")
                     os.close(fd)
@@ -624,7 +625,7 @@ def ad_batch_use(rid: str, slot: str) -> dict:
         run["fields"]["_held"] = [x for x in held if x["slot"] != slot]
         run["outputs"].append({"label": h["label"], "url": h["url"], "job": None, "slot": slot, "asset": h["asset"],
                                "checks": [{"level": "warn", "text": "Used although: " + r} for r in h["reasons"]],
-                               **{k: h[k] for k in ("scene", "scene_n", "hook_n", "hook", "format")}})
+                               **{k: h.get(k) for k in ("scene", "scene_n", "hook_n", "hook", "format", "ad_name")}})
         run["outputs"] = sorted(run["outputs"], key=lambda o: o.get("slot") or "")
         _save(run)
     return get_run(rid)
@@ -640,9 +641,41 @@ def ad_batch_hold(rid: str, slot: str, why: str = "") -> dict:
         run["outputs"] = [x for x in run["outputs"] if x.get("slot") != slot]
         run["fields"].setdefault("_held", []).append({"slot": slot, "label": o["label"], "asset": o["asset"], "url": o["url"],
                                                       "reasons": [why or "Taken out by hand"],
-                                                      **{k: o.get(k) for k in ("scene", "scene_n", "hook_n", "hook", "format")}})
+                                                      **{k: o.get(k) for k in ("scene", "scene_n", "hook_n", "hook", "format", "ad_name")}})
         _save(run)
     return get_run(rid)
+
+
+def batch_file(o: dict) -> str:
+    """The file name of a batch ad in the ZIP: its ad name, so the platform report can be matched back."""
+    return f"{o.get('ad_name') or o['slot']}.jpg"
+
+
+def import_results(rid: str, text: str) -> dict:
+    """Read an ad report (CSV from Meta, Google or TikTok), match it to this batch's ads and compare. Free."""
+    rows, notes = perf.parse(text)
+    with _run_lock(rid):
+        run = get_run(rid)
+        if run["recipe"] != "ad_batch":
+            raise ValueError("Results go on an ad batch.")
+        ads = [o for o in run["outputs"] if (o.get("slot") or "").startswith("ad_")]
+        got, unmatched = perf.match(rows, rid, ads)
+        if not got:
+            raise ValueError("None of the rows match this batch. Name each ad (or its image) with the ad name from "
+                             "ads.csv, e.g. " + (ads[0].get("ad_name") or "") + ".")
+        run["fields"]["_perf"] = {"results": got, "rows": len(rows), "matched": len(got), "unmatched": unmatched[:20],
+                                  "notes": notes}
+        _save(run)
+    return get_run(rid)
+
+
+def perf_view(run: dict) -> dict | None:
+    p = (run.get("fields") or {}).get("_perf")
+    if not p:
+        return None
+    ads = [o for o in run["outputs"] if (o.get("slot") or "").startswith("ad_")]
+    a = perf.analyse(p["results"], ads)
+    return {**{k: p[k] for k in ("rows", "matched", "unmatched", "notes")}, **a, "next": perf.next_batch(a, run["fields"])}
 
 
 def ad_batch_manifest(run: dict) -> str:
@@ -651,12 +684,10 @@ def ad_batch_manifest(run: dict) -> str:
     import io as _io
     buf = _io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["file", "scene", "hook", "headline", "format"])
-    n = 0
+    w.writerow(["file", "ad_name", "scene", "hook", "headline", "format"])
     for o in run["outputs"]:
         if (o.get("slot") or "").startswith("ad_") and o.get("asset"):
-            n += 1
-            w.writerow([f"{n:02d}_{o['slot']}.jpg", o.get("scene_n"), o.get("hook_n"), o.get("hook"), o.get("format")])
+            w.writerow([batch_file(o), o.get("ad_name"), o.get("scene_n"), o.get("hook_n"), o.get("hook"), o.get("format")])
     return buf.getvalue()
 
 
@@ -1077,6 +1108,11 @@ def get_run(rid: str) -> dict:
     except Exception:  # noqa: BLE001
         d["card_gaps"] = []
     d["set_review"] = _set_review_view(d["fields"] or {})
+    if d.get("recipe") == "ad_batch":
+        try:
+            d["perf"] = perf_view(d)
+        except Exception as e:  # noqa: BLE001
+            d["perf"] = {"error": str(e)[:200]}
     ads = {}
     for x in (d["fields"] or {}).get("_ad_scenes") or []:
         try:

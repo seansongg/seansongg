@@ -1400,6 +1400,26 @@ async def run_report_scene(rid: str, key: str, req: ReportReq):
     return {"lesson": item, "run": recipes.get_run(rid)}
 
 
+@app.post("/api/runs/{rid}/results")
+async def batch_results(rid: str, file: UploadFile = File(...)):
+    """Bring back an ad report (CSV) to see which headline, picture and format won. Free."""
+    _run_or_404(rid)
+    raw = await file.read()
+    if len(raw) > 5_000_000:
+        raise HTTPException(400, "That file is too big for an ad report.")
+    encs = ("utf-16",) if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else ("utf-8-sig", "cp949", "latin-1")
+    for enc in encs:          # Excel saves Korean CSV as cp949 or UTF-16
+        try:
+            text = raw.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    try:
+        return recipes.import_results(rid, text)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 class HoldReq(BaseModel):
     why: str = Field("", max_length=200)
 
@@ -1612,7 +1632,8 @@ def run_zip(rid: str):
             if o.get("slot") and o.get("asset"):
                 n += 1
                 src = Path(assets.get(o["asset"])["path"])
-                z.write(src, f"{n:02d}_{o['slot']}{src.suffix if src.suffix in ('.txt', '.png') else '.jpg'}")
+                z.write(src, recipes.batch_file(o) if run.get("recipe") == "ad_batch" and o["slot"].startswith("ad_")
+                        else f"{n:02d}_{o['slot']}{src.suffix if src.suffix in ('.txt', '.png') else '.jpg'}")
         if run.get("recipe") == "ad_batch":
             z.writestr("ads.csv", recipes.ad_batch_manifest(run))
     buf.seek(0)
