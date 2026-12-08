@@ -496,7 +496,7 @@ def test_storyboard_spends_video_only_on_approved_stills_and_joins_the_picked_cl
     assert client.get(f"/api/runs/{rid}/animate/quote?shot=0").json()["shots"] == [1]
     # shot 2: a new still, approve it, animate, pick
     before = len(client.get(f"/api/runs/{rid}").json()["fields"]["_shots"][1]["takes"])
-    monkeypatch.setattr(recipes.regions, "near_copy", lambda a, b, limit=15.0: True)   # looks like the old still
+    monkeypatch.setattr(recipes.regions, "near_copy", lambda a, b, limit=15.0: limit > 4.0)   # alike, not an echo
     keys = client.post(f"/api/runs/{rid}/shots/1/keyframes", json={"count": 1})
     assert keys.status_code == 200
     takes = wait_until(lambda: (lambda x: x if not (x["fields"].get("_kbusy") or {}).get("1") else None)(client.get(f"/api/runs/{rid}").json()))
