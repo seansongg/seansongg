@@ -1,0 +1,176 @@
+"""A clip from a still with a camera move, made on this computer: no credits, and the product can't change.
+
+AI video redraws every frame, so products melt and hands misbehave (2026-12-08). Here nothing is redrawn: the
+approved still is moved like a camera on a slider (push in, pull back, slide, tilt, a little handheld sway),
+with sub-pixel motion and eased starts and ends, so it reads as a calm product shot. When the product is marked
+on the still, the move centres on it and never cuts it off. Nothing in the picture moves by itself, so it
+suits calm shots; for real motion (light, a hand) use a video model.
+"""
+import asyncio
+import math
+import subprocess
+import time
+import uuid
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from ..config import OUTPUTS
+from .base import Estimate, PollResult, Provider
+
+FPS = 24
+MARGIN = 0.06            # space kept around the product inside the frame, as a share of the frame
+MOVES = {                # camera preset -> (start zoom, end zoom, direction x, direction y, sway)
+    "Static": (1.0, 1.03, 0, 0, 0),           # a slow breath, so it isn't a frozen frame
+    "Push in": (1.0, 1.18, 0, 0, 0),
+    "Pull back": (1.18, 1.0, 0, 0, 0),
+    "Slide sideways": (1.12, 1.12, 1, 0, 0),
+    "Orbit left": (1.08, 1.12, -1, 0, 0),
+    "Orbit right": (1.08, 1.12, 1, 0, 0),
+    "Tilt up": (1.12, 1.12, 0, -1, 0),
+    "Handheld": (1.08, 1.08, 0, 0, 1),
+}
+_tasks: dict[str, dict] = {}
+
+
+def _ease(t: float) -> float:
+    return t * t * (3 - 2 * t)
+
+
+def _size(ratio: str) -> tuple[int, int]:
+    a, _, b = (ratio or "720:1280").partition(":")
+    try:
+        w, h = int(a), int(b)
+    except ValueError:
+        w, h = 720, 1280
+    return w - w % 2, h - h % 2
+
+
+def _range(c_img: float, win: float, b0: float | None, b1: float | None, margin: float) -> tuple[float, float]:
+    """Where a window's centre may go on one axis: inside the still and, if known, keeping the product whole."""
+    lo, hi = win / 2, c_img - win / 2
+    if b0 is not None and b1 - b0 + 2 * margin <= win:
+        lo, hi = max(lo, b1 + margin - win / 2), min(hi, b0 - margin + win / 2)
+    return (lo, hi) if lo <= hi else ((lo + hi) / 2, (lo + hi) / 2)
+
+
+def plan(img_w: int, img_h: int, out_w: int, out_h: int, camera: str, n: int, box=None) -> tuple[list, str]:
+    """Window (centre x, centre y, width) on the still for each frame, and a note when the move had to change.
+    The window keeps the output's shape, stays inside the still and, when the product is known, keeps it whole
+    with a margin. Pans travel across the room there actually is (clamping each frame made the camera stall at
+    an edge, 2026-12-08)."""
+    aspect = out_w / out_h
+    base_w = min(img_w, img_h * aspect)                  # the biggest window of the output's shape
+    z0, z1, dx, dy, sway = MOVES.get(camera, MOVES["Static"])
+    note = ""
+    if box:
+        bx0, by0, bx1, by1 = box[0] * img_w, box[1] * img_h, box[2] * img_w, box[3] * img_h
+        need_w = max((bx1 - bx0) / (1 - 2 * MARGIN), (by1 - by0) / (1 - 2 * MARGIN) * aspect)
+        zmax = max(1.0, base_w / need_w)                 # zooming further would cut the product
+        if max(z0, z1) > zmax + 1e-6:
+            note = "The product fills the frame, so the camera moves less than usual to keep it whole."
+        z0, z1 = min(z0, zmax), min(z1, zmax)
+        tx, ty = (bx0 + bx1) / 2, (by0 + by1) / 2
+    else:
+        bx0 = by0 = bx1 = by1 = None
+        tx, ty = img_w / 2, img_h / 2
+
+    def ranges(z):
+        ww, wh = base_w / z, base_w / z / aspect
+        return ww, wh, _range(img_w, ww, bx0, bx1, MARGIN * ww), _range(img_h, wh, by0, by1, MARGIN * wh)
+
+    if dx or dy:                                         # a pan needs room; without it, push in instead
+        _, _, (lx, hx), (ly, hy) = ranges(max(z0, z1))
+        room = (hx - lx) if dx else (hy - ly)
+        if room < 0.02 * (img_w if dx else img_h):
+            note = ("There's no room to " + ("slide" if dx else "tilt") + " without cutting the product, so the camera "
+                    "pushes in instead.")
+            z0, z1, dx, dy = MOVES["Push in"][0], min(MOVES["Push in"][1], z1 if box else 1.18), 0, 0
+            if box:
+                z1 = min(1.18, max(1.0, base_w / need_w))
+    out = []
+    for i in range(n):
+        t = _ease(i / max(1, n - 1))
+        z = z0 + (z1 - z0) * t
+        ww, wh, (lx, hx), (ly, hy) = ranges(z)
+
+        def along(lo, hi, target, d, span):
+            if not d or hi - lo < 1e-6:
+                return min(max(target, lo), hi)
+            w = min(1.0, span / (hi - lo))               # travel at most `span` pixels
+            f0 = min(max((target - lo) / (hi - lo), 0.0), 1.0)
+            a = min(max(f0 - w / 2, 0.0), 1.0 - w)
+            f = a + w * (t if d > 0 else 1 - t)
+            return lo + f * (hi - lo)
+        cx = along(lx, hx, tx, dx, 0.10 * img_w)
+        cy = along(ly, hy, ty, dy, 0.08 * img_h)
+        if sway:
+            s = i / FPS
+            cx += 0.006 * img_w * (math.sin(2 * math.pi * 0.31 * s) + 0.5 * math.sin(2 * math.pi * 0.73 * s + 1))
+            cy += 0.005 * img_h * (math.sin(2 * math.pi * 0.23 * s + 2) + 0.5 * math.sin(2 * math.pi * 0.61 * s))
+            cx, cy = min(max(cx, lx), hx), min(max(cy, ly), hy)
+        out.append((cx, cy, ww))
+    return out, note
+
+
+def render(image: Path, out: Path, ratio: str, seconds: float, camera: str, box=None) -> str:
+    """Write the clip; returns a note when the move had to change to keep the product whole."""
+    img = cv2.imread(str(image), cv2.IMREAD_COLOR)
+    if img is None:
+        raise ValueError("Can't read the still.")
+    h, w = img.shape[:2]
+    ow, oh = _size(ratio)
+    n = max(2, round(seconds * FPS))
+    enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{ow}x{oh}",
+                            "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-crf", "17", "-preset", "medium",
+                            "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out)],
+                           stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        frames, note = plan(w, h, ow, oh, camera, n, box)
+        for cx, cy, ww in frames:
+            s = ow / ww                                   # still pixels -> output pixels, sub-pixel exact
+            m = np.float32([[s, 0, ow / 2 - cx * s], [0, s, oh / 2 - cy * s]])
+            enc.stdin.write(cv2.warpAffine(img, m, (ow, oh), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT).tobytes())
+    finally:
+        enc.stdin.close()
+        err = enc.stderr.read().decode(errors="replace")
+        enc.wait()
+    if enc.returncode:
+        raise RuntimeError(f"Making the clip failed: {err[-300:]}")
+    return note
+
+
+class StillMoveProvider(Provider):
+    id = "still"
+    name = "Camera move on the still (free, made here)"
+    model = "still-move"
+    tasks = {"image_to_video"}
+
+    def options(self) -> dict:
+        return {"image_to_video": {"durations": list(range(2, 16)), "audio": False,
+                                   "ratios": ["720:1280", "1280:720", "960:960", "832:1104", "1104:832", "1080:1920", "1920:1080"]}}
+
+    def check(self, task_type, params):
+        if not 2 <= int(params.get("duration") or 0) <= 15:
+            raise ValueError("A camera move on a still runs 2 to 15 seconds.")
+
+    def estimate(self, task_type, params, inputs):
+        return Estimate(params.get("duration") or 5, 0, 0, "Free: the still is moved like a camera on this computer.")
+
+    async def submit(self, job):
+        from .. import review
+        inp, p = job["inputs"], job["params"]
+        box = inp.get("vcheck_box") or review.marked_box(inp.get("asset"))
+        out = OUTPUTS / f"still_{job['id']}_{uuid.uuid4().hex[:6]}.mp4"
+        note = await asyncio.to_thread(render, Path(inp["image"]), out, p.get("ratio") or "720:1280",
+                                       float(p.get("duration") or 5), p.get("camera") or "Static", box)
+        tid = "still_" + job["id"]
+        _tasks[tid] = {"output": str(out), "at": time.time(), "note": note}
+        return tid
+
+    async def poll(self, task_id):
+        t = _tasks.get(task_id)
+        if not t:
+            return PollResult(status="failed", error="The clip was lost after a restart; make it again (free).")
+        return PollResult(status="succeeded", progress=1, output=t["output"], credits=0, error=t["note"] or None)

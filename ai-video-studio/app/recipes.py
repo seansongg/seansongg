@@ -856,10 +856,18 @@ def _animate_plan(run: dict, only: list[int] | None = None) -> list[int]:
     return [i for i, sh in enumerate(shots) if sh["approved"] and not sh["videos"]]
 
 
+FREE_WHY = ("Free: the approved still is moved like a camera, so the product can't change; nothing in the picture "
+            "moves by itself.")
+
+
 def _shot_route(f: dict, sh: dict) -> dict:
     """The model for one shot, chosen from what it needs (app/router.py). Falls back to the default model."""
     secs = int(f.get("shot_seconds") or 5)
     ratio, _ = SHOT_RATIOS.get(f.get("ratio") or "Vertical 9:16", SHOT_RATIOS["Vertical 9:16"])
+    if f.get("video_priority") == "free":       # the approved still, moved like a camera here: no credits
+        o = {"provider": "still", "name": "Camera move on the still (free, made here)", "model": "still-move",
+             "seconds": secs, "ratio": ratio, "audio": False, "credits": 0}
+        return {"pick": o, "runner_up": None, "why": FREE_WHY, "why_parts": [FREE_WHY]}
     if "route" in ACT:
         return ACT["route"](sh["text"], sh["camera"], secs, ratio, f.get("video_priority") or "balanced")
     per = ACT["video_credits"](secs) if "video_credits" in ACT else secs * 12
@@ -909,7 +917,7 @@ async def animate(rid: str, takes: int = 1, only: list[int] | None = None, compa
     if priority:
         with _run_lock(rid):
             run = get_run(rid)
-            run["fields"]["video_priority"] = priority if priority in ("balanced", "cheapest", "best") else "balanced"
+            run["fields"]["video_priority"] = priority if priority in ("balanced", "cheapest", "best", "free") else "balanced"
             _save(run)
         f = run["fields"]
     q = animate_quote(rid, takes, only, compare)
@@ -949,6 +957,7 @@ def _refresh_videos(d: dict) -> None:
                 v["thumb"] = f"/files/outputs/{j['inputs']['thumb']}" if j["inputs"].get("thumb") else None
                 v["vcheck"] = j["inputs"].get("vcheck")
                 v["person_verdict"] = j["inputs"].get("person_verdict")
+                v["note"] = j["inputs"].get("note")
                 v["sheet"] = f"/files/outputs/{j['inputs']['vcheck_sheet']}" if j["inputs"].get("vcheck_sheet") else None
         done = [v for v in sh["videos"] if v["status"] == "done"]
         if not sh.get("video") and len(done) == 1 and (done[0].get("vcheck") or {}).get("verdict") != "warn" \

@@ -152,7 +152,7 @@ async def poll(job: dict) -> None:
     usd = round(credits * RUNWAY["usd_per_credit"], 2) if billed and credits else 0
     if res.status == "succeeded":
         name, extra = await _finish(job, res.output)
-        inputs = {**job["inputs"], **extra}
+        inputs = {**job["inputs"], **extra, **({"note": res.error} if res.error else {})}   # a note, not a failure
         store.update_job(job["id"], status="succeeded", progress=1, output_path=name, inputs=json.dumps(inputs))
         if job["task_type"] == "tts" and job["inputs"].get("localise"):
             try:

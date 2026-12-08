@@ -532,3 +532,34 @@ def test_priorities_and_fitting_length_and_frame():
     assert PROVIDERS["veo"].fit_duration(5) == 6 and PROVIDERS["kling3"].fit_ratio("image_to_video", "720:1280") == "1080:1920"
     veo = next(o for o in safe["options"] + cheap["options"] if o["model"] == "veo3.1")
     assert "makes 6 s instead of 5 s" in " ".join(veo["notes"])
+
+
+def test_a_camera_move_on_a_still_keeps_the_product_whole_and_really_moves():
+    """The free way to a film: no redrawing, so the product can't melt. Clamping every frame first made slides and
+    tilts stall at an edge (2026-12-08): each move must travel, and the product must stay inside every frame."""
+    from app.providers import still
+    box = [0.196, 0.524, 0.75, 0.676]                     # a real marked box on a 768x1376 still
+    W, H = 768, 1376
+    bx0, by0, bx1, by1 = box[0] * W, box[1] * H, box[2] * W, box[3] * H
+    for cam in still.MOVES:
+        frames, note = still.plan(W, H, 720, 1280, cam, 120, box)
+        for cx, cy, ww in frames:
+            wh = ww * 1280 / 720
+            assert cx - ww / 2 >= -0.5 and cx + ww / 2 <= W + 0.5 and cy - wh / 2 >= -0.5 and cy + wh / 2 <= H + 0.5, cam
+            assert cx - ww / 2 <= bx0 and cx + ww / 2 >= bx1 and cy - wh / 2 <= by0 and cy + wh / 2 >= by1, cam
+        travel = max(abs(frames[-1][0] - frames[0][0]), abs(frames[-1][1] - frames[0][1]), abs(frames[-1][2] - frames[0][2]))
+        if cam != "Handheld":
+            assert travel > 0.02 * W, (cam, travel)
+    full = still.plan(W, H, 720, 1280, "Slide sideways", 60, [0.01, 0.3, 0.99, 0.7])
+    assert "pushes in instead" in full[1] or "moves less" in full[1]
+
+
+def test_a_camera_move_clip_is_rendered_at_the_asked_shape_and_length(tmp_path):
+    from app import media
+    from app.providers import still
+    im = Image.new("RGB", (768, 1376), (230, 225, 220))
+    ImageDraw.Draw(im).rectangle([150, 720, 576, 930], fill=(120, 120, 125))
+    im.save(tmp_path / "s.png")
+    still.render(tmp_path / "s.png", tmp_path / "c.mp4", "720:1280", 3, "Push in", [0.196, 0.524, 0.75, 0.676])
+    m = media.probe(tmp_path / "c.mp4")
+    assert (m["width"], m["height"]) == (720, 1280) and abs(m["seconds"] - 3) < 0.15

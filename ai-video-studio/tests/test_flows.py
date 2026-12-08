@@ -791,3 +791,19 @@ def test_a_persons_word_on_a_clip_beats_the_motion_check_in_what_the_studio_lear
     from app import router
     assert not router.read_need("Close view of the closed box on the open console").hands
     assert router.read_need("A man's hand places the key in the open box").hands
+
+
+def test_a_storyboard_can_be_animated_for_free_with_camera_moves_on_the_stills(client, photos):
+    """Without paying for AI video: each approved still becomes a clip by moving it like a camera (0 credits)."""
+    f = {"product_photo": photos["product"]["id"], "product_name": "grey key box", "project_code": "TEST",
+         "shots": "The box on a console // Push in", "shot_seconds": "3"}
+    rid = wait_run(client, client.post("/api/templates/storyboard_film/run", json={"fields": f}).json()["id"])["id"]
+    client.post(f"/api/runs/{rid}/shots/0", json={"approve": True})
+    q = client.get(f"/api/runs/{rid}/animate/quote", params={"priority": "free"}).json()
+    assert q["credits"] == 0 and q["plan"][0]["model"].startswith("Camera move on the still")
+    client.post(f"/api/runs/{rid}/animate", json={"takes": 1, "priority": "free"})
+    run = wait_until(lambda: (lambda x: x if all(v["status"] == "done" for v in x["fields"]["_shots"][0]["videos"]) else None)(
+        client.get(f"/api/runs/{rid}").json()), 120)
+    v = run["fields"]["_shots"][0]["videos"][0]
+    j = store.get_job(v["job"])
+    assert j["provider"] == "still" and j["est_credits"] == 0 and v["vcheck"]["verdict"]

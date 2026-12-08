@@ -1952,7 +1952,7 @@ async function renderStoryboard() {
         <div class="sb-vids">${vids.map((v, n) => v.status === 'done'
           ? `<figure class="${v.job === sh.video ? 'on' : ''}"><video src="${esc(v.url)}" muted loop playsinline preload="metadata" onmouseenter="this.play()" onmouseleave="this.pause()"></video>
               <span class="rv ${v.vcheck?.verdict === 'warn' ? 'fail' : v.vcheck?.verdict === 'check' ? 'diff' : 'pass'}">${v.vcheck?.verdict === 'warn' ? 'Motion problem' : v.vcheck?.verdict === 'check' ? 'Worth a look' : 'No glitches'}</span>
-              <small class="sb-model">${esc(v.model || '')}</small>
+              <small class="sb-model">${esc(v.model || '')}</small>${v.note ? `<small class="n-check">${esc(v.note)}</small>` : ''}
               <small>${esc((v.vcheck?.checks || []).filter(c => c.level === 'warn' || c.level === 'check').map(c => c.text).join(' ') || '')}</small>
               ${v.person_verdict ? `<small class="${v.person_verdict.ok ? 'n-ok' : 'n-warn'}"><span>${v.person_verdict.ok ? 'You said it looks right' : 'You said: something is wrong'}</span>${v.person_verdict.note ? ` · <span>${esc(v.person_verdict.note)}</span>` : ''}</small>` : ''}
               <button type="button" class="btn ${v.job === sh.video ? '' : 'ghost'} sb-vid" data-i="${i}" data-j="${esc(v.job)}">${v.job === sh.video ? 'Picked' : 'Use this clip'}</button>${v.sheet ? ` <a class="linkbtn" href="${esc(v.sheet)}" target="_blank" rel="noopener">Frames</a>` : ''}

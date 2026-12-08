@@ -88,6 +88,13 @@ People don't know the models, so on Auto the studio picks one per shot (`app/rou
 - Models (via Runway, formats read from the API's own validation errors, no paid calls): Gen-4.5, Veo 3.1,
   Veo 3.1 Fast, Kling 3.0 Pro, Kling 4.
 
+## Free clips from stills
+"Free: camera move on the still" (storyboard Model choice, or the model list when animating one picture) moves
+the approved still like a camera on a slider: push in, pull back, slide, tilt, a little handheld sway. Nothing is
+redrawn, so the product can't change, and it costs no credits. With the product marked, the move centres on it
+and keeps it whole with a margin in every frame; when there's no room for a slide or tilt, it pushes in instead
+and says so. Nothing in the picture moves by itself, so it suits calm shots.
+
 ## Measuring it
 **Quality** (top of the app) counts every picture made, fixed, undone, reported or checked: usable on the first
 try, usable in the end, tries and fixes per picture, credits per usable picture, the commonest mistakes and how

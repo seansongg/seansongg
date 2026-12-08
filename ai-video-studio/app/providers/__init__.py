@@ -9,10 +9,12 @@ from .images import IMAGE_PROVIDERS
 from .kling import KlingProvider
 from .mock import MockProvider
 from .runway import RunwayProvider
+from .still import StillMoveProvider
 
 PROVIDERS: dict[str, Provider] = {
     p.id: p for p in (KlingProvider(), RunwayProvider(), GeminiEditProvider(), Gen45Provider(),
-                      VeoProvider(), VeoFastProvider(), Kling3Provider(), Kling4VideoProvider(), AlephProvider(), VideoUpscale(), FrameRate(), *IMAGE_PROVIDERS, *AUDIO_PROVIDERS, MockProvider())
+                      VeoProvider(), VeoFastProvider(), Kling3Provider(), Kling4VideoProvider(), AlephProvider(), VideoUpscale(), FrameRate(), *IMAGE_PROVIDERS, *AUDIO_PROVIDERS,
+                      StillMoveProvider(), MockProvider())
 }
 
 
