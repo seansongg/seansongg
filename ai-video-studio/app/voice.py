@@ -318,3 +318,27 @@ def translate(text: str, langs: list[str], seconds: float, keep: list[str] | Non
         raise RuntimeError("The translator declined this script.")
     data = json.loads(next((b.text for b in resp.content if b.type == "text"), "{}"))
     return [v for v in data.get("versions", []) if v.get("lang") in langs and v.get("script", "").strip()]
+
+
+# Voice tones: the same recording, shaped on this computer (free). "close": calm, near the microphone, almost a
+# whisper; asked for as "calm, close, whispering" on the British female narrator (2026-12-08).
+TONES = {
+    "close": ("highpass=f=70,"
+              "equalizer=f=180:t=q:w=1.0:g=2.5,"       # body: closer to the mic (proximity effect)
+              "equalizer=f=450:t=q:w=1.2:g=-2,"        # less boxiness
+              "deesser=i=0.5:m=0.5:f=0.45,"            # soften the s sounds that a close voice exaggerates
+              "equalizer=f=3500:t=q:w=1.5:g=-1.5,"     # less edge, more intimate
+              "highshelf=f=9000:g=3,"                  # breath and air
+              "acompressor=threshold=0.08:ratio=3:attack=8:release=120:makeup=2,"
+              "aecho=0.8:0.5:18:0.12"),                # a small, close room, not a hall
+}
+MUSIC_UNDER = {"close": 0.22}                          # music sits further back under a close voice
+
+
+def tone(src: Path, out: Path, name: str) -> Path:
+    """Shape a voice recording with a named tone; returns the new file."""
+    if name not in TONES:
+        raise ValueError(f"Unknown voice tone: {name}.")
+    subprocess.run(FF + ["-i", str(src), "-af", TONES[name], "-c:a", "libmp3lame", "-q:a", "2", str(out)],
+                   check=True, capture_output=True, timeout=300)
+    return out

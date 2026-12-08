@@ -659,3 +659,12 @@ def test_a_designed_voice_is_used_by_name_and_presets_still_work(tmp_path, monke
     assert "British narrator" in voices.names()
     from app.config import MEASURED_CREDITS
     assert MEASURED_CREDITS["voice_design"]["credits"] == 50
+
+
+def test_a_close_voice_tone_keeps_the_length_and_lowers_the_music(tmp_path):
+    import subprocess
+    from app import media, voice
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=220:duration=3", str(tmp_path / "v.mp3")], check=True)
+    out = voice.tone(tmp_path / "v.mp3", tmp_path / "c.mp3", "close")
+    assert abs((media.probe(out)["seconds"] or 0) - 3) < 0.2
+    assert voice.MUSIC_UNDER["close"] < 0.35
