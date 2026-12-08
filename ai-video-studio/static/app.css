@@ -577,3 +577,15 @@ dialog.phone .lk-stage img{width:400px;height:400px;max-width:100%;object-fit:co
 .judge-btns{display:flex;gap:6px}
 .judge-btns .on{outline:2px solid var(--accent)}
 @media(max-width:900px){.q-cols{grid-template-columns:1fr}}
+
+.scene-pick{border:0;padding:0;margin:0}
+.sp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;margin-top:6px}
+.sp{position:relative;display:block;cursor:pointer}
+.sp img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;border:2px solid transparent;opacity:.65}
+.sp input{position:absolute;top:6px;left:6px}
+.sp input:checked+img{border-color:var(--accent);opacity:1}
+.ab-grid{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
+.ab-grid img{aspect-ratio:auto;object-fit:contain}
+#abDlg .set-grid{overflow:visible;flex:none}
+#abDlg figcaption{text-transform:none;letter-spacing:0;font-size:12px}
+#abDlg figure ul{color:var(--muted)}

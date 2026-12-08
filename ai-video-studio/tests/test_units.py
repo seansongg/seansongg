@@ -182,3 +182,9 @@ def test_hands_lesson_counts_hands():
     assert "at most two hands" in lessons.guards(None)
     q = next(c["question"] for c in lessons.checks(None) if c["id"] == "hands")
     assert "no more than two hands" in q
+
+
+
+def test_military_grade_is_a_claim_that_needs_proof():
+    """'Three layers of military-grade shielding' passed the claim check in the first ad batch (2026-12-08)."""
+    assert any("Grade or test claim" in c["text"] for c in listing.text_checks(["Military-grade shielding."]))

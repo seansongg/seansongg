@@ -489,6 +489,15 @@
   <form method="dialog" class="inline gap"><button class="btn ghost">Close</button></form>
 </dialog>
 
+<dialog id="abDlg" class="full take-dlg" aria-labelledby="abTitle">
+  <div class="q-wrap">
+    <header class="inline gap"><div><h2 id="abTitle">Ad batch</h2><p class="sub" id="abSub"></p></div><span class="inline"><a class="btn" id="abZip" download>Download passed ads (ZIP)</a><form method="dialog"><button class="btn ghost">Close</button></form></span></header>
+    <p class="err" id="abErr" hidden></p>
+    <h3>Ready to post</h3><div class="set-grid ab-grid" id="abReady"></div>
+    <h3 id="abHeldH">Held back</h3><p class="sub">These failed a check. Read why before using one anyway.</p><div class="set-grid ab-grid" id="abHeld"></div>
+  </div>
+</dialog>
+
 <dialog id="qDlg" class="full take-dlg" aria-labelledby="qTitle">
   <div class="q-wrap">
     <header class="inline gap"><div><h2 id="qTitle">Quality</h2><p class="sub">How often a new picture can be used as it comes, and what a usable picture really costs. Counted from every picture made, fixed, undone, reported or checked in this studio.</p></div><form method="dialog"><button class="btn ghost">Close</button></form></header>

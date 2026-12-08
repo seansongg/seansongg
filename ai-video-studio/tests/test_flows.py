@@ -274,3 +274,42 @@ def test_a_picture_is_never_sent_as_its_own_person_reference(client, photos):
     assert "person reference" not in recipes._scene_prompt("step1", f, brand)
     assert any(r["tag"] == "person" for r in recipes._scene_refs(f, "step0"))
     assert "person reference" in recipes._scene_prompt("step0", f, brand)
+
+
+def test_ad_batch_ships_only_ads_that_pass_and_says_why_the_rest_wait(client, photos):
+    """Mass ad output must not mean mass mistakes: failed or duplicate scenes, risky claims and unreadable layouts
+    stay out of the set, each with its reason."""
+    from app import review
+    rng = np.random.default_rng(3)
+
+    def up(seed, name):        # fresh synthetic scenes: other tests mark the shared photos
+        img = Image.fromarray(np.kron(np.random.default_rng(seed).integers(0, 255, (8, 8, 3)), np.ones((96, 96, 1))).astype("uint8"))
+        buf = io.BytesIO(); img.save(buf, "PNG")
+        return client.post("/api/assets", files={"file": (name, buf.getvalue(), "image/png")}).json()["id"]
+    a, a2, b, bad = up(1, "a.png"), up(1, "a2.png"), up(2, "b.png"), up(3, "bad.png")
+    review.mark(bad, False, "Three hands")
+    f = {"product_photo": photos["product"]["id"], "product_name": "grey key box",
+         "scenes": [a, a2, bad, b],
+         "include_plain": True, "hooks": "Your car key, safely offline.\nThe best key box, 100% guaranteed.",
+         "formats": "Feed 1:1 + Story 9:16", "project_code": "TEST"}
+    r = client.post("/api/templates/ad_batch/run", json={"fields": f})
+    assert r.status_code == 200, r.text
+    run = wait_run(client, r.json()["id"])
+    assert run["status"] == "done", run.get("error")
+    fl = run["fields"]
+    whys = sorted(d["why"] for d in fl["_dropped_scenes"])
+    assert whys == ["almost the same as another scene", "failed its picture check"]
+    ads = [o for o in run["outputs"] if (o.get("slot") or "").startswith("ad_")]
+    held = fl["_held"]
+    assert len(ads) + len(held) == 3 * 2 * 2                       # 2 scenes + brand colour, 2 headlines, 2 formats
+    assert all(h["hook_n"] == 2 for h in held if any("guarantee" in x.lower() or "proof" in x.lower() for x in h["reasons"]))
+    assert not any(o["hook_n"] == 2 for o in ads)                  # the risky claim never ships
+    assert all(h["reasons"] for h in held)
+    rid = run["id"]
+    z = zipfile.ZipFile(io.BytesIO(client.get(f"/api/runs/{rid}/zip").content))
+    rows = z.read("ads.csv").decode().strip().splitlines()
+    assert len(rows) == len(ads) + 1 and len([n for n in z.namelist() if n.endswith(".jpg")]) == len(ads)
+    r = client.post(f"/api/runs/{rid}/batch/{held[0]['slot']}/use", json={}).json()
+    assert any(o["slot"] == held[0]["slot"] for o in r["outputs"])
+    r = client.post(f"/api/runs/{rid}/batch/{ads[0]['slot']}/hold", json={"why": "too dark"}).json()
+    assert any(h["slot"] == ads[0]["slot"] and h["reasons"] == ["too dark"] for h in r["fields"]["_held"])

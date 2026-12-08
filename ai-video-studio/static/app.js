@@ -667,7 +667,8 @@ function pickTpl(id) {
   const field = f => {
     const req = f.required ? ' <small>(required)</small>' : '';
     if (f.type === 'image' || f.type === 'video') return `<label class="drop wide tf" data-id="${f.id}"><input type="file" accept="${f.type === 'image' ? 'image/jpeg,image/png,image/webp' : 'video/*'}"><span class="drop-text"><b>${esc(f.label)}${req}</b><small class="tf-name">Choose a file</small></span></label>`;
-    if (f.type === 'textarea') return `<label>${esc(f.label)}${req}<textarea rows="2" data-id="${f.id}" placeholder="${esc(f.placeholder || '')}"></textarea></label>`;
+    if (f.type === 'scenes') return `<fieldset class="scene-pick" data-id="${f.id}"><legend class="sub">${esc(f.label)}</legend><div class="sp-grid">Loading…</div></fieldset>`;
+    if (f.type === 'textarea') return `<label>${esc(f.label)}${req}<textarea rows="${f.id === 'hooks' ? 4 : 2}" data-id="${f.id}" placeholder="${esc(f.placeholder || '')}"></textarea></label>`;
     if (f.type === 'select') return `<label>${esc(f.label)}<select data-id="${f.id}">${f.options.map(o => `<option>${esc(o)}</option>`).join('')}</select></label>`;
     if (f.type === 'product') return `<label>${esc(f.label)}<span class="prod-pick"><select data-id="${f.id}" class="prod-sel">${prodOptions()}</select><button type="button" class="btn ghost prod-manage">Edit cards…</button></span></label>`;
     if (f.type === 'voice') return `<label>${esc(f.label)}<select data-id="${f.id}">${voices.map(o => `<option ${o === 'Serene' ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`;
@@ -681,7 +682,7 @@ function pickTpl(id) {
   };
   const byId = Object.fromEntries(S.tpl.fields.map(f => [f.id, f]));
   const secs = S.tpl.sections || [{ id: 'main', title: 'Details', fields: S.tpl.fields.map(f => f.id) }];
-  const wide = f => ['textarea', 'image', 'video', 'langs', 'languages', 'people', 'checkbox'].includes(f.type);
+  const wide = f => ['textarea', 'image', 'video', 'langs', 'languages', 'people', 'checkbox', 'scenes'].includes(f.type);
   $('tplFields').innerHTML = secs.map((sec, i) => {
     const fs = sec.fields.map(id => byId[id]).filter(Boolean);
     const need = fs.some(f => f.required);
@@ -693,7 +694,14 @@ function pickTpl(id) {
       <div class="tgrid">${fs.map(f => `<div class="tcell ${wide(f) ? 'wide' : ''}">${field(f)}</div>`).join('')}</div></section>`;
   }).join('');
   renderPeople();
+  loadScenePick();
   tplQuote();
+}
+async function loadScenePick() {
+  const fs = $('tplFields').querySelector('.scene-pick'); if (!fs) return;
+  let sc = []; try { sc = await api('/api/scenes'); } catch {}
+  fs.querySelector('.sp-grid').innerHTML = sc.length ? sc.map(x => `<label class="sp"><input type="checkbox" value="${esc(x.asset)}"><img src="${esc(x.url)}" alt=""></label>`).join('')
+    : '<span class="sub">No checked scenes yet: make a listing or an ad first.</span>';
 }
 /* "Use the brand look" in the Images and Video tabs: on by default once the brand kit sets people or a look */
 let brandSwInit = false;
@@ -722,7 +730,7 @@ function tplValues() {
     const id = el.dataset.id;
     if (el.closest('.tsec.off') && !el.classList.contains('sec-toggle')) continue;
     if (el.classList.contains('tf')) continue;
-    if (el.classList.contains('langs')) v[id] = [...el.querySelectorAll('input:checked')].map(x => x.value);
+    if (el.classList.contains('langs') || el.classList.contains('scene-pick')) v[id] = [...el.querySelectorAll('input:checked')].map(x => x.value);
     else if (el.classList.contains('langlines')) { const o = {}; for (const li of el.querySelectorAll('li')) { const l = li.querySelector('select').value, t = li.querySelector('input').value.trim(); if (t) o[l] = t; } v[id] = o; }
     else if (el.type === 'checkbox') v[id] = el.checked;
     else if (el.type === 'number') { if (el.value !== '') v[id] = Number(el.value); }
@@ -794,6 +802,7 @@ async function refreshRuns() {
     <ol class="steps">${r.steps.map(s => `<li class="s-${esc(s.status)}"><i></i>${esc(s.title)}${s.note ? noteHtml(s.note) : ''}${s.jobs.length ? ` ${s.jobs.map(j => `<button type="button" class="linkbtn openjob" data-id="${esc(j)}">view</button>`).join(' ')}` : ''}</li>`).join('')}</ol>
     ${r.error ? `<p class="err">${esc(r.error)}</p>` : ''}
     ${r.recipe === 'amazon_listing' && r.outputs.some(o => o.slot) ? `<button type="button" class="btn lk-open" data-id="${esc(r.id)}">Review listing</button>` : ''}
+    ${r.recipe === 'ad_batch' && r.status === 'done' ? `<button type="button" class="btn ab-open" data-id="${esc(r.id)}">Review batch</button> <a class="btn ghost" href="/api/runs/${esc(r.id)}/zip" download>Download passed ads (ZIP)</a>` : ''}
     ${r.recipe === 'social_ads' && r.outputs.some(o => o.slot) ? `<button type="button" class="btn sa-open" data-id="${esc(r.id)}">Review ads</button> <a class="btn ghost" href="/api/runs/${esc(r.id)}/zip" download>Download all (ZIP)</a>` : ''}
     ${r.outputs.length ? `<div class="files">${r.outputs.map(o => /\.(jpe?g|png|webp)$/i.test(o.url)
       ? `<a class="outimg" href="${esc(o.url)}" target="_blank" rel="noopener"><img src="${esc(o.url)}" alt="" loading="lazy"><span>${esc(o.label)}</span></a>`
@@ -1646,4 +1655,31 @@ $('judgeGrid').addEventListener('click', async ev => {
   catch (x) { $('judgeErr').textContent = x.message; $('judgeErr').hidden = false; }
 });
 $('judgeDlg').addEventListener('close', () => clearTimeout(judgeTimer));
+
+/* ---------- ad batch review ---------- */
+$('runList').addEventListener('click', e => { const b = e.target.closest('.ab-open'); if (b) openBatch(b.dataset.id); });
+async function openBatch(id) {
+  S.ab = await api('/api/runs/' + id); $('abErr').hidden = true; renderBatch(); $('abDlg').showModal();
+}
+function renderBatch() {
+  const r = S.ab, f = r.fields, ads = r.outputs.filter(o => (o.slot || '').startsWith('ad_')), held = f._held || [];
+  $('abSub').textContent = `${ads.length} ready · ${held.length} held back` + ((f._dropped_scenes || []).length ? ` · ${f._dropped_scenes.length} scene(s) left out` : '');
+  $('abZip').href = `/api/runs/${r.id}/zip`;
+  const card = (o, isHeld) => `<figure><img src="${esc(o.url)}" alt=""><figcaption>${esc(o.label)}<br><span class="sub">“${esc(o.hook || '')}”</span></figcaption>
+    ${isHeld ? `<ul>${o.reasons.map(x => `<li>${esc(x)}</li>`).join('')}</ul><button type="button" class="btn ghost ab-use" data-slot="${esc(o.slot)}">Use anyway</button>`
+      : `<button type="button" class="linkbtn ab-hold" data-slot="${esc(o.slot)}">Take out</button>`}</figure>`;
+  $('abReady').innerHTML = ads.map(o => card(o, false)).join('') || '<p class="sub">None passed every check.</p>';
+  $('abHeld').innerHTML = held.map(o => card(o, true)).join('') || '<p class="sub">Nothing held back.</p>';
+  $('abHeldH').hidden = !held.length && false;
+}
+$('abDlg').addEventListener('click', async e => {
+  if (e.target.tagName === 'IMG') return e.target.classList.toggle('big');
+  const u = e.target.closest('.ab-use'), h = e.target.closest('.ab-hold'); if (!u && !h) return;
+  $('abErr').hidden = true;
+  try {
+    S.ab = u ? await post(`/api/runs/${S.ab.id}/batch/${u.dataset.slot}/use`, {})
+      : await post(`/api/runs/${S.ab.id}/batch/${h.dataset.slot}/hold`, { why: prompt('Why take it out? (optional)') || '' });
+    renderBatch(); refreshRuns();
+  } catch (x) { $('abErr').textContent = x.message; $('abErr').hidden = false; }
+});
 }

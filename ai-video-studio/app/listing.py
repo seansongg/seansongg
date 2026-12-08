@@ -819,6 +819,7 @@ RISKY = [
     (r"(\b100\s?%|\b(guarantee[ds]?|never fails?|theft[- ]?proof|unbreakable|blocks? (all|every))\b)",
      "Absolute claim: Amazon and buyers read this as a guarantee. Soften it or show the test behind it."),
     (r"\b(best|#\s?1|number one|top[- ]rated|award[- ]winning)\b", "Ranking claim: needs proof you can show."),
+    (r"\b(military[- ]grade|faraday[- ]certified|lab[- ]tested|clinically)\b", "Grade or test claim: only with a named standard and a test report you can show."),
     (r"\b(fda|ce|fcc|rohs|certified|approved)\b", "Certification named: only if you hold the certificate."),
     (r"\b(free shipping|sale|discount|cheapest|\d+% off)\b", "Price or promo wording is not allowed in images."),
 ]

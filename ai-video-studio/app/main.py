@@ -1022,6 +1022,9 @@ def _quote(rid: str, f: dict) -> dict:
         if f.get("make_reel") and f.get("reel_music"):
             lines.append(("Reel music", est("music", {"duration": 12}).credits))
         lines.append(("Layouts, checks and reel (local)", 0))
+    elif rid == "ad_batch":
+        n = recipes.batch_size(f)
+        lines.append((f"{n} ads, laid out and checked (local)", 0))
     elif rid == "lookbook":
         n = len([x for x in (f.get("scene1"), f.get("scene2"), f.get("scene3"), f.get("scene4")) if x and x.strip()]) or 4
         lines.append((f"{n} images", n * est("image_gen", {"refs": [{}]}).credits))
@@ -1230,6 +1233,28 @@ async def run_report_scene(rid: str, key: str, req: ReportReq):
     return {"lesson": item, "run": recipes.get_run(rid)}
 
 
+class HoldReq(BaseModel):
+    why: str = Field("", max_length=200)
+
+
+@app.post("/api/runs/{rid}/batch/{slot}/use")
+def batch_use(rid: str, slot: str):
+    _run_or_404(rid)
+    try:
+        return recipes.ad_batch_use(rid, slot)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/runs/{rid}/batch/{slot}/hold")
+def batch_hold(rid: str, slot: str, req: HoldReq):
+    _run_or_404(rid)
+    try:
+        return recipes.ad_batch_hold(rid, slot, req.why)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 @app.get("/api/quality")
 def quality():
     """How often pictures can be used as they come, what a usable one costs, the commonest mistakes."""
@@ -1394,6 +1419,8 @@ def run_zip(rid: str):
                 n += 1
                 src = Path(assets.get(o["asset"])["path"])
                 z.write(src, f"{n:02d}_{o['slot']}{src.suffix if src.suffix in ('.txt', '.png') else '.jpg'}")
+        if run.get("recipe") == "ad_batch":
+            z.writestr("ads.csv", recipes.ad_batch_manifest(run))
     buf.seek(0)
     name = (run.get("project_code") or "listing").replace(" ", "_")
     return StreamingResponse(buf, media_type="application/zip",

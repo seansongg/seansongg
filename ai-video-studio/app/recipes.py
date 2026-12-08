@@ -489,6 +489,160 @@ def recent_scenes(limit: int = 24) -> list[dict]:
     return out[:limit]
 
 
+# ---------------------------------------------------------------- ad batch
+
+BATCH_MAX = 60
+BATCH_FORMATS = {"All three": ["feed_1x1", "feed_4x5", "story_9x16"], "Feed 1:1 + Story 9:16": ["feed_1x1", "story_9x16"],
+                 "Feed 1:1 only": ["feed_1x1"], "Story 9:16 only": ["story_9x16"]}
+
+
+def _batch_scenes(f: dict) -> tuple[list[str], list[dict]]:
+    """The scenes to use: never one that failed its check, never two near-identical ones."""
+    keep, dropped = [], []
+    for aid in [a for a in (f.get("scenes") or []) if a][:8]:
+        if (review.get(aid) or {}).get("verdict") == "fail":
+            dropped.append({"asset": aid, "why": "failed its picture check"})
+            continue
+        try:
+            path = assets.get(aid)["path"]
+        except Exception:  # noqa: BLE001
+            dropped.append({"asset": aid, "why": "missing"})
+            continue
+        twin = next((k for k in keep if regions.near_copy(path, assets.get(k)["path"])), None)
+        if twin:
+            dropped.append({"asset": aid, "why": "almost the same as another scene"})
+            continue
+        keep.append(aid)
+    return keep, dropped
+
+
+def batch_hooks(f: dict) -> list[str]:
+    return [h.strip() for h in _lines(f.get("hooks")) if h.strip()][:10]
+
+
+def batch_size(f: dict) -> int:
+    n_sc = len([a for a in (f.get("scenes") or []) if a][:8]) + (1 if f.get("include_plain") else 0)
+    return min(BATCH_MAX, n_sc * len(batch_hooks(f)) * len(BATCH_FORMATS.get(f.get("formats") or "All three", [])))
+
+
+def build_ad_batch(run: dict) -> dict:
+    """Every scene x headline x format; only ads that pass every check go out, the rest are held with reasons. Local."""
+    f = run["fields"]
+    brand, logo = ACT["brand"]()
+    st = _style(brand, logo)
+    product = Path(assets.get(f["product_photo"])["path"])
+    hooks = batch_hooks(f)
+    if not hooks:
+        raise ValueError("Write at least one headline.")
+    scenes, dropped = _batch_scenes(f)
+    plan = [(aid, i) for i, aid in enumerate(scenes)] + ([(None, len(scenes))] if f.get("include_plain") else [])
+    if not plan:
+        raise ValueError("Pick at least one scene, or turn on the product on your brand colour.")
+    fmts = BATCH_FORMATS.get(f.get("formats") or "All three", BATCH_FORMATS["All three"])
+    boxes = f.get("_boxes") or {}
+    sub, cta, offer = (f.get("ad_sub") or "").strip(), f.get("ad_cta") or "Shop now", (f.get("ad_offer") or "").strip()
+    base_words = _checks([sub, offer], f)
+    run["outputs"] = [o for o in run["outputs"] if not (o.get("slot") or "").startswith("ad_")]
+    held, n = [], 0
+    for aid, si in plan:
+        scene = Path(assets.get(aid)["path"]) if aid else None
+        box = tuple(boxes[aid]) if aid and boxes.get(aid) else None
+        for hi, hook in enumerate(hooks):
+            words = _checks([hook], f) + [c for c in base_words]
+            if len(hook.split()) > 9:
+                words.append({"level": "warn", "text": "The headline is long for an ad; 3 to 7 words read at a glance."})
+            for fmt in fmts:
+                if n >= BATCH_MAX:
+                    break
+                n += 1
+                img, checks = social.compose(fmt, scene, product, st, hook, sub, cta, offer, box)
+                allc = checks + [c for c in words if c.get("level") != "ok"]
+                reasons = [c["text"] for c in allc if c.get("level") in ("warn", "block")]
+                label = f"{'Scene ' + str(si + 1) if aid else 'Brand colour'} · Hook {hi + 1} · {social.FORMATS[fmt]['label']}"
+                slot = f"ad_{n:02d}"
+                meta = {"scene": aid, "scene_n": si + 1, "hook_n": hi + 1, "hook": hook, "format": fmt}
+                if reasons:
+                    fd, tmp = tempfile.mkstemp(suffix=".jpg")
+                    os.close(fd)
+                    img.save(tmp, quality=90)
+                    a = assets.register(Path(tmp), origin=f"run:{run['id']}")
+                    held.append({"slot": slot, "label": label, "asset": a["id"], "url": a["url"], "reasons": reasons, **meta})
+                else:
+                    e = _store_social(run, slot, label, img, allc)
+                    e.update(meta)
+    f["_held"] = held
+    f["_dropped_scenes"] = dropped
+    run["outputs"] = sorted(run["outputs"], key=lambda o: o.get("slot") or "")
+    _save(run)
+    return {"made": n, "passed": n - len(held), "held": len(held), "dropped": dropped}
+
+
+async def run_ad_batch(ctx: Ctx, f: dict) -> None:
+    s = ctx.step("Check the scenes")
+    scenes, dropped = _batch_scenes(f)
+    ctx.done(s, f"{len(scenes)} scene(s)" + (": " + "; ".join(f"one {d['why']}" for d in dropped) + " (left out)" if dropped else ""))
+    f["_boxes"] = {}
+    if scenes and review.available():
+        s = ctx.step(f"Find the product in {len(scenes)} scene(s) (Claude, about ${len(scenes) * review.USD_PER_LOCATE:.2f})")
+        product = Path(assets.get(f["product_photo"])["path"])
+        for aid in scenes:
+            b = await asyncio.to_thread(review.locate, Path(assets.get(aid)["path"]), product, f["product_name"].strip())
+            if b:
+                f["_boxes"][aid] = b
+        ctx.done(s, f"Found it in {len(f['_boxes'])} of {len(scenes)}.")
+    _save(ctx.run)
+    s = ctx.step("Lay out and check every ad")
+    r = await asyncio.to_thread(build_ad_batch, ctx.run)
+    ctx.done(s, f"{r['passed']} of {r['made']} passed every check" + (f"; {r['held']} held back with reasons" if r["held"] else ""))
+
+
+def ad_batch_use(rid: str, slot: str) -> dict:
+    """Put a held-back ad into the set anyway (the person decided). Free."""
+    with _run_lock(rid):
+        run = get_run(rid)
+        held = run["fields"].get("_held") or []
+        h = next((x for x in held if x["slot"] == slot), None)
+        if not h:
+            raise ValueError("That ad isn't held back.")
+        run["fields"]["_held"] = [x for x in held if x["slot"] != slot]
+        run["outputs"].append({"label": h["label"], "url": h["url"], "job": None, "slot": slot, "asset": h["asset"],
+                               "checks": [{"level": "warn", "text": "Used although: " + r} for r in h["reasons"]],
+                               **{k: h[k] for k in ("scene", "scene_n", "hook_n", "hook", "format")}})
+        run["outputs"] = sorted(run["outputs"], key=lambda o: o.get("slot") or "")
+        _save(run)
+    return get_run(rid)
+
+
+def ad_batch_hold(rid: str, slot: str, why: str = "") -> dict:
+    """Take an ad out of the set; it waits under Held back. Free."""
+    with _run_lock(rid):
+        run = get_run(rid)
+        o = next((x for x in run["outputs"] if x.get("slot") == slot), None)
+        if not o:
+            raise ValueError("No such ad.")
+        run["outputs"] = [x for x in run["outputs"] if x.get("slot") != slot]
+        run["fields"].setdefault("_held", []).append({"slot": slot, "label": o["label"], "asset": o["asset"], "url": o["url"],
+                                                      "reasons": [why or "Taken out by hand"],
+                                                      **{k: o.get(k) for k in ("scene", "scene_n", "hook_n", "hook", "format")}})
+        _save(run)
+    return get_run(rid)
+
+
+def ad_batch_manifest(run: dict) -> str:
+    """CSV naming every ad in the ZIP: file, scene, headline, format. For ad-manager uploads and reports."""
+    import csv
+    import io as _io
+    buf = _io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["file", "scene", "hook", "headline", "format"])
+    n = 0
+    for o in run["outputs"]:
+        if (o.get("slot") or "").startswith("ad_") and o.get("asset"):
+            n += 1
+            w.writerow([f"{n:02d}_{o['slot']}.jpg", o.get("scene_n"), o.get("hook_n"), o.get("hook"), o.get("format")])
+    return buf.getvalue()
+
+
 APLUS_ORDER = ["header", "tile1", "tile2", "tile3", "highlight", "copy"]
 
 
@@ -1526,6 +1680,32 @@ RECIPES = {
              "fields": ["make_reel", "reel_music"]},
         ],
         "run": run_social_ads,
+    },
+    "ad_batch": {
+        "title": "Ad batch", "length": "up to 60 ads",
+        "what": "Your checked scenes x several headlines x feed and story formats in one go. Every ad is checked (claims, product facts, words clear of the product, safe areas, contrast, size); only those that pass go into the set, the rest wait with the reasons. Uses pictures you already have: no credits.",
+        "fields": [
+            {"id": "product_photo", "type": "image", "label": "Product photo (real photo, plain background)", "required": True},
+            {"id": "product_name", "type": "text", "label": "What the product is", "placeholder": "a grey suede signal-blocking key box", "required": True},
+            {"id": "product_card", "type": "product", "label": "Product card (real parts, facts, what never to show)"},
+            {"id": "scenes", "type": "scenes", "label": "Scenes to use (pictures that failed a check are not offered)"},
+            {"id": "include_plain", "type": "checkbox", "label": "Also the product on your brand colour"},
+            {"id": "hooks", "type": "textarea", "label": "Headlines, one per line (up to 10, 3 to 7 words each)", "required": True,
+             "placeholder": "Your car key, safely offline.\nStop relay theft tonight.\nTwo layers. Zero signal."},
+            {"id": "ad_sub", "type": "text", "label": "Line under the headline (optional, same on every ad)"},
+            {"id": "ad_cta", "type": "select", "label": "Button", "options": ["Shop now", "Learn more", "Get yours", "See how it works", "Order now"]},
+            {"id": "ad_offer", "type": "text", "label": "Offer badge (optional)"},
+            {"id": "formats", "type": "select", "label": "Formats", "options": list(BATCH_FORMATS)},
+        ],
+        "sections": [
+            {"id": "product", "title": "Product", "hint": "The card's facts are checked against every headline.",
+             "fields": ["product_photo", "product_name", "product_card"]},
+            {"id": "scenes", "title": "Pictures", "hint": "Scenes made and checked in the studio, newest first.",
+             "fields": ["scenes", "include_plain"]},
+            {"id": "words", "title": "Words", "hint": "Each headline is tried on every scene and format.",
+             "fields": ["hooks", "ad_sub", "ad_cta", "ad_offer", "formats"]},
+        ],
+        "run": run_ad_batch,
     },
     "lookbook": {
         "title": "Lookbook stills", "length": "4 images",
