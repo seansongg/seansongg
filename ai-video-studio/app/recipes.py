@@ -856,40 +856,75 @@ def _animate_plan(run: dict, only: list[int] | None = None) -> list[int]:
     return [i for i, sh in enumerate(shots) if sh["approved"] and not sh["videos"]]
 
 
-def animate_quote(rid: str, takes: int = 1, only: list[int] | None = None) -> dict:
-    run = get_run(rid)
-    todo = _animate_plan(run, only)
-    secs = int(run["fields"].get("shot_seconds") or 5)
+def _shot_route(f: dict, sh: dict) -> dict:
+    """The model for one shot, chosen from what it needs (app/router.py). Falls back to the default model."""
+    secs = int(f.get("shot_seconds") or 5)
+    ratio, _ = SHOT_RATIOS.get(f.get("ratio") or "Vertical 9:16", SHOT_RATIOS["Vertical 9:16"])
+    if "route" in ACT:
+        return ACT["route"](sh["text"], sh["camera"], secs, ratio, f.get("video_priority") or "balanced")
     per = ACT["video_credits"](secs) if "video_credits" in ACT else secs * 12
     model = ACT["video_model"]() if "video_model" in ACT else ""
+    o = {"provider": "auto", "name": model, "model": model, "seconds": secs, "ratio": ratio, "audio": None, "credits": per}
+    return {"pick": o, "runner_up": None, "why": "", "why_parts": []}
+
+
+def animate_quote(rid: str, takes: int = 1, only: list[int] | None = None, compare: bool = False,
+                  priority: str | None = None) -> dict:
+    """What animating costs, shot by shot: the model each shot gets and why. With compare, each shot also gets
+    one clip on the runner-up model, to see side by side which does the shot better."""
+    run = get_run(rid)
+    f = {**run["fields"], **({"video_priority": priority} if priority else {})}
+    todo = _animate_plan(run, only)
+    secs = int(f.get("shot_seconds") or 5)
     table = motion_stats.stats()
-    shots = run["fields"].get("_shots") or []
-    warnings = [{"shot": i + 1, **a} for i in todo if (a := motion_stats.advice(model, shots[i]["camera"], table))]
-    warnings += [{"shot": i + 1, "text": w} for i in todo for w in shot_warnings(shots[i]["text"])]   # spent credits on these once
-    return {"shots": [i + 1 for i in todo], "takes": takes, "seconds": secs, "credits": round(per * len(todo) * takes, 1),
-            "model": model, "warnings": warnings}
+    shots = f.get("_shots") or []
+    plan, warnings, total = [], [], 0.0
+    for i in todo:
+        r = _shot_route(f, shots[i])
+        o, alt = r["pick"], r.get("runner_up") if compare else None
+        cost = o["credits"] * takes + (alt["credits"] if alt else 0)
+        total += cost
+        plan.append({"shot": i + 1, "model": o["name"], "provider": o["provider"], "seconds": o["seconds"],
+                     "credits": round(cost, 1), "why": r["why"], "why_parts": r.get("why_parts") or [],
+                     "compare": alt["name"] if alt else None})
+        if a := motion_stats.advice(o["model"], shots[i]["camera"], table):
+            warnings.append({"shot": i + 1, **a})
+        warnings += [{"shot": i + 1, "text": w} for w in shot_warnings(shots[i]["text"])]   # spent credits on these once
+    models = sorted({p["model"] for p in plan})
+    return {"shots": [i + 1 for i in todo], "takes": takes, "seconds": secs, "credits": round(total, 1),
+            "model": ", ".join(models), "plan": plan, "compare": compare, "warnings": warnings,
+            "priority": f.get("video_priority") or "balanced"}
 
 
-async def animate(rid: str, takes: int = 1, only: list[int] | None = None) -> dict:
-    """Turn every approved keyframe without a clip into motion (video credits). Each clip gets the motion check."""
+async def animate(rid: str, takes: int = 1, only: list[int] | None = None, compare: bool = False,
+                  priority: str | None = None) -> dict:
+    """Turn every approved keyframe without a clip into motion (video credits), each shot on the model that suits
+    it. Each clip gets the motion check."""
     run = get_run(rid)
     f = run["fields"]
     todo = _animate_plan(run, only)
     if not todo:
         raise ValueError("Approve at least one keyframe first." if only is None else "That shot isn't approved, or its clips are still being made.")
     takes = max(1, min(3, int(takes)))
-    q = animate_quote(rid, takes, only)
+    if priority:
+        with _run_lock(rid):
+            run = get_run(rid)
+            run["fields"]["video_priority"] = priority if priority in ("balanced", "cheapest", "best") else "balanced"
+            _save(run)
+        f = run["fields"]
+    q = animate_quote(rid, takes, only, compare)
     _check_credits(q["credits"])
-    ratio, _ = SHOT_RATIOS.get(f.get("ratio") or "Vertical 9:16", SHOT_RATIOS["Vertical 9:16"])
-    name = f["product_name"].strip()
     made = {}
     for i in todo:
         sh = f["_shots"][i]
         prompt = _video_prompt(sh, f)
+        r = _shot_route(f, sh)
+        runs = [r["pick"]] * takes + ([r["runner_up"]] if compare and r.get("runner_up") else [])
         made[i] = []
-        for _ in range(takes):
-            j = await ACT["generate"](prompt, image=sh["key"], duration=q["seconds"], ratio=ratio,
-                                      project_code=f.get("project_code", ""), board=f.get("board") or None, camera=sh["camera"])
+        for o in runs:
+            j = await ACT["generate"](prompt, image=sh["key"], duration=o["seconds"], ratio=o["ratio"],
+                                      project_code=f.get("project_code", ""), board=f.get("board") or None, camera=sh["camera"],
+                                      provider=o["provider"], audio=o["audio"])
             made[i].append(j["id"])
     with _run_lock(rid):
         run = get_run(rid)
@@ -908,13 +943,16 @@ def _refresh_videos(d: dict) -> None:
             if not j:
                 continue
             v["status"] = {"succeeded": "done", "failed": "failed", "cancelled": "failed"}.get(j["status"], "running")
+            v["model"] = j.get("model")
             if v["status"] == "done":
                 v["url"] = f"/files/outputs/{j['output_path']}"
                 v["thumb"] = f"/files/outputs/{j['inputs']['thumb']}" if j["inputs"].get("thumb") else None
                 v["vcheck"] = j["inputs"].get("vcheck")
+                v["person_verdict"] = j["inputs"].get("person_verdict")
                 v["sheet"] = f"/files/outputs/{j['inputs']['vcheck_sheet']}" if j["inputs"].get("vcheck_sheet") else None
         done = [v for v in sh["videos"] if v["status"] == "done"]
-        if not sh.get("video") and len(done) == 1 and (done[0].get("vcheck") or {}).get("verdict") != "warn":
+        if not sh.get("video") and len(done) == 1 and (done[0].get("vcheck") or {}).get("verdict") != "warn" \
+                and (done[0].get("person_verdict") or {}).get("ok") is not False:
             sh["auto_video"] = done[0]["job"]        # one clean take: offered as the pick, never chosen silently
 
 

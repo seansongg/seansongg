@@ -112,6 +112,8 @@
     'Check every still first. Only approved stills are turned into motion.': '먼저 정지 이미지를 하나씩 확인하세요. 승인한 이미지만 영상으로 만들어요.',
     'Clips per shot': '샷당 클립 수', 'Animate approved shots': '승인한 샷 영상화', 'Join the picked clips': '고른 클립 이어붙이기', 'Watch the film': '완성 영상 보기', 'Joining…': '잇는 중…',
     'Approve this still': '이 이미지 승인', 'Approved · undo': '승인됨 · 취소', 'Another still · ~7 cr': '이미지 하나 더 · 약 7크레딧', 'Mark the product': '제품 위치 표시',
+    'Auto (picks the model for the shot)': '자동 (샷에 맞는 모델 선택)', 'Model choice': '모델 선택 기준', 'Best value': '가성비', 'Safest': '안전 우선', 'Cheapest': '최저가', 'Compare with the next-best model': '2순위 모델로도 만들어 비교', 'Also make one take on the next-best model, to compare': '2순위 모델로도 1개 만들어 비교', 'A calm shot: the cheapest model that does it well.': '움직임이 적은 샷이라, 잘 만들면서 가장 싼 모델을 골랐어요.', 'The only model set up that can make this shot.': '이 샷을 만들 수 있는 모델이 이것뿐이에요.',
+    'Looks right': '제대로 나옴', "Something's wrong": '뭔가 이상함', 'You said it looks right': '확인 결과: 제대로 나옴', 'You said: something is wrong': '확인 결과: 이상함', 'What is wrong? (e.g. the key sticks to the fingers). The studio learns from it when it picks models.': '무엇이 이상한가요? (예: 키가 손가락에 붙어 있음) 모델을 고를 때 이 판단을 반영해요.',
     'Motion problem': '움직임 문제', 'Worth a look': '확인 필요', 'No glitches': '튐 없음 (동작은 직접 확인)', 'Use this clip': '이 클립 사용', 'Picked': '선택됨', 'Frames': '프레임', 'Animating…': '영상 만드는 중…',
     'Approve stills to animate them.': '영상으로 만들 이미지를 승인하세요.', 'Make another still for this shot for about 7 credits?': '이 샷의 이미지를 하나 더 만들까요? 약 7크레딧이 들어요.',
     'Shots, one per line: what happens // camera move': '샷, 한 줄에 하나: 장면 // 카메라 무빙', 'Frame': '화면 비율', 'Seconds per shot': '샷당 초', 'People in the shots': '등장인물', 'Look (optional)': '룩 (선택)',
@@ -471,6 +473,17 @@
     [/^(Headline|Picture|Format): too early to call; about ([\d,]+) more impressions on the smallest option\.$/, (m, d, n) => `${{Headline: '헤드라인', Picture: '사진', Format: '형식'}[d]}: 아직 판단하기 일러요. 가장 적은 쪽에 노출이 약 ${n}회 더 필요해요.`],
     [/^(Headline|Picture|Format): no clear winner yet \((.*) leads, (\d+)% sure\)\.$/, (m, d, w, p) => `${{Headline: '헤드라인', Picture: '사진', Format: '형식'}[d]}: 아직 확실한 승자가 없어요 (${w} 앞섬, 확신도 ${p}%).`],
     [/^(\d+) ad\(s\) matched from (\d+) row\(s\) · compared on (.*) · ([\d,]+) impressions(.*)$/, (m, a, b, met, n, rest) => `${b}행 중 광고 ${a}개 매칭 · 비교 기준 ${met.startsWith('click') ? '클릭률' : '전환율'} · 노출 ${n}` + rest.replace(/ · (\d+) row\(s\) not from this batch/, ' · 이 배치가 아닌 행 $1개')],
+    [/^Chosen because (.+)\.$/, (m, a) => '고른 이유: ' + a.replace('a person or hand acts in this shot, the hardest thing for video models', '사람이나 손이 동작하는 샷(영상 모델이 가장 약한 부분)')
+      .replace(/the camera moves \((.+?)\)/, (x, c) => `카메라가 움직임(${{'push in': '밀고 들어가기', 'pull back': '뒤로 빠지기', orbit: '돌아가기', 'tilt / crane': '틸트·크레인', 'slide / track': '옆으로 이동', handheld: '핸드헬드', macro: '매크로', 'top-down': '위에서 내려다보기'}[c] || c})`)
+      .replace('it needs sound made with the picture', '화면과 함께 소리가 필요함').replace('it is 1080p', '1080p 화질') + '.'],
+    [/^(.+): about (\d+)% chance of a motion problem \((.+)\), (\d+) credits\.$/, (m, a, n, src, c) => `${a}: 움직임 문제 확률 약 ${n}% (${src.replace(/^(\d+) of the studio's own clips$/, '우리 스튜디오 클립 $1개 기준').replace(/^a starting estimate and (\d+) of the studio's clips$/, '초기 추정치 + 우리 클립 $1개').replace('a starting estimate', '초기 추정치')}), ${c}크레딧.`],
+    [/^(.+) costs (\d+) but has about (\d+)%\.$/, (m, a, b, c) => `${a}는 ${b}크레딧으로 더 싸지만 문제 확률이 약 ${c}%예요.`],
+    [/^It makes (\d+) s instead of (\d+) s\.$/, (m, a, b) => `${b}초 대신 ${a}초로 만들어요.`],
+    [/^It always adds sound \(it can be turned down in finishing\)\.$/, () => '항상 소리가 함께 만들어져요(마무리 단계에서 줄일 수 있어요).'],
+    [/^Shot (\d+) · (.+) · ~(\d+) cr(?: · \+ (.+))?$/, (m, a, b, c, d) => `샷 ${a} · ${b} · 약 ${c}크레딧` + (d ? ` · ${d}로도 비교` : '')],
+    [/^~(\d+) credits$/, (m, a) => `약 ${a}크레딧`],
+    [/^\+ 1 take on (.+)$/, (m, a) => `+ ${a}로 1개`],
+    [/^No video model that is set up can make this shot( with sound)?( in 1080p)?\.$/, (m, a, b) => `설정된 영상 모델 중 이 샷을${a ? ' 소리와 함께' : ''}${b ? ' 1080p로' : ''} 만들 수 있는 게 없어요.`],
     [/^A hand is on or over the product from ([\d.]+) to ([\d.]+) s\. This check can't tell whether the action is physically right \(a held object sticking to the fingers or floating, hands appearing or vanishing, hardware moving the wrong way\): watch this part yourself\.$/, (m, a, b) => `${a}~${b}초에 손이 제품 위에 있어요. 이 검사는 동작이 물리적으로 맞는지(물건이 손가락에 붙거나 떠 있음, 손이 갑자기 생기거나 사라짐, 부품이 잘못 움직임)는 판단하지 못해요. 이 부분은 직접 보세요.`],
     [/^Sudden jump at ([\d.]+) s: a cut or a glitch, not smooth motion\.$/, (m, a) => `${a}초에 갑자기 튀어요: 부드러운 움직임이 아니라 컷이나 오류예요.`],
     [/^Brightness flickers at ([\d.]+) s\.$/, (m, a) => `${a}초에 밝기가 깜빡여요.`],
@@ -556,6 +569,7 @@
   }
   window.studioLang = {
     get: () => lang,
+    t: s => (lang === 'ko' ? (ko(String(s)) ?? s) : s),          // for text that never reaches the page (confirm boxes)
     set(l) { lang = l; try { localStorage.setItem('studio-lang', l); } catch {} apply(); },
   };
   let busy = false;

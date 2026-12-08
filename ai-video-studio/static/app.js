@@ -84,25 +84,43 @@ function chosen(sel, task) {
 
 /* ---------- text / image to video ---------- */
 S.genImg = null;
+// on Auto the studio picks the model for each shot (app/router.py) and fits length and frame to it
+const AUTO_VIDEO = { durations: [3, 4, 5, 6, 8, 10, 15], ratios: ['720:1280', '1280:720', '960:960', '832:1104', '1104:832'], audio: false };
+const genAuto = () => ['auto', ''].includes($('genProvider').value);
 function genOptions() {
   const task = S.genImg ? 'image_to_video' : 'text_to_video';
-  const p = chosen('genProvider', task); if (!p) return;
-  const o = p.options[task] || { durations: [5], ratios: ['720:1280'] };
+  const auto = genAuto();
+  if ($('genProvider').options[0]) $('genProvider').options[0].textContent = 'Auto (picks the model for the shot)';
+  $('genPriorityRow').hidden = $('genCompareRow').hidden = !auto;
+  const p = chosen('genProvider', task); if (!p && !auto) return;
+  const o = auto ? AUTO_VIDEO : (p.options[task] || { durations: [5], ratios: ['720:1280'] });
   const keep = (sel, vals, fmtv, def) => { const cur = $(sel).value; $(sel).innerHTML = vals.map(v => `<option value="${esc(v)}">${esc(fmtv(v))}</option>`).join(''); $(sel).value = vals.map(String).includes(cur) ? cur : def; };
   keep('genDuration', o.durations, v => `${v} s`, String(o.durations.includes(5) ? 5 : o.durations[o.durations.length - 1]));
   keep('genRatio', o.ratios, v => ({ '720:1280': 'Vertical 9:16', '1280:720': 'Landscape 16:9', '1080:1920': 'Vertical 9:16 HD', '1920:1080': 'Landscape 16:9 HD', '960:960': 'Square', '832:1104': 'Portrait 3:4', '1104:832': 'Landscape 4:3', '1584:672': 'Cinema 21:9' }[v] || v), o.ratios[0]);
   $('genAudioRow').hidden = !o.audio;
   genEstimate();
 }
+const whyList = parts => (parts || []).map(w => `<span class="why">${esc(w)}</span>`).join(' ');
 async function genEstimate() {
   const task = S.genImg ? 'image_to_video' : 'text_to_video';
+  if (genAuto()) {
+    try {
+      const q = new URLSearchParams({ prompt: $('genPrompt').value.trim(), image: !!S.genImg, duration: $('genDuration').value,
+        ratio: $('genRatio').value, priority: $('genPriority').value });
+      const r = await api('/api/route?' + q), o = r.pick, alt = $('genCompare').checked ? r.runner_up : null;
+      const n = Number($('genTakes').value), cr = o.credits * n + (alt ? alt.credits : 0);
+      $('genEstimate').innerHTML = `<b>~${Math.round(cr)} credits</b> · ${esc(o.name)} · ${o.seconds} s${alt ? ` <span>+ 1 take on ${esc(alt.name)}</span>` : ''}<br>${whyList(r.why_parts)}`;
+    } catch (x) { $('genEstimate').textContent = x.message; }
+    return;
+  }
   try {
     const e = await api(`/api/estimate?task_type=${task}&provider=${encodeURIComponent($('genProvider').value)}&duration=${$('genDuration').value}&audio=${$('genAudio').checked}`);
     $('genEstimate').innerHTML = `<b>${e.usd == null ? '–' : '$' + e.usd.toFixed(2)}</b> · ${esc($('genDuration').value)} s on ${esc(e.provider_name)}${e.credits ? ` · ${Math.round(e.credits)} credits` : ''}<br>${esc(e.note)}`;
   } catch (x) { $('genEstimate').textContent = x.message; }
 }
 for (const id of ['genProvider']) $(id).addEventListener('change', genOptions);
-for (const id of ['genDuration', 'genAudio']) $(id).addEventListener('change', genEstimate);
+for (const id of ['genDuration', 'genAudio', 'genRatio', 'genPriority', 'genCompare', 'genTakes']) $(id).addEventListener('change', genEstimate);
+let genT; $('genPrompt').addEventListener('input', () => { clearTimeout(genT); if (genAuto()) genT = setTimeout(genEstimate, 500); });
 $('genImage').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;
   $('genImgLabel').textContent = 'Uploading…';
@@ -119,8 +137,10 @@ $('genForm').addEventListener('submit', async e => {
   if (prompt.length < 3) { $('genErr').textContent = 'Describe the shot first.'; $('genErr').hidden = false; return; }
   $('genGo').disabled = true; $('genGo').textContent = 'Starting…';
   try {
+    const auto = genAuto();
     const j = await post('/api/generate', { provider: $('genProvider').value, prompt, image: S.genImg?.id || null,
-      duration: Number($('genDuration').value), ratio: $('genRatio').value, audio: $('genAudio').checked, project_code: $('genProject').value.trim(), takes: Number($('genTakes').value), board: $('genBoard').value || null, brand: $('genBrand').checked });
+      duration: Number($('genDuration').value), ratio: $('genRatio').value, audio: auto ? null : $('genAudio').checked, project_code: $('genProject').value.trim(), takes: Number($('genTakes').value), board: $('genBoard').value || null, brand: $('genBrand').checked,
+      priority: $('genPriority').value, compare: auto && $('genCompare').checked });
     S.sel = j.id; S.shown = ''; await refresh();
   } catch (x) { $('genErr').textContent = x.message; $('genErr').hidden = false; }
   $('genGo').disabled = false; $('genGo').textContent = 'Generate';
@@ -1932,12 +1952,18 @@ async function renderStoryboard() {
         <div class="sb-vids">${vids.map((v, n) => v.status === 'done'
           ? `<figure class="${v.job === sh.video ? 'on' : ''}"><video src="${esc(v.url)}" muted loop playsinline preload="metadata" onmouseenter="this.play()" onmouseleave="this.pause()"></video>
               <span class="rv ${v.vcheck?.verdict === 'warn' ? 'fail' : v.vcheck?.verdict === 'check' ? 'diff' : 'pass'}">${v.vcheck?.verdict === 'warn' ? 'Motion problem' : v.vcheck?.verdict === 'check' ? 'Worth a look' : 'No glitches'}</span>
+              <small class="sb-model">${esc(v.model || '')}</small>
               <small>${esc((v.vcheck?.checks || []).filter(c => c.level === 'warn' || c.level === 'check').map(c => c.text).join(' ') || '')}</small>
-              <button type="button" class="btn ${v.job === sh.video ? '' : 'ghost'} sb-vid" data-i="${i}" data-j="${esc(v.job)}">${v.job === sh.video ? 'Picked' : 'Use this clip'}</button>${v.sheet ? ` <a class="linkbtn" href="${esc(v.sheet)}" target="_blank" rel="noopener">Frames</a>` : ''}</figure>`
+              ${v.person_verdict ? `<small class="${v.person_verdict.ok ? 'n-ok' : 'n-warn'}"><span>${v.person_verdict.ok ? 'You said it looks right' : 'You said: something is wrong'}</span>${v.person_verdict.note ? ` · <span>${esc(v.person_verdict.note)}</span>` : ''}</small>` : ''}
+              <button type="button" class="btn ${v.job === sh.video ? '' : 'ghost'} sb-vid" data-i="${i}" data-j="${esc(v.job)}">${v.job === sh.video ? 'Picked' : 'Use this clip'}</button>${v.sheet ? ` <a class="linkbtn" href="${esc(v.sheet)}" target="_blank" rel="noopener">Frames</a>` : ''}
+              <button type="button" class="linkbtn sb-judge" data-j="${esc(v.job)}" data-ok="1">Looks right</button> <button type="button" class="linkbtn sb-judge" data-j="${esc(v.job)}" data-ok="0">Something's wrong</button></figure>`
           : `<figure><span class="ph">${v.status === 'failed' ? 'Failed' : 'Animating…'}</span></figure>`).join('')}</div>
       </div></li>`;
   }).join('');
-  try { const q = await api(`/api/runs/${r.id}/animate/quote?takes=${$('sbTakes').value}`); S.sbQ = q;
+  try {
+    if (S.sbPrioSet !== r.id) { $('sbPriority').value = r.fields.video_priority || 'balanced'; S.sbPrioSet = r.id; }
+    const q = await api(`/api/runs/${r.id}/animate/quote?takes=${$('sbTakes').value}&compare=${$('sbCompare').checked}&priority=${$('sbPriority').value}`); S.sbQ = q;
+    $('sbPlan').innerHTML = (q.plan || []).map(p => `<li class="n-check"><b>Shot ${p.shot} · ${esc(p.model)} · ~${Math.round(p.credits)} cr${p.compare ? ` · + ${esc(p.compare)}` : ''}</b>${whyList(p.why_parts)}</li>`).join('');
     $('sbAnimate').disabled = !q.shots.length;
     $('sbQuote').textContent = q.shots.length ? `Shot ${q.shots.join(', ')} · ${q.seconds} s each · ~${Math.round(q.credits)} cr` : 'Approve stills to animate them.'; } catch {}
   $('sbJoin').disabled = !shots.length || shots.some(s => !s.video);
@@ -1954,6 +1980,16 @@ $('sbShots').addEventListener('click', e => {
   const ap = t.closest('.sb-approve'); if (ap) return sbPost(`/shots/${ap.dataset.i}`, { approve: ap.dataset.v === '1' });
   const mo = t.closest('.sb-more'); if (mo) { if (confirm('Make another still for this shot for about 7 credits?')) sbPost(`/shots/${mo.dataset.i}/keyframes`, { count: 1 }); return; }
   const vd = t.closest('.sb-vid'); if (vd) return sbPost(`/shots/${vd.dataset.i}`, { video: vd.dataset.j });
+  const jg = t.closest('.sb-judge');
+  if (jg) {
+    const ok = jg.dataset.ok === '1';
+    const tr = x => window.studioLang?.t ? window.studioLang.t(x) : x;
+    const note = ok ? '' : prompt(tr('What is wrong? (e.g. the key sticks to the fingers). The studio learns from it when it picks models.'));
+    if (note === null) return;
+    (async () => { try { await post(`/api/jobs/${jg.dataset.j}/verdict`, { ok, note: note || '' }); S.sb = await api('/api/runs/' + S.sb.id); renderStoryboard(); }
+      catch (x) { $('sbErr').textContent = x.message; $('sbErr').hidden = false; } })();
+    return;
+  }
   const sw = t.closest('.sb-swap'); if (sw) return sbPost(`/shots/${sw.dataset.i}`, { camera: sw.dataset.c });
   const fd = t.closest('.sb-find'); if (fd) { if (confirm('Find the product in this still with Claude for about $0.02?')) sbPost(`/shots/${fd.dataset.i}/find`, {}); return; }
   const ag = t.closest('.sb-again');
@@ -1971,12 +2007,14 @@ $('sbShots').addEventListener('change', e => {
   const c = e.target.closest('.sb-cam'); if (c) return sbPost(`/shots/${c.dataset.i}`, { camera: c.value });
   const t = e.target.closest('.sb-text'); if (t) sbPost(`/shots/${t.dataset.i}`, { text: t.value });
 });
-$('sbTakes').onchange = renderStoryboard;
+$('sbTakes').onchange = $('sbPriority').onchange = $('sbCompare').onchange = renderStoryboard;
 $('sbAnimate').onclick = () => {
   const q = S.sbQ; if (!q || !q.shots.length) return;
-  const warn = (q.warnings || []).map(w => `Shot ${w.shot}: ${w.text}`).join('\n');
-  if (!confirm((warn ? warn + '\n\n' : '') + `Animate shot ${q.shots.join(', ')} (${q.takes} clip(s) each) for about ${Math.round(q.credits)} credits?`)) return;
-  sbPost('/animate', { takes: Number($('sbTakes').value) });
+  const t = s => window.studioLang?.t ? window.studioLang.t(s) : s;
+  const warn = (q.warnings || []).map(w => `${t('Shot ' + w.shot)}: ${t(w.text)}`).join('\n');
+  const plan = (q.plan || []).map(p => `${t('Shot ' + p.shot)} → ${p.model}${p.compare ? ' + ' + p.compare : ''} (~${Math.round(p.credits)} cr)`).join('\n');
+  if (!confirm(plan + '\n\n' + (warn ? warn + '\n\n' : '') + t(`Animate shot ${q.shots.join(', ')} (${q.takes} clip(s) each) for about ${Math.round(q.credits)} credits?`))) return;
+  sbPost('/animate', { takes: Number($('sbTakes').value), compare: $('sbCompare').checked, priority: $('sbPriority').value });
 };
 $('sbJoin').onclick = () => sbPost('/assemble', {});
 $('sbDlg').addEventListener('close', () => clearTimeout(sbTimer));

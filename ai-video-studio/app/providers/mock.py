@@ -51,6 +51,14 @@ class MockProvider(Provider):
     tasks = {"performance", "photo_edit", "text_to_video", "image_to_video", "video_edit", "image_gen", "image_upscale",
              "tts", "sfx", "music", "video_sfx", "dub", "video_upscale", "frame_rate"}
 
+    audio_option, sound_always, hd = True, False, True     # a demo stand-in for any video model
+
+    def fit_duration(self, secs: int) -> int:
+        return int(secs)
+
+    def fit_ratio(self, task: str, ratio: str) -> str:
+        return ratio
+
     def options(self) -> dict:
         gen = {"durations": [4, 6, 8], "ratios": ["720:1280", "1280:720"], "audio": False}
         return {"text_to_video": gen, "image_to_video": gen, "video_edit": {"min_seconds": 2, "max_seconds": 30},

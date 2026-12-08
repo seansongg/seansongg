@@ -55,12 +55,17 @@ def _clips() -> list[dict]:
     for r in rows:
         inp = json.loads(r["inputs"] or "{}")
         v = inp.get("vcheck") or {}
-        if not v.get("verdict"):
+        person = inp.get("person_verdict") or {}
+        claude = (inp.get("vreview") or {}).get("verdict")
+        if not v.get("verdict") and "ok" not in person and not claude:
             continue
         warns = " ".join(c["text"] for c in v.get("checks", []) if c.get("level") == "warn")
+        # a person's word beats every check: two clips the motion check passed were wrong by eye (2026-12-08)
+        bad = (not person["ok"]) if "ok" in person else (v.get("verdict") == "warn" or claude == "fail")
         out.append({"id": r["id"], "model": r["model"], "camera": camera_of(json.loads(r["params"] or "{}")),
-                    "bad": v["verdict"] == "warn", "morph": "changes shape" in warns, "jump": "Sudden jump" in warns,
-                    "flicker": "flickers" in warns, "picked": r["id"] in picked})
+                    "bad": bad, "morph": "changes shape" in warns, "jump": "Sudden jump" in warns,
+                    "flicker": "flickers" in warns, "by_eye": "ok" in person and not person["ok"],
+                    "picked": r["id"] in picked})
     return out
 
 
@@ -80,7 +85,8 @@ def stats() -> list[dict]:
         call = "too few" if n < MIN_CLIPS else "risky" if p_risky >= SURE else "ok"
         out.append({"model": model, "camera": cam, "clips": n, "problems": bad, "rate": round(bad / n, 3),
                     "morph": sum(c["morph"] for c in cs), "jump": sum(c["jump"] for c in cs),
-                    "flicker": sum(c["flicker"] for c in cs), "picked": sum(c["picked"] for c in cs),
+                    "flicker": sum(c["flicker"] for c in cs), "by_eye": sum(c["by_eye"] for c in cs),
+                    "picked": sum(c["picked"] for c in cs),
                     "estimate": round((1 + bad) / (2 + n), 3), "call": call})
     out.sort(key=lambda r: (r["model"], -r["estimate"]))
     return out

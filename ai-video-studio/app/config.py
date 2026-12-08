@@ -53,8 +53,9 @@ ROUTING = {
     "performance": ["kling", "runway", "mock"],
     "photo_edit": ["gemini_edit", "mock"],
     # Gen-4.5 first: 12 credits/s against Veo's 20-40. Veo when sound or 1080p is needed.
-    "text_to_video": ["gen45", "veo", "mock"],
-    "image_to_video": ["gen45", "veo", "mock"],
+    # with "Auto", video goes through app/router.py, which reads each shot; this order is only its fallback
+    "text_to_video": ["gen45", "veo_fast", "kling3", "veo", "mock"],
+    "image_to_video": ["gen45", "veo_fast", "kling3", "kling4", "veo", "mock"],
     "video_edit": ["aleph", "mock"],
     "image_gen": ["nano2", "seedream", "gptimage", "ideogram", "nanopro", "gen4img", "mock"],
     "image_upscale": ["magnific", "mock"],

@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import approvals, assets, boards, motion_stats, reframe, voice, checks, finishing, lessons, listing, media, metrics, mixing, products, recipes, regions, store, worker
+from . import approvals, assets, boards, motion_stats, reframe, router, voice, checks, finishing, lessons, listing, media, metrics, mixing, products, recipes, regions, store, worker
 from . import review as picreview
 from .config import BRAND, DATA, INPUTS, OUTPUTS, ROOT, RUNWAY, TASKS
 from .providers import PROVIDERS, pick
@@ -76,12 +76,14 @@ class GenReq(BaseModel):
     image: str | None = None          # asset id of a first frame -> image_to_video
     duration: int = 5
     ratio: str = "720:1280"
-    audio: bool = True
+    audio: bool | None = None         # None: on Auto the shot's words decide (speech, a click); a named model makes sound
     project_code: str = ""
     takes: int = Field(1, ge=1, le=4)
     board: str | None = None
     brand: bool = False               # add the brand kit's look and people line
     camera: str | None = Field(None, max_length=40)   # the named camera move, kept for what the studio learns
+    priority: str = "balanced"        # Auto only: balanced (cost of a usable clip), cheapest, best
+    compare: bool = False             # Auto only: also one take on the runner-up model, side by side
 
 
 class EditReq(BaseModel):
@@ -379,19 +381,47 @@ async def create_job(req: JobReq):
     return job
 
 
+def _route(req: GenReq, task: str) -> dict:
+    need = router.read_need(req.prompt, req.camera, req.duration, req.ratio, image=task == "image_to_video",
+                            sound=req.audio, priority=req.priority)
+    return router.choose(need, PROVIDERS)
+
+
+@app.get("/api/route")
+def route_preview(prompt: str = "", image: bool = True, duration: int = 5, ratio: str = "720:1280",
+                  camera: str | None = None, audio: bool | None = None, priority: str = "balanced"):
+    """Which model Auto would use for this shot, why, and the alternatives. Free."""
+    req = GenReq(prompt=prompt if len(prompt) >= 3 else "a shot", duration=duration, ratio=ratio, camera=camera,
+                 audio=audio, priority=priority)
+    try:
+        return _route(req, "image_to_video" if image else "text_to_video")
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
 @app.post("/api/generate")
 async def generate(req: GenReq):
     task = "image_to_video" if req.image else "text_to_video"
+    route = None
     try:
-        prov = pick(task, req.provider)
+        if req.provider in ("", "auto"):
+            route = _route(req, task)
+            o = route["pick"]
+            prov, duration, ratio, audio = PROVIDERS[o["provider"]], o["seconds"], o["ratio"], o["audio"]
+        else:
+            prov = pick(task, req.provider)
+            duration, ratio, audio = req.duration, req.ratio, True if req.audio is None else req.audio
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
     board = boards.get(req.board) if req.board else None
     text = boards.apply(req.prompt, board)
     if req.brand:
         text = text.rstrip(". ") + ". " + listing.brand_prompt(brand(), short=True)
-    params = {"prompt": text[:1000], "brand": req.brand, "duration": req.duration, "camera": req.camera,
-              "ratio": req.ratio, "audio": req.audio, "board": board["name"] if board else None}
+    params = {"prompt": text[:1000], "brand": req.brand, "duration": duration, "camera": req.camera,
+              "ratio": ratio, "audio": audio, "board": board["name"] if board else None}
+    if route:
+        params["route"] = {"why": route["why"], "priority": req.priority,
+                           "runner_up": (route["runner_up"] or {}).get("provider")}
     try:
         prov.check(task, params)
     except ValueError as e:
@@ -403,9 +433,19 @@ async def generate(req: GenReq):
             raise HTTPException(400, "The first frame must be a photo.")
         inputs = {"image": a["path"], "character_url": a["url"], "character_type": "image", "asset": a["id"]}
     est = prov.estimate(task, params, inputs)
-    return _launch(req.takes, task_type=task, provider=prov.id, model=prov.model, params=params, inputs=inputs,
-                   est_seconds=est.seconds, est_credits=est.credits, est_usd=est.usd,
-                   project_code=req.project_code or None)
+    first = _launch(req.takes, task_type=task, provider=prov.id, model=prov.model, params=params, inputs=inputs,
+                    est_seconds=est.seconds, est_credits=est.credits, est_usd=est.usd,
+                    project_code=req.project_code or None)
+    alt = (route or {}).get("runner_up")
+    if req.compare and alt:            # the same shot on the runner-up, to see the difference side by side
+        ap = PROVIDERS[alt["provider"]]
+        aparams = {**params, "duration": alt["seconds"], "ratio": alt["ratio"], "audio": alt["audio"],
+                   "route": {**params["route"], "compare_of": first["id"]}}
+        ae = ap.estimate(task, aparams, inputs)
+        first["compare"] = _launch(1, task_type=task, provider=ap.id, model=ap.model, params=aparams, inputs=inputs,
+                                   est_seconds=ae.seconds, est_credits=ae.credits, est_usd=ae.usd,
+                                   project_code=req.project_code or None)["id"]
+    return first
 
 
 def _launch(takes: int, **fields) -> dict:
@@ -480,6 +520,23 @@ async def job_motion_check(jid: str, req: MotionReq):
         inputs["vcheck_box"] = [min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)]
     j2 = {**j, "inputs": inputs}
     inputs.update(await asyncio.to_thread(worker.motion_check, j2, raw))
+    store.update_job(jid, inputs=json.dumps(inputs))
+    return store.get_job(jid)
+
+
+class ClipVerdictReq(BaseModel):
+    ok: bool
+    note: str = Field("", max_length=300)
+
+
+@app.post("/api/jobs/{jid}/verdict")
+def job_verdict(jid: str, req: ClipVerdictReq):
+    """A person's word on a clip ("the key sticks to the fingers"). It beats the motion check in what the studio
+    learns, so model choice follows what people actually reject. Free."""
+    j = store.get_job(jid)
+    if not j or j["status"] != "succeeded" or j["task_type"] not in ("image_to_video", "text_to_video"):
+        raise HTTPException(400, "Only finished generated clips can be judged.")
+    inputs = dict(j["inputs"], person_verdict={"ok": req.ok, "note": req.note.strip(), "at": store.now()})
     store.update_job(jid, inputs=json.dumps(inputs))
     return store.get_job(jid)
 
@@ -1028,9 +1085,12 @@ def runway_balance():
 
 
 recipes.bind({
-    "generate": lambda prompt, image=None, duration=5, ratio="720:1280", project_code="", board=None, brand=False, camera=None:
+    "generate": lambda prompt, image=None, duration=5, ratio="720:1280", project_code="", board=None, brand=False, camera=None,
+                       provider="auto", audio=None, priority="balanced":
         generate(GenReq(prompt=prompt, image=image, duration=duration, ratio=ratio, project_code=project_code, board=board,
-                        brand=brand, camera=camera)),
+                        brand=brand, camera=camera, provider=provider, audio=audio, priority=priority)),
+    "route": lambda text, camera, secs, ratio, priority="balanced", sound=None:
+        router.choose(router.read_need(text, camera, secs, ratio, image=True, sound=sound, priority=priority), PROVIDERS),
     "video_model": lambda: pick("image_to_video").model,
     "audio": lambda kind, **kw: make_audio(AudioReq(kind=kind, **kw)),
     "sequence": lambda ids, fmt, xf, project="": make_sequence(SequenceReq(clips=ids, format=fmt, crossfade=xf, project_code=project)),
@@ -1607,6 +1667,8 @@ class ShotReq(BaseModel):
 class AnimateReq(BaseModel):
     takes: int = Field(1, ge=1, le=3)
     shots: list[int] | None = None        # more clips for these shots (0-based); default: approved shots with none
+    compare: bool = False                 # also one clip per shot on the runner-up model
+    priority: str | None = None           # balanced | cheapest | best (kept on the run)
 
 
 @app.post("/api/runs/{rid}/shots/{i}/keyframes")
@@ -1667,16 +1729,16 @@ def sb_shot(rid: str, i: int, req: ShotReq):
 
 
 @app.get("/api/runs/{rid}/animate/quote")
-def sb_quote(rid: str, takes: int = 1, shot: int | None = None):
+def sb_quote(rid: str, takes: int = 1, shot: int | None = None, compare: bool = False, priority: str | None = None):
     _run_or_404(rid)
-    return recipes.animate_quote(rid, max(1, min(3, takes)), [shot] if shot is not None else None)
+    return recipes.animate_quote(rid, max(1, min(3, takes)), [shot] if shot is not None else None, compare, priority)
 
 
 @app.post("/api/runs/{rid}/animate")
 async def sb_animate(rid: str, req: AnimateReq):
     _run_or_404(rid)
     try:
-        return await recipes.animate(rid, req.takes, req.shots)
+        return await recipes.animate(rid, req.takes, req.shots, req.compare, req.priority)
     except ValueError as e:
         raise HTTPException(400, str(e))
 

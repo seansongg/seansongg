@@ -487,3 +487,48 @@ def test_whole_product_photos_are_told_from_close_ups():
     """'box closed, front, latch fastened' was taken for a latch close-up, so the real closed photo wasn't used."""
     assert products.is_whole("box closed, front, latch fastened") and products.is_whole("box open, lid up")
     assert not products.is_whole("latch, closed")
+
+
+def _router_case(text, camera=None, secs=5, ratio="720:1280", table=None, **kw):
+    from app import router
+    from app.providers import PROVIDERS
+    need = router.read_need(text, camera, secs, ratio, **kw)
+    return router.choose(need, PROVIDERS, table=table or [], usable=lambda p: p.id != "mock")
+
+
+def test_the_router_reads_the_shot_and_picks_a_model_that_can_do_it():
+    """Gen-4.5 broke hand physics and push-ins on real clips (2026-12-08); people don't know the models, so the
+    studio picks per shot and says why."""
+    calm = _router_case("The closed grey key box on a console")
+    hands = _router_case("A man's hand drops a car key into the open box")
+    assert not calm["need"]["hands"] and hands["need"]["hands"]
+    assert hands["pick"]["model"] != "gen4.5" and hands["pick"]["risk"] < next(
+        o["risk"] for o in hands["options"] if o["model"] == "gen4.5")
+    assert "person or hand acts" in hands["why"]
+    assert calm["pick"]["credits"] <= min(o["credits"] for o in calm["options"]) + 1      # calm: no need to pay more
+    talk = _router_case("A woman says: keep your car safe")
+    assert talk["need"]["sound"] and all(o["audio"] for o in talk["options"])
+    long = _router_case("Slow product reveal", secs=20)
+    assert long["pick"]["model"] == "kling_4" and "always adds sound" in long["why"]
+    hd = _router_case("The box on a console", ratio="1080:1920")
+    assert all(o["model"] in ("veo3.1", "veo3.1_fast", "kling3.0_pro") for o in hd["options"])
+
+
+def test_the_studios_own_clips_outweigh_the_starting_assumptions():
+    row = lambda m, n, bad: {"model": m, "camera": "Push in", "clips": n, "problems": bad}
+    before = _router_case("The box on a console", "Push in")
+    assert before["pick"]["model"] != "gen4.5"
+    after = _router_case("The box on a console", "Push in", table=[row("gen4.5", 20, 0)] +
+                         [row(m, 20, 12) for m in ("veo3.1", "veo3.1_fast", "kling3.0_pro", "kling_4")])
+    assert after["pick"]["model"] == "gen4.5" and "20 of the studio's own clips" in after["why"]
+
+
+def test_priorities_and_fitting_length_and_frame():
+    from app.providers import PROVIDERS
+    cheap = _router_case("A man's hand drops a car key into the open box", priority="cheapest")
+    safe = _router_case("A man's hand drops a car key into the open box", priority="best")
+    assert cheap["pick"]["credits"] == min(o["credits"] for o in cheap["options"] if o["risk"] < 0.5)
+    assert safe["pick"]["risk"] == min(o["risk"] for o in safe["options"])
+    assert PROVIDERS["veo"].fit_duration(5) == 6 and PROVIDERS["kling3"].fit_ratio("image_to_video", "720:1280") == "1080:1920"
+    veo = next(o for o in safe["options"] + cheap["options"] if o["model"] == "veo3.1")
+    assert "makes 6 s instead of 5 s" in " ".join(veo["notes"])

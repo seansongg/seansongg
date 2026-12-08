@@ -6,8 +6,14 @@ Request formats were read from the API's own validation errors on 2026-12-06 (no
 - gen4.5   text_to_video: duration 2-10, ratio 1280:720, 720:1280
            image_to_video: duration 2-10, ratio 1280:720, 720:1280, 1104:832, 960:960, 832:1104, 1584:672
 - aleph2   POST /v1/video_to_video: videoUri, promptText; keyframes optional; input 2-30 s, <=30 fps
-Prices from https://docs.dev.runwayml.com/guides/pricing (read 2026-12-05): gen4.5 12 credits/s,
-veo3.1 40/s with audio and 20/s without, aleph2 28/s with a 56-credit minimum.
+- veo3.1_fast  same as veo3.1 (duration 4/6/8, audio bool)                         (read 2026-12-08)
+- kling3.0_pro  duration 3-15, ratio 1920:1080 | 1080:1920 | 1440:1440, audio bool, no seed
+- kling_4       duration 3-30, ratio auto_720p | auto_1080p | auto_4k (keeps the first frame's framing),
+                sound always on, no audio or seed field
+Prices from https://docs.dev.runwayml.com/guides/pricing (read 2026-12-05, again 2026-12-08): gen4.5 12
+credits/s, veo3.1 40/s with audio and 20/s without, veo3.1_fast 15/10, kling3.0_pro 17/12, kling_4 720p
+15.7/s without an input video (list price from 2026-12-01), aleph2 28/s with a 56-credit minimum.
+Charges are rounded up to the next credit.
 """
 import math
 
@@ -20,11 +26,36 @@ def _usd(credits: float) -> float:
     return round(credits * RUNWAY["usd_per_credit"], 2)
 
 
+def _aspect(r: str) -> float | None:
+    a, _, b = r.partition(":")
+    try:
+        return float(a) / float(b)
+    except ValueError:
+        return None
+
+
 class _Gen(RunwayProvider):
     """Shared submit for prompt (+ optional first frame) generation."""
     durations: list[int] = []
     ratios: dict[str, list[str]] = {}
     audio_option = False
+    sound_always = False         # the model always makes sound (no switch)
+    hd = False                   # can make 1080p
+
+    def fit_duration(self, secs: int) -> int:
+        """The nearest length this model makes (ties go longer)."""
+        return min(self.durations, key=lambda d: (abs(d - secs), -d))
+
+    def fit_ratio(self, task: str, ratio: str) -> str:
+        """The model's own frame closest in shape to the one asked for."""
+        opts = self.ratios[task]
+        if ratio in opts:
+            return ratio
+        want = _aspect(ratio) or 9 / 16
+        shaped = [o for o in opts if _aspect(o)]
+        if not shaped:
+            return opts[0]
+        return min(shaped, key=lambda o: (abs(math.log(_aspect(o) / want)), -int(o.split(":")[0])))
 
     def options(self) -> dict:
         return {t: {"durations": self.durations, "ratios": self.ratios[t], "audio": self.audio_option}
@@ -76,6 +107,7 @@ class VeoProvider(_Gen):
     durations = [4, 6, 8]
     ratios = {t: ["720:1280", "1280:720", "1080:1920", "1920:1080"] for t in ("text_to_video", "image_to_video")}
     audio_option = True
+    hd = True
 
     def estimate(self, task_type, params, inputs):
         secs = int(params.get("duration") or 8)
@@ -87,6 +119,68 @@ class VeoProvider(_Gen):
         b = super().body(job, image_uri)
         b["audio"] = bool(job["params"].get("audio", True))
         return b
+
+
+class VeoFastProvider(VeoProvider):
+    id = "veo_fast"
+    name = "Google Veo 3.1 Fast (via Runway)"
+    model = "veo3.1_fast"
+
+    def estimate(self, task_type, params, inputs):
+        secs = int(params.get("duration") or 8)
+        rate = 15 if params.get("audio", True) else 10
+        return Estimate(secs, rate * secs, _usd(rate * secs),
+                        f"Veo 3.1 Fast: {rate} credits per second {'with' if rate == 15 else 'without'} sound.")
+
+
+class Kling3Provider(_Gen):
+    id = "kling3"
+    name = "Kling 3.0 Pro (via Runway)"
+    model = "kling3.0_pro"
+    tasks = {"text_to_video", "image_to_video"}
+    durations = list(range(3, 16))
+    ratios = {t: ["1080:1920", "1920:1080", "1440:1440"] for t in ("text_to_video", "image_to_video")}
+    audio_option = True
+    hd = True
+
+    def estimate(self, task_type, params, inputs):
+        secs = int(params.get("duration") or 5)
+        rate = 17 if params.get("audio", True) else 12
+        return Estimate(secs, rate * secs, _usd(rate * secs),
+                        f"Kling 3.0 Pro: {rate} credits per second {'with' if rate == 17 else 'without'} sound.")
+
+    def body(self, job, image_uri):
+        b = super().body(job, image_uri)
+        b["audio"] = bool(job["params"].get("audio", True))
+        return b
+
+
+class Kling4VideoProvider(_Gen):
+    """Kling 4 from a first frame. It keeps the first frame's framing (auto_720p) and always makes sound."""
+    id = "kling4"
+    name = "Kling 4 (via Runway)"
+    model = "kling_4"
+    tasks = {"image_to_video"}
+    durations = list(range(3, 31))
+    ratios = {"image_to_video": ["auto_720p"]}
+    sound_always = True
+
+    def fit_ratio(self, task, ratio):
+        return "auto_720p"
+
+    def check(self, task_type, params):
+        if not 3 <= int(params.get("duration", 0)) <= 30:
+            raise ValueError("Kling 4 makes 3 to 30 second clips.")
+
+    def estimate(self, task_type, params, inputs):
+        secs = int(params.get("duration") or 5)
+        credits = math.ceil(round(15.7 * secs, 6))
+        return Estimate(secs, credits, _usd(credits), "Kling 4 at 720p: 15.7 credits per second, sound included.")
+
+    def body(self, job, image_uri):
+        p = job["params"]
+        return {"model": self.model, "promptText": p["prompt"][:1000], "duration": int(p["duration"]),
+                "ratio": "auto_720p", "promptImage": image_uri}
 
 
 class AlephProvider(RunwayProvider):

@@ -1,7 +1,8 @@
 """Provider registry. Add a vendor: write providers/<vendor>.py and list it here."""
 from ..config import ROUTING
 from .base import Provider
-from .generate import AlephProvider, FrameRate, Gen45Provider, VeoProvider, VideoUpscale
+from .generate import (AlephProvider, FrameRate, Gen45Provider, Kling3Provider, Kling4VideoProvider, VeoFastProvider,
+                       VeoProvider, VideoUpscale)
 from .image_edit import GeminiEditProvider
 from .audio import AUDIO_PROVIDERS
 from .images import IMAGE_PROVIDERS
@@ -11,7 +12,7 @@ from .runway import RunwayProvider
 
 PROVIDERS: dict[str, Provider] = {
     p.id: p for p in (KlingProvider(), RunwayProvider(), GeminiEditProvider(), Gen45Provider(),
-                      VeoProvider(), AlephProvider(), VideoUpscale(), FrameRate(), *IMAGE_PROVIDERS, *AUDIO_PROVIDERS, MockProvider())
+                      VeoProvider(), VeoFastProvider(), Kling3Provider(), Kling4VideoProvider(), AlephProvider(), VideoUpscale(), FrameRate(), *IMAGE_PROVIDERS, *AUDIO_PROVIDERS, MockProvider())
 }
 
 

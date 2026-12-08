@@ -596,6 +596,9 @@ def test_a_camera_move_that_keeps_breaking_on_a_model_is_flagged_with_a_better_o
     assert ms.advice(m, "Push in") is None and ms.advice(m, "Handheld") is None
     # the storyboard warns before animating an orbit on that model, and records the move on the clip
     monkeypatch.setitem(recipes.ACT, "video_model", lambda: m)
+    monkeypatch.setitem(recipes.ACT, "route", lambda text, cam, secs, ratio, priority="balanced": {
+        "pick": {"provider": "mock", "name": m, "model": m, "seconds": secs, "ratio": ratio, "audio": False, "credits": 0},
+        "runner_up": None, "why": "", "why_parts": []})
     f = {"product_photo": photos["product"]["id"], "product_name": "grey key box", "project_code": "TEST",
          "shots": "The box on a console // Orbit left", "shot_seconds": "4"}
     rid = wait_run(client, client.post("/api/templates/storyboard_film/run", json={"fields": f}).json()["id"])["id"]
@@ -745,3 +748,46 @@ def test_a_storyboard_still_can_be_fixed_in_part_and_the_fix_waits_to_be_picked(
     assert len(s2["takes"]) == 2 and s2["key"] == sh["key"]                 # offered, not swapped in
     from app import lessons
     assert "no logos on keys" in lessons.guards(None)
+
+
+def test_auto_picks_a_model_per_shot_says_why_and_can_compare(client, photos, monkeypatch):
+    """People don't know the models: Auto reads the shot, picks one, says why in a line, and can make the same
+    shot on the runner-up to compare side by side."""
+    import app.main as main
+    r = client.get("/api/route", params={"prompt": "A man's hand places a key in the box", "duration": 5}).json()
+    assert r["pick"]["provider"] == "mock" and r["need"]["hands"] and r["why_parts"]       # offline: the demo model
+    j = client.post("/api/generate", json={"prompt": "Slow push-in on the box", "image": photos["product"]["id"],
+                                           "duration": 4}).json()
+    assert j["params"]["route"]["why"] and j["provider"] == "mock"
+    two = {"pick": r["pick"], "runner_up": {**r["pick"], "name": "Second"}, "why": "w", "why_parts": ["w"]}
+    monkeypatch.setattr(main, "_route", lambda req, task: two)
+    j = client.post("/api/generate", json={"prompt": "Slow push-in on the box", "image": photos["product"]["id"],
+                                           "duration": 4, "compare": True}).json()
+    other = store.get_job(j["compare"])
+    assert other and other["params"]["route"]["compare_of"] == j["id"]
+    # a storyboard quote names the model and reason for each shot, and compare adds the runner-up
+    monkeypatch.setitem(recipes.ACT, "route", lambda text, cam, secs, ratio, priority="balanced": two)
+    f = {"product_photo": photos["product"]["id"], "product_name": "grey key box", "project_code": "TEST",
+         "shots": "The box on a console // Static", "shot_seconds": "4"}
+    rid = wait_run(client, client.post("/api/templates/storyboard_film/run", json={"fields": f}).json()["id"])["id"]
+    client.post(f"/api/runs/{rid}/shots/0", json={"approve": True})
+    q = client.get(f"/api/runs/{rid}/animate/quote", params={"compare": True}).json()
+    assert q["plan"][0]["why_parts"] == ["w"] and q["plan"][0]["compare"] == "Second"
+    run = client.post(f"/api/runs/{rid}/animate", json={"takes": 1, "compare": True, "priority": "best"}).json()
+    assert len(run["fields"]["_shots"][0]["videos"]) == 2 and run["fields"]["video_priority"] == "best"
+
+
+def test_a_persons_word_on_a_clip_beats_the_motion_check_in_what_the_studio_learns(client):
+    """Two real clips passed the motion check but were wrong by eye (a key stuck to the fingers, a latch sliding
+    as one block, 2026-12-08); model choice must learn from what people reject."""
+    from app import motion_stats as ms
+    m = "eye-test-model"
+    jobs = [_clip_job(m, "A hand rests on the box, static camera", "ok") for _ in range(3)]
+    assert next(r for r in ms.stats() if r["model"] == m)["problems"] == 0
+    r = client.post(f"/api/jobs/{jobs[0]['id']}/verdict", json={"ok": False, "note": "key sticks to the fingers"})
+    assert r.status_code == 200 and r.json()["inputs"]["person_verdict"]["note"] == "key sticks to the fingers"
+    row = next(r for r in ms.stats() if r["model"] == m)
+    assert row["problems"] == 1 and row["by_eye"] == 1
+    from app import router
+    assert not router.read_need("Close view of the closed box on the open console").hands
+    assert router.read_need("A man's hand places the key in the open box").hands

@@ -76,6 +76,18 @@ file names. An ad report (CSV from Meta, Google or TikTok, English or Korean col
 names; headlines, pictures and formats are compared, and a winner is called only with at least 1,000
 impressions per option and a 95% chance of being best. The next batch starts from the winners.
 
+## Choosing the video model
+People don't know the models, so on Auto the studio picks one per shot (`app/router.py`):
+- It reads what the shot needs: a person or hand acting, a moving camera and which move, sound made with the
+  picture, length, frame shape, 1080p. Models that can't do it (length, sound, 1080p) are left out.
+- Each remaining model is priced and given a chance of a motion problem: a rough starting estimate per model,
+  outweighed by the studio's own clips (motion check, Claude's frame review and, above all, a person's
+  "Looks right" / "Something's wrong" on the clip) once there are 6 or more for that model and camera move.
+- It picks the lowest cost of one usable clip (credits / (1 - problem chance)), or the cheapest or the safest
+  when asked, and says why in a line. "Compare" also makes the shot on the runner-up, to see side by side.
+- Models (via Runway, formats read from the API's own validation errors, no paid calls): Gen-4.5, Veo 3.1,
+  Veo 3.1 Fast, Kling 3.0 Pro, Kling 4.
+
 ## Measuring it
 **Quality** (top of the app) counts every picture made, fixed, undone, reported or checked: usable on the first
 try, usable in the end, tries and fixes per picture, credits per usable picture, the commonest mistakes and how
@@ -127,3 +139,4 @@ once every picture is judged. Experiment pictures never go into a listing.
 | 2026-12-08 | Real still: the car key carried a logo like a real car maker's; the user spotted it | The logo lesson was a review question only, never in the generation prompt, and car keys, watches and cars are props models brand by default | Prompts now say props are unbranded (keys, watches, cars, phones) and the check names them; storyboard stills can be fixed in part (only the painted area changes) with the result offered as a new take; test |
 | 2026-12-08 | First real clips (180 credits): shot 2's car key hung under the fingers as if magnetic and the hands came and went; shot 3's hand slid over the latch, which moved as one block instead of two halves. The motion check said "ok" for both, the UI called them "Steady", and the assistant reported them as passed | The shots asked the video model for small-hand physics (dropping a key, pressing a latch) it can't do; the video prompt carried only the shot sentence, never physics or the card's facts about the latch; the motion check finds glitches (cuts, flicker, melting) but can't judge whether an action is physically right, and its "ok" was read as approval | Shot wording warns before stills and again before animating on worked mechanisms (press/snap the latch) and dropped or tossed objects, with a rewrite; video prompts add a physics rule when a hand acts and the card's facts for the parts the shot names; the motion check finds a hand on the product (skin inside the followed box) and then says "worth a look", never ok, with the times to watch; "ok" now reads "No glitches" (watch the action yourself); the Claude video review asks a physics question; CLAUDE.md: never call a clip passed from the motion check alone; tests |
 | 2026-12-08 | Remaking shots 2 and 3 (28 credits): 3 of the 4 new stills never appeared; all 3 were good | Each new still was compared with the shot's old still and dropped as a "near copy" under 15 grey levels; shots in the same room (the place reference) differ by only 7-13, so different pictures looked like copies | A storyboard keeps every paid still for the person to judge; the 3 were put back (free); test forces a look-alike and checks the still is kept |
+| 2026-12-08 | Building model choice: the two clips the user rejected (key stuck to the fingers, latch sliding as one block) counted as good clips for Gen-4.5, so a static shot would have gone back to it; "Close view of the closed box" was read as a hand closing it | What the studio learnt came only from the motion check, never from a person; the hand words included "open" and "close", which usually describe the product | A person's verdict on a clip (free) beats every check in what the studio learns, and a rejected clip is never offered as the pick; the three real clips now carry the user's verdicts, and the static shot moved to Veo 3.1 Fast at the same price; hand words are only people and verbs only people do; tests |
