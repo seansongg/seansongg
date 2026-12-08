@@ -576,6 +576,8 @@ def test_direction_catches_the_slideshow_storyboard_and_passes_a_preset():
     notes = direction.check(weak, [[0.196, 0.524, 0.75, 0.676], None, None])
     text = " ".join(n["text"] for n in notes)
     assert "same distance" in text and "Shots 1 and 2" in text and "only 8% of the frame" in text
+    cut = direction.check([{"text": "Medium shot: the box", "camera": "Static"}], [[0.12, 0.41, 1.0, 0.71]])
+    assert any("edge of the frame" in n["text"] for n in cut)
     for key in direction.PRESETS:
         f = direction.fill(key, "grey suede key box", {"facts": ["Latch: two flat chrome halves"]})
         shots = recipes.parse_shots(f["shots"])

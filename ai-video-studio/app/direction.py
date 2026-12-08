@@ -23,10 +23,10 @@ SIZES = [   # order matters: the first match wins
 LABEL = {"wide": "Wide", "medium": "Medium", "close": "Close-up", "detail": "Macro detail", "hero": "Hero"}
 FRAMING = {
     "wide": "Wide framing: the product sits in its setting, about a third of the frame's width, with room around it.",
-    "medium": "Medium framing: the product fills about half of the frame's width.",
-    "close": "Close framing: the product fills most of the frame; little background.",
+    "medium": "Medium framing: the product fills about half of the frame's width, the whole product in frame with space on every side.",
+    "close": "Close framing: the product fills most of the frame, still whole, with a little space on every side.",
     "detail": "Macro framing: only the named part fills the frame, crisp, with a shallow depth of field.",
-    "hero": "Hero framing: the product centred and large, about two-thirds of the frame's width, on a simple background.",
+    "hero": "Hero framing: the product centred and large, about two-thirds of the frame's width, whole with space on every side, on a simple background.",
 }
 MIN_SHARE = {"medium": 0.15, "close": 0.30, "hero": 0.25, "detail": 0.30}   # product box area / frame
 LIGHT = re.compile(r"\b(light|lit|lighting|shadow|sun|window|backlit|rim|glow|golden hour|softbox)\b", re.I)
@@ -79,6 +79,10 @@ def check(shots: list[dict], boxes: list | None = None, look: str = "", stills: 
         if not b or i >= n:
             continue
         share = (b[2] - b[0]) * (b[3] - b[1])
+        if sizes[i] != "detail" and (b[0] < 0.015 or b[2] > 0.985 or b[1] < 0.015 or b[3] > 0.985):
+            out.append({"level": "warn", "shot": i + 1,     # a medium shot's box ran into the right edge (2026-12-08)
+                        "text": f"The product runs into the edge of the frame in shot {i + 1}: it looks cut off.",
+                        "fix": "Make another still, or mark the product again if the mark is wrong."})
         want = MIN_SHARE.get(sizes[i])
         if want and share < want:
             out.append({"level": "warn", "shot": i + 1,
