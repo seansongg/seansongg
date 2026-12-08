@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import approvals, assets, boards, checks, finishing, lessons, listing, media, metrics, mixing, products, recipes, regions, store, worker
+from . import approvals, assets, boards, voice, checks, finishing, lessons, listing, media, metrics, mixing, products, recipes, regions, store, worker
 from . import review as picreview
 from .config import BRAND, DATA, INPUTS, OUTPUTS, ROOT, RUNWAY, TASKS
 from .providers import PROVIDERS, pick
@@ -217,6 +217,7 @@ class BrandReq(BaseModel):
     people_style: str | None = Field(None, pattern="^(|refined|casual|sporty|rugged|minimal)$")
     people_notes: str | None = Field(None, max_length=300)
     scene_look: str | None = Field(None, max_length=600)
+    pronunciations: str | None = Field(None, max_length=2000)   # "Thorne & Vale = Thorn and Vale", one per line
     auto_review: bool | None = None   # check every new picture with Claude before it is used (costs a few cents each)
     logo: str | None = None           # asset id; "" removes it
 
@@ -821,7 +822,8 @@ async def make_audio(req: AudioReq):
         voices = prov.options().get("tts", {}).get("voices", [])
         if voices and req.voice not in voices:
             raise HTTPException(400, "Unknown voice.")
-        params = {"text": req.text.strip(), "voice": req.voice, "speed": req.speed, "language": req.language,
+        spoken = voice.pronounce(req.text.strip(), brand().get("pronunciations"))   # brand words said right
+        params = {"text": spoken, "script": req.text.strip(), "voice": req.voice, "speed": req.speed, "language": req.language,
                   "prompt": req.text.strip()[:120]}
     else:
         if not (req.prompt or "").strip():
@@ -1026,6 +1028,7 @@ recipes.bind({
     "upscale": lambda jid: upscale(jid, UpscaleReq()),
     "dub": lambda jid, lang: dub(jid, DubReq(lang=lang)),
     "import_video": _import_video,
+    "audio_credits": lambda kind, params: pick(kind).estimate(kind, params, {}).credits or 0,
     "video_credits": lambda secs: pick("image_to_video").estimate("image_to_video", {"duration": secs}, {}).credits or 0,
     "credits": lambda: runway_balance(),
     "brand": lambda: (brand(), Path(assets.get(brand()["logo"])["path"]) if brand().get("logo") else None),
@@ -1461,6 +1464,39 @@ def asset_box(aid: str, req: BoxReq):
         raise HTTPException(404, "No such picture.")
     try:
         return {"box": picreview.mark_box(aid, req.box)}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+# ---------- voiceover finishing ----------
+@app.get("/api/voice/fit")
+def voice_fit(text: str, seconds: float):
+    """How long a script takes to say against a film's length (free, before any voice is made)."""
+    b = brand()
+    return {**voice.fit(text, seconds), "spoken": voice.pronounce(text, b.get("pronunciations"))}
+
+
+class FinishReq(BaseModel):
+    script: str = Field("", max_length=2000)
+    voice: str = "Serene"
+    music: bool = True
+    captions: bool = True
+
+
+@app.get("/api/runs/{rid}/finish/quote")
+def finish_quote(rid: str, script: str = "", music: bool = True):
+    _run_or_404(rid)
+    try:
+        return recipes.finish_quote(rid, script, music)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/runs/{rid}/finish")
+async def finish(rid: str, req: FinishReq):
+    _run_or_404(rid)
+    try:
+        return await recipes.finish_film(rid, req.script, req.voice, req.music, req.captions)
     except ValueError as e:
         raise HTTPException(400, str(e))
 

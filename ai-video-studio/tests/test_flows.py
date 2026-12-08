@@ -513,3 +513,41 @@ def test_storyboard_spends_video_only_on_approved_stills_and_joins_the_picked_cl
     assert r.status_code == 200, r.text
     film = wait_until(lambda: (lambda x: x if (x.get("film") or {}).get("url") else None)(client.get(f"/api/runs/{rid}").json()), 120)["film"]
     assert film["status"] == "succeeded"
+
+
+def test_finished_film_gets_voice_said_right_music_level_and_captions(client, photos):
+    from app import main
+    old = main.BRAND_FILE.read_text() if main.BRAND_FILE.exists() else None
+    try:
+        main.BRAND_FILE.write_text('{"pronunciations": "Thorne & Vale = Thorn and Vale"}')
+        f = {"product_photo": photos["product"]["id"], "product_name": "grey key box", "project_code": "TEST",
+             "shots": "The closed box on a console // Push in", "shot_seconds": "5"}
+        rid = wait_run(client, client.post("/api/templates/storyboard_film/run", json={"fields": f}).json()["id"])["id"]
+        client.post(f"/api/runs/{rid}/shots/0", json={"approve": True})
+        client.post(f"/api/runs/{rid}/animate", json={"takes": 1})
+        run = wait_until(lambda: (lambda x: x if x["fields"]["_shots"][0]["videos"][0]["status"] == "done" else None)(client.get(f"/api/runs/{rid}").json()), 120)
+        client.post(f"/api/runs/{rid}/shots/0", json={"video": run["fields"]["_shots"][0]["videos"][0]["job"]})
+        client.post(f"/api/runs/{rid}/assemble")
+        wait_until(lambda: (client.get(f"/api/runs/{rid}").json().get("film") or {}).get("url"), 120)
+        too_long = "Your car key talks to thieves all night long, and Thorne & Vale keeps it quiet with two layers of shielding, tested with the latch closed every single time."
+        assert client.get(f"/api/runs/{rid}/finish/quote", params={"script": too_long}).json()["fit"]["level"] == "warn"
+        assert client.post(f"/api/runs/{rid}/finish", json={"script": too_long}).status_code == 400     # refused before paying
+        script = "Thorne & Vale keeps your key quiet."
+        q = client.get(f"/api/runs/{rid}/finish/quote", params={"script": script}).json()
+        assert q["spoken"] == "Thorn and Vale keeps your key quiet."
+        r = client.post(f"/api/runs/{rid}/finish", json={"script": script, "voice": "Serene", "music": True, "captions": True})
+        assert r.status_code == 200, r.text
+        fin = wait_until(lambda: (lambda x: x["finished"] if x.get("finished", {}).get("status") in ("done", "failed") else None)(
+            client.get(f"/api/runs/{rid}").json()), 120)
+        assert fin["status"] == "done", fin.get("error")
+        tts = store.get_job(recipes.get_run(rid)["fields"]["_finish"]["jobs"]["voice"])
+        assert tts["params"]["text"] == "Thorn and Vale keeps your key quiet." and tts["params"]["script"] == script
+        assert fin["url"] and fin["srt"]
+        srt = client.get(fin["srt"]).text
+        assert "Thorne & Vale" in srt                                    # captions keep the written name
+        assert any("LUFS" in c["text"] for c in fin["checks"])
+    finally:
+        if old is None:
+            main.BRAND_FILE.unlink(missing_ok=True)
+        else:
+            main.BRAND_FILE.write_text(old)

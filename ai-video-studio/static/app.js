@@ -1548,6 +1548,7 @@ async function loadKit() {
   $('kGender').value = b.people_gender || 'any'; $('kAge').value = b.people_age || 'any'; $('kStyle').value = b.people_style || '';
   $('kPeopleNotes').value = b.people_notes || '';
   $('kLook').value = b.scene_look || ''; $('kLook').placeholder = b.default_look || '';
+  $('kPron').value = b.pronunciations || '';
   $('kPeoplePrompt').textContent = b.people_prompt ? 'Added to scene prompts: ' + b.people_prompt : '';
   $('kReview').checked = !!b.auto_review; $('kReview').disabled = !b.review_available;
   $('kReviewNote').textContent = b.review_available ? '' : 'Needs Claude on this computer: run "ant auth login" (or set ANTHROPIC_API_KEY) and restart the studio. Until then, the checks show as a checklist when you pick a picture.';
@@ -1574,7 +1575,7 @@ $('kSave').onclick = async () => {
       primary: $('kPrimary').value, accent: $('kAccent').value, logo: S.kitLogo || '',
       font_display: S.kitFont.display, font_text: S.kitFont.text, listing_paper: $('kPaper').value, listing_ink: $('kInk').value,
       people_gender: $('kGender').value, people_age: $('kAge').value, people_style: $('kStyle').value,
-      people_notes: $('kPeopleNotes').value.trim(), scene_look: $('kLook').value.trim(), auto_review: $('kReview').checked }) });
+      people_notes: $('kPeopleNotes').value.trim(), scene_look: $('kLook').value.trim(), pronunciations: $('kPron').value.trim(), auto_review: $('kReview').checked }) });
     S.brand = b; renderPeople(); renderBrandSwitches();
     $('brandName').textContent = b.name; document.title = b.name;
     document.documentElement.style.setProperty('--brand', b.primary); document.documentElement.style.setProperty('--accent', b.accent);
@@ -1909,9 +1910,10 @@ async function renderStoryboard() {
     $('sbAnimate').disabled = !q.shots.length;
     $('sbQuote').textContent = q.shots.length ? `Shot ${q.shots.join(', ')} · ${q.seconds} s each · ~${Math.round(q.credits)} cr` : 'Approve stills to animate them.'; } catch {}
   $('sbJoin').disabled = !shots.length || shots.some(s => !s.video);
+  renderFinish(r);
   $('sbFilm').innerHTML = r.film ? (r.film.url ? `<a class="btn" href="${esc(r.film.url)}" target="_blank" rel="noopener">Watch the film</a>` : '<em>Joining…</em>') : '';
   clearTimeout(sbTimer);
-  const busy = Object.keys(kb).length || shots.some(s => (s.videos || []).some(v => v.status === 'running')) || (r.film && !r.film.url && r.film.status !== 'failed');
+  const busy = Object.keys(kb).length || shots.some(s => (s.videos || []).some(v => v.status === 'running')) || (r.film && !r.film.url && r.film.status !== 'failed') || r.finished?.status === 'running';
   if (busy && $('sbDlg').open !== false) sbTimer = setTimeout(async () => { try { S.sb = await api('/api/runs/' + S.sb.id); renderStoryboard(); } catch {} }, 3000);
 }
 const sbPost = async (path, body) => { $('sbErr').hidden = true; try { S.sb = await post(`/api/runs/${S.sb.id}${path}`, body); await renderStoryboard(); } catch (x) { $('sbErr').textContent = x.message; $('sbErr').hidden = false; } };
@@ -1941,4 +1943,43 @@ $('sbAnimate').onclick = () => {
 };
 $('sbJoin').onclick = () => sbPost('/assemble', {});
 $('sbDlg').addEventListener('close', () => clearTimeout(sbTimer));
+
+/* ---------- voiceover, music, captions, level ---------- */
+function renderFinish(r) {
+  $('sbFin').hidden = !(r.film && r.film.url);
+  if ($('sbFin').hidden) return;
+  if (!$('sbVoice').options.length) {
+    const voices = (S.cfg.providers.find(p => p.tasks.includes('tts') && p.available && p.id !== 'mock') || S.cfg.providers.find(p => p.tasks.includes('tts')))?.options?.tts?.voices || ['Serene'];
+    $('sbVoice').innerHTML = voices.map(v => `<option ${v === 'Serene' ? 'selected' : ''}>${esc(v)}</option>`).join('');
+  }
+  const fin = r.finished;
+  if (fin && !$('sbScript').value && fin.script) $('sbScript').value = fin.script;
+  $('sbFinal').innerHTML = !fin ? '' : fin.status === 'running' ? '<em>Making the voice and music, then mixing…</em>'
+    : fin.status === 'failed' ? `<p class="err">${esc(fin.error || 'Failed')}</p>`
+    : `<p class="inline gap"><a class="btn" href="${esc(fin.url)}" target="_blank" rel="noopener">Watch the finished film</a>${fin.srt ? `<a class="linkbtn" href="${esc(fin.srt)}" download>Captions (SRT)</a>` : ''}</p>
+       <ul class="notes">${(fin.checks || []).map(c => `<li class="n-${c.level === 'warn' ? 'warn' : c.level === 'ok' ? 'ok' : 'check'}"><b>${esc(LK_LEVEL[c.level] || 'Note')}</b>${esc(c.text)}</li>`).join('')}</ul>`;
+  sbFitNow();
+}
+let sbFitT;
+function sbFitNow() {
+  clearTimeout(sbFitT);
+  sbFitT = setTimeout(async () => {
+    if (!S.sb) return;
+    const text = $('sbScript').value.trim(), music = $('sbMusic').checked;
+    try {
+      const q = await api(`/api/runs/${S.sb.id}/finish/quote?script=${encodeURIComponent(text)}&music=${music}`);
+      S.sbFinQ = q;
+      $('sbFit').innerHTML = q.fit ? `<li class="n-${q.fit.level === 'warn' ? 'warn' : q.fit.level === 'ok' ? 'ok' : 'check'}"><b>${esc(LK_LEVEL[q.fit.level] || 'Note')}</b>${esc(q.fit.text)}</li>`
+        + (q.spoken !== text && text ? `<li class="n-check"><b>Said as</b>${esc(q.spoken)}</li>` : '') : '';
+      $('sbFinish').disabled = (!text && !music) || q.fit?.level === 'warn';
+      $('sbFinQ').textContent = `~${Math.round(q.credits)} cr for the ${[text && 'voice', music && 'music'].filter(Boolean).join(' and ') || 'sound'}; mixing, level and captions are free.`;
+    } catch (x) { $('sbFinQ').textContent = x.message; }
+  }, 350);
+}
+$('sbScript').addEventListener('input', sbFitNow); $('sbMusic').onchange = sbFitNow;
+$('sbFinish').onclick = () => {
+  const q = S.sbFinQ;
+  if (!confirm(`Make the voice${$('sbMusic').checked ? ' and music' : ''} for about ${Math.round(q?.credits || 0)} credits, then mix, level and caption the film?`)) return;
+  sbPost('/finish', { script: $('sbScript').value.trim(), voice: $('sbVoice').value, music: $('sbMusic').checked, captions: $('sbCaps').checked });
+};
 }

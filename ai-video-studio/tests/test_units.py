@@ -261,3 +261,32 @@ def test_a_winner_is_called_only_with_enough_data():
     a = perf.analyse(small, ads)
     assert all(r["call"] == "too early" for r in a["by"]["hook"]) and "too early" in " ".join(a["insights"])
     assert perf.next_batch(a, {"hooks": "Hook one\nHook two", "scenes": ["a1"]})["hooks"] == "Hook one\nHook two"
+
+
+def test_script_fit_pronunciation_and_captions():
+    from app import voice
+    long = "Your car key talks to thieves all night long. Thorne & Vale keeps it quiet with two layers of shielding."
+    w = voice.fit(long, 6)
+    assert w["level"] == "warn" and "cut about" in w["text"]
+    assert voice.fit(long, 20)["level"] == "ok"
+    mid = voice.fit("Your car key talks to thieves. Keep it quiet tonight.", 5.4)
+    assert mid["level"] in ("check", "ok") and (mid["speed"] is None or 1.0 < mid["speed"] <= 1.15)
+    assert voice.fit("차 키가 도둑과 대화합니다.", 5)["lang"] == "ko"
+    said = voice.pronounce("THORNE & VALE keeps it. Thorne & Valery stays.", "Thorne & Vale = Thorn and Vale")
+    assert said.startswith("Thorn and Vale keeps it.") and "Thorne & Valery" in said       # whole words only
+    cs = voice.cues(long, 0.4, 6.0)
+    assert cs[0][0] == 0.4 and abs(cs[-1][1] - 6.4) < 0.05 and all(len(l) <= 34 for c in cs for l in c[2].split("\n"))
+    assert voice.srt(cs).startswith("1\n00:00:00,400 --> ")
+
+
+def test_film_sound_is_levelled_to_minus_14_lufs(tmp_path):
+    """Quiet or loud mixes get turned down or up by every platform; the finished film is set to -14 LUFS."""
+    import subprocess
+    from app import voice
+    src = tmp_path / "quiet.mp4"
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=320x568:d=4",
+                    "-f", "lavfi", "-i", "sine=frequency=440:duration=4", "-af", "volume=0.03", "-shortest",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(src)], check=True)
+    lv = voice.normalise(src, tmp_path / "level.mp4")
+    assert lv["before"] < -30 and abs(lv["after"] + 14) <= 1.0 and lv["peak"] <= -0.5
+    assert voice.loudness_check(lv)["level"] == "ok"

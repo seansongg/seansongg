@@ -39,6 +39,13 @@ approve. Only approved stills are turned into motion, with a named camera move a
 product's shape; a still that failed its check can't be approved. Each clip gets the motion check; a shot
 that already has clips is not animated again unless asked; the picked clips are joined in order.
 
+## Sound
+A voiceover script is timed against the film before any voice is paid for (words or Korean syllables per
+second plus pauses): it fits, needs a slightly faster read (up to 1.15x), or must be cut, and then it is
+refused. Brand words are said as the brand kit says (written = said) while captions keep the written name.
+Music dips under the voice; the finished film is set to -14 LUFS / -1 dBTP in two passes and measured;
+captions are timed to the real voice, burned in with the brand text font above the bottom bar, plus SRT.
+
 ## Ad results
 Batch ads are named for what they are (project, run, picture, headline, format), in ads.csv and as the image
 file names. An ad report (CSV from Meta, Google or TikTok, English or Korean columns) comes back by those

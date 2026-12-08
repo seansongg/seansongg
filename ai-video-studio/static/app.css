@@ -650,3 +650,7 @@ code.adname{font-size:11px;user-select:all}
 .sb-bar{display:flex;gap:12px;align-items:end;flex-wrap:wrap;position:sticky;bottom:0;background:var(--bg);padding:10px 0;border-top:1px solid var(--line)}
 @media(max-width:900px){.sb-row{grid-template-columns:1fr}}
 .sb-head select.sb-cam{width:auto;min-width:150px}
+
+.sb-fin{border:1px solid var(--line);border-radius:12px;padding:12px}
+.sb-fin h3{margin:0 0 8px;font-size:14px}
+.sb-fin-opts{display:flex;flex-direction:column;gap:6px;min-width:200px}

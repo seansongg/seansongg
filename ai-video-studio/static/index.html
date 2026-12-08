@@ -501,6 +501,14 @@
     <header class="inline gap"><div><h2 id="sbTitle">Storyboard</h2><p class="sub" id="sbSub">Check every still first. Only approved stills are turned into motion.</p></div><form method="dialog"><button class="btn ghost">Close</button></form></header>
     <p class="err" id="sbErr" hidden></p>
     <ol class="sb-shots" id="sbShots"></ol>
+    <section class="sb-fin" id="sbFin" hidden>
+      <h3>Voiceover, music and captions</h3>
+      <div class="ap-row"><textarea id="sbScript" rows="3" maxlength="2000" placeholder="What the voice says over the film"></textarea>
+        <div class="sb-fin-opts"><label>Voice<select id="sbVoice"></select></label><label class="switch"><input type="checkbox" id="sbMusic" checked><span>Music under the voice</span></label><label class="switch"><input type="checkbox" id="sbCaps" checked><span>Captions</span></label></div></div>
+      <ul class="notes" id="sbFit"></ul>
+      <p class="inline gap"><button type="button" class="btn" id="sbFinish">Finish the film</button><span class="sub" id="sbFinQ"></span></p>
+      <div id="sbFinal"></div>
+    </section>
     <div class="sb-bar"><label>Clips per shot<select id="sbTakes"><option>1</option><option>2</option><option>3</option></select></label><button type="button" class="btn" id="sbAnimate">Animate approved shots</button><span class="sub" id="sbQuote"></span><button type="button" class="btn ghost" id="sbJoin">Join the picked clips</button><span id="sbFilm"></span></div>
   </div>
 </dialog>
@@ -682,6 +690,7 @@
     <h3 class="kit-h">Look and people in generated scenes</h3>
     <p class="sub">Added to scenes in templates, and in the Images and Video tabs when "Use the brand look" is on.</p>
     <label>Scene look <small>(optional)</small><textarea id="kLook" rows="3" maxlength="600"></textarea></label>
+    <label>How the voice says brand words <small>(one per line: written = said)</small><textarea id="kPron" rows="2" maxlength="2000" placeholder="Thorne &amp; Vale = Thorn and Vale"></textarea></label>
     <div class="row three">
       <label>Who <select id="kGender"><option value="any">Anyone</option><option value="men">Men</option><option value="women">Women</option><option value="mixed">Men and women</option></select></label>
       <label>Age <select id="kAge"><option value="any">Any</option><option value="20s">20s</option><option value="30s-40s">30s to 40s</option><option value="50+">50 and over</option></select></label>
