@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 import tempfile
 from pathlib import Path
 
-from . import aplus, assets, media, motion_stats, perf, voice, lessons, listing, products, regions, review, social, store, metrics
+from . import aplus, assets, media, motion_stats, perf, reframe, voice, lessons, listing, products, regions, review, social, store, metrics
 from .config import OUTPUTS
 from .providers.audio import DUB_LANGS
 
@@ -807,8 +807,23 @@ def finish_quote(rid: str, script: str, music: bool, versions: list[dict] | None
             "versions": [x for x in out if x["key"] != "main"], "credits": round(credits, 1)}
 
 
+SHAPES = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080), "16:9": (1920, 1080)}
+
+
+def _film_path(run: dict) -> list | None:
+    """The product's path through the joined film, from each picked clip's motion check."""
+    clips = []
+    for sh in run["fields"].get("_shots") or []:
+        j = store.get_job(sh.get("video")) if sh.get("video") else None
+        if not j:
+            return None
+        secs = media.probe(OUTPUTS / j["output_path"]).get("seconds") or 0
+        clips.append({"seconds": secs, "track": (j["inputs"].get("vcheck") or {}).get("track")})
+    return reframe.film_path(clips, 0.3)
+
+
 async def finish_film(rid: str, script: str, voice_name: str, music: bool, captions: bool,
-                      versions: list[dict] | None = None) -> dict:
+                      versions: list[dict] | None = None, shapes: list[str] | None = None) -> dict:
     """Voiceover (brand words said right, speed fitted), music under it, level to -14 LUFS, captions, and the
     same film in other languages. Credits: the voices and music only; mixing, level and captions are local."""
     script = (script or "").strip()
@@ -835,6 +850,7 @@ async def finish_film(rid: str, script: str, voice_name: str, music: bool, capti
     with _run_lock(rid):
         run = get_run(rid)
         run["fields"]["_finish"] = {"status": "running", "jobs": jobs, "script": script, "captions": captions,
+                                    "shapes": [x for x in (shapes or []) if x in SHAPES],
                                     "items": [{k: it[k] for k in ("key", "lang", "script")} for it in items], "out": {}}
         _save(run)
     t = asyncio.create_task(_finish_film(rid))
@@ -843,7 +859,8 @@ async def finish_film(rid: str, script: str, voice_name: str, music: bool, capti
     return get_run(rid)
 
 
-async def _finish_one(film: dict, it: dict, vjob: dict | None, mjob: dict | None, captions: bool) -> dict:
+async def _finish_one(film: dict, it: dict, vjob: dict | None, mjob: dict | None, captions: bool,
+                      shapes: list[str] | None = None, path: list | None = None) -> dict:
     lead = 0.4
     layers = []
     if vjob:
@@ -855,6 +872,7 @@ async def _finish_one(film: dict, it: dict, vjob: dict | None, mjob: dict | None
     level = await asyncio.to_thread(voice.normalise, OUTPUTS / mix["output_path"], level_out)
     final, srt_name, checks = level_out, None, [voice.loudness_check(level)]
     vsecs = media.probe(Path(assets.get(layers[0]["asset"])["path"])).get("seconds") or 0 if vjob else 0
+    cs, font = None, None
     if it["script"] and captions and vjob:
         meta = media.probe(level_out)
         cs = voice.cues(it["script"], lead, max(1.0, vsecs), lang=it["lang"])
@@ -869,12 +887,28 @@ async def _finish_one(film: dict, it: dict, vjob: dict | None, mjob: dict | None
             checks.append({"level": "ok", "text": f"Captions burned in ({len(cs)} lines), kept above the bottom bar; SRT file too."})
         elif font:
             checks.append({"level": "info", "text": "This computer's ffmpeg can't draw captions; the SRT file is ready to upload instead."})
+    made = {}
+    for shp in shapes or []:            # other shapes: reframed from the film without captions, then captioned for that shape
+        size = SHAPES[shp]
+        tag = shp.replace(":", "x")
+        shaped = OUTPUTS / f"{mix['id']}_{tag}.mp4"
+        p = await asyncio.to_thread(reframe.render, level_out, shaped, size, path)
+        if p["mode"] == "same":
+            made[shp] = {"file": final.name, "mode": "same", "why": p["why"]}
+            continue
+        out = shaped
+        if cs and font:
+            capped = OUTPUTS / f"{mix['id']}_{tag}_captions.mp4"
+            if await asyncio.to_thread(voice.burn, shaped, cs, capped, size, font):
+                out = capped
+        made[shp] = {"file": out.name, "mode": p["mode"], "why": p["why"]}
     if it["script"] and vjob:
         over = lead + vsecs - (media.probe(final).get("seconds") or 0)
         checks.append({"level": "ok" if over <= 0 else "warn",
                        "text": f"The voice ends {abs(over):.1f} s before the film does." if over <= 0
                        else f"The voice runs {over:.1f} s past the end of the film and is cut off: shorten the script."})
-    return {"lang": it["lang"], "mix": mix["id"], "file": final.name, "srt": srt_name, "level": level, "checks": checks}
+    return {"lang": it["lang"], "mix": mix["id"], "file": final.name, "srt": srt_name, "level": level, "checks": checks,
+            "shapes": made}
 
 
 async def _finish_film(rid: str) -> None:
@@ -898,9 +932,11 @@ async def _finish_film(rid: str) -> None:
             return fail("The " + " and ".join(k.replace("voice:main", "voice").replace("voice:", "voice in ") for k in bad)
                         + " didn't come through; nothing was changed.")
         film = _film_job(run)
+        path = await asyncio.to_thread(_film_path, run) if fin.get("shapes") else None
         outs = {}
         for it in fin["items"]:
-            outs[it["key"]] = await _finish_one(film, it, js.get("voice:" + it["key"]), js.get("music"), fin["captions"])
+            outs[it["key"]] = await _finish_one(film, it, js.get("voice:" + it["key"]), js.get("music"), fin["captions"],
+                                                fin.get("shapes"), path)
         main = outs.get("main") or next(iter(outs.values()))
         with _run_lock(rid):
             run = get_run(rid)
@@ -1538,7 +1574,10 @@ def get_run(rid: str) -> dict:
             d["finished"] = {**{k: fin.get(k) for k in ("status", "error", "checks", "level", "script")},
                              "url": f"/files/outputs/{fin['file']}" if fin.get("file") else None,
                              "srt": f"/files/outputs/{fin['srt']}" if fin.get("srt") else None,
+                             "shapes": {k: {**v, "url": f"/files/outputs/{v['file']}"} for k, v in
+                                        ((fin.get("out") or {}).get("main") or {}).get("shapes", {}).items()},
                              "versions": [{"lang": v["lang"], "url": f"/files/outputs/{v['file']}",
+                                           "shapes": {k: {**x, "url": f"/files/outputs/{x['file']}"} for k, x in v.get("shapes", {}).items()},
                                            "srt": f"/files/outputs/{v['srt']}" if v.get("srt") else None, "checks": v["checks"]}
                                           for k, v in (fin.get("out") or {}).items() if k != "main"]}
         try:

@@ -33,6 +33,13 @@ made from, sudden jumps, flicker, and, once the product is marked on the first f
 keeps its shape from moment to moment. Problems are listed with the second they happen; a contact sheet of
 the moments goes with it, and Claude can check that sheet against the lessons (about $0.08).
 
+## Shapes
+Other shapes (9:16, 4:5, 1:1, 16:9) are cut from the film by following the product's path from the motion
+check: a calm pan that always keeps the whole product inside with a margin. When it can't (the product is too
+big for the new frame, the crop would keep under half the picture, its place is unknown, or the tracker lost it)
+the whole picture goes on a blurred fill and the reason is given. Never a centre crop. Captions are added after
+reshaping, sized for each shape.
+
 ## Camera moves
 The motion check on every clip is pooled by video model and camera move (named in the storyboard, or read from
 the brief). A move is called "Avoid" for a model only with at least 5 clips and 90% certainty that over 30% have
@@ -102,3 +109,4 @@ once every picture is judged. Experiment pictures never go into a listing.
 | 2026-12-08 | Ad batch without Claude: every ad used the small "photo above the words" layout, and marking the product on the real scenes did not change it | Listing scenes are square with the product filling 60-90% of the frame: no full-frame crop keeps the product whole and the words off it. The batch didn't say why | Products can be marked by hand (free; used before Claude). When a marked scene still can't fill the frame the batch says so and what kind of shot would (wider or taller, calm space above or below the product) |
 | 2026-12-08 | Found on an earlier Gen-4.5 clip ("slow cinematic push-in" on headphones): at 0.8 s the headphones collapse into one cup, at 1.0 s the shot cuts to a close-up. Nobody noticed at the time | Clips were never checked; a person had to watch every second | Motion check on every generated clip finds the jump at 1.0 s on its own and, with the product marked, the shape change at 0.8 s; the launch film notes any shot with a problem; tests cover morph, stretch, flicker and cut, and a clean clip stays quiet |
 | 2026-12-08 | Found before use: Korean captions would have been empty boxes | The bundled caption font (Jost) has no Hangul and nothing checked that the font could draw the script | Captions check the font has every letter; if not, a system font for that script is used (Apple SD Gothic Neo / Hiragino / PingFang on Mac, Noto CJK and others on Linux), or only the SRT is made with a note; test renders Korean and Japanese |
+| 2026-12-08 | While building reshaping: a flat-colour product was lost by the tracker and the 1:1 crop followed empty background, cutting the product out completely | The crop trusted the tracked path without checking how sure the tracker was | A crop only follows a path where the product looks like itself from moment to moment (similarity 0.6 or more) all the way; otherwise the blurred fill is used; test with a flat product and one that moves off-centre |

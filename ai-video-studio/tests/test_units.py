@@ -328,3 +328,55 @@ def test_camera_move_is_read_from_the_brief():
     assert ms.camera_of({"prompt": "Smooth orbit around a perfume bottle"}) == "Orbit"
     assert ms.camera_of({"prompt": "x", "camera": "Orbit right"}) == "Orbit"
     assert ms.camera_of({"prompt": "A bottle on a table"}) == "Unstated"
+
+
+def _wide_clip(path, textured=True, fps=24, secs=4):
+    import cv2
+    W, H = 1280, 720
+    bg = cv2.resize(np.random.default_rng(0).integers(60, 200, (18, 32, 3)).astype(np.uint8), (W, H), interpolation=cv2.INTER_CUBIC)
+    prod = np.zeros((200, 200, 3), np.uint8)
+    prod[:] = (255, 0, 255)
+    if textured:
+        t = cv2.resize(np.random.default_rng(5).integers(0, 255, (10, 10)).astype(np.uint8), (200, 200), interpolation=cv2.INTER_NEAREST)
+        prod[:, :, 0] = np.maximum(t, 210)
+        prod[:, :, 1] = np.minimum(t, 40)
+        prod[:, :, 2] = np.maximum(t, 210)
+    out = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (W, H))
+    for i in range(secs * fps):
+        f = bg.copy()
+        x = int(150 + 180 * i / fps)
+        f[260:460, x:x + 200] = prod
+        out.write(f)
+    out.release()
+    first = bg.copy()
+    first[260:460, 150:350] = prod
+    cv2.imwrite(str(path.with_suffix(".png")), first)
+    return path, (150 / W, 260 / H, 350 / W, 460 / H)
+
+
+def test_a_new_shape_follows_the_product_and_never_cuts_it(tmp_path):
+    """A centre crop of a wide film cuts a product that moves to the side; the new frame follows it, and when the
+    product can't be followed (a flat colour tracker loses) the whole picture goes on a blurred fill (2026-12-08)."""
+    import cv2
+    from app import reframe, vcheck
+    src, box = _wide_clip(tmp_path / "wide.mp4")
+    r = vcheck.check(src, src.with_suffix(".png"), box)
+    path = [(x["t"], x["box"], x["prev"]) for x in r["track"]]
+    p = reframe.render(src, tmp_path / "sq.mp4", (1080, 1080), path)
+    assert p["mode"] == "follow"
+    cap = cv2.VideoCapture(str(tmp_path / "sq.mp4"))
+    n = 0
+    while True:
+        ok, fr = cap.read()
+        if not ok:
+            break
+        m = (fr[:, :, 1] < 70) & (fr[:, :, 0] > 190) & (fr[:, :, 2] > 190)
+        xs = np.where(m.any(0))[0]
+        assert len(xs) and xs.min() > 10 and xs.max() < fr.shape[1] - 10, n      # whole product inside, every frame
+        n += 1
+    assert n >= 90
+    assert reframe.render(src, tmp_path / "tall.mp4", (1080, 1920), path)["mode"] == "fill"      # would keep 32%: fill
+    assert reframe.render(src, tmp_path / "x.mp4", (1080, 1080), None)["mode"] == "fill"         # unknown: fill
+    flat, fbox = _wide_clip(tmp_path / "flat.mp4", textured=False)
+    rf = vcheck.check(flat, flat.with_suffix(".png"), fbox)
+    assert reframe.render(flat, tmp_path / "f.mp4", (1080, 1080), [(x["t"], x["box"], x["prev"]) for x in rf["track"]])["mode"] == "fill"

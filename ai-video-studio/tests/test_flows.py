@@ -535,7 +535,8 @@ def test_finished_film_gets_voice_said_right_music_level_and_captions(client, ph
         script = "Thorne & Vale keeps your key quiet."
         q = client.get(f"/api/runs/{rid}/finish/quote", params={"script": script}).json()
         assert q["spoken"] == "Thorn and Vale keeps your key quiet."
-        r = client.post(f"/api/runs/{rid}/finish", json={"script": script, "voice": "Serene", "music": True, "captions": True})
+        r = client.post(f"/api/runs/{rid}/finish", json={"script": script, "voice": "Serene", "music": True, "captions": True,
+                                                         "shapes": ["1:1", "16:9"]})
         assert r.status_code == 200, r.text
         fin = wait_until(lambda: (lambda x: x["finished"] if x.get("finished", {}).get("status") in ("done", "failed") else None)(
             client.get(f"/api/runs/{rid}").json()), 120)
@@ -546,6 +547,10 @@ def test_finished_film_gets_voice_said_right_music_level_and_captions(client, ph
         srt = client.get(fin["srt"]).text
         assert "Thorne & Vale" in srt                                    # captions keep the written name
         assert any("LUFS" in c["text"] for c in fin["checks"])
+        assert set(fin["shapes"]) == {"1:1", "16:9"} and all(v["url"] and v["why"] for v in fin["shapes"].values())
+        from app import media as _m
+        sq = _m.probe(main.OUTPUTS / fin["shapes"]["1:1"]["url"].split("/")[-1])
+        assert (sq["width"], sq["height"]) == (1080, 1080)
         # the same film in Korean: its own voice, captions in a font that has Hangul
         r = client.post(f"/api/runs/{rid}/finish", json={"script": script, "music": False, "captions": True,
                                                          "versions": [{"lang": "ko", "script": "차 키를 조용히 지켜요."}]})
@@ -612,3 +617,14 @@ def test_clips_made_before_the_motion_check_can_be_checked_later(client, photos)
     store.update_job(jid, inputs=_j.dumps(inputs))
     assert client.post("/api/quality/backfill").json()["checked"] >= 1
     assert store.get_job(jid)["inputs"]["vcheck"]["verdict"]
+
+
+def test_delivered_shapes_say_how_each_was_made(client, photos):
+    r = client.post("/api/generate", json={"prompt": "Slow push-in on the box", "image": photos["product"]["id"], "duration": 4})
+    jid = (r.json()[0] if isinstance(r.json(), list) else r.json())["id"]
+    wait_until(lambda: (lambda x: x if x["status"] == "succeeded" else None)(client.get(f"/api/jobs/{jid}").json()), 120)
+    d = client.post(f"/api/jobs/{jid}/deliver", json={"formats": ["9:16", "16:9"], "fit": "follow", "label": True, "end_card": False})
+    assert d.status_code == 200, d.text
+    files = [f for f in d.json()["files"] if f["format"] != "provenance"]
+    assert {f["format"] for f in files} == {"9:16", "16:9"} and all(f.get("how") for f in files)
+    assert sum(1 for f in d.json()["files"] if f["format"] == "provenance") == 1

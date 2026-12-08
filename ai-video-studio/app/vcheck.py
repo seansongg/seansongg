@@ -186,4 +186,4 @@ def check(video: Path, start_image: Path | None = None, box: tuple | None = None
         _sheet(frames, flagged, track, sheet)
     worst = "warn" if any(c["level"] == "warn" for c in out) else "check" if any(c["level"] == "check" for c in out) else "ok"
     return {"checks": out, "verdict": worst, "seconds": round(dur, 2),
-            "track": [{"t": x["t"], "start": x["start"], "prev": x["prev"]} for x in track]}
+            "track": [{"t": x["t"], "start": x["start"], "prev": x["prev"], "box": [round(v, 4) for v in x["box"]]} for x in track]}

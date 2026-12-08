@@ -662,3 +662,5 @@ code.adname{font-size:11px;user-select:all}
 
 .q-cams{grid-column:1/-1}
 .sb-warn{margin:0 0 8px;font-size:13px;color:#f0a43a}
+.sb-shapes{display:flex;gap:8px;flex-wrap:wrap;font-size:13px;align-items:center}
+.sb-shapes label{display:flex;gap:3px;align-items:center;flex-direction:row;margin:0}

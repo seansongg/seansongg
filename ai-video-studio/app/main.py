@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import approvals, assets, boards, motion_stats, voice, checks, finishing, lessons, listing, media, metrics, mixing, products, recipes, regions, store, worker
+from . import approvals, assets, boards, motion_stats, reframe, voice, checks, finishing, lessons, listing, media, metrics, mixing, products, recipes, regions, store, worker
 from . import review as picreview
 from .config import BRAND, DATA, INPUTS, OUTPUTS, ROOT, RUNWAY, TASKS
 from .providers import PROVIDERS, pick
@@ -178,7 +178,7 @@ class ReviewReq(BaseModel):
 
 class DeliverReq(BaseModel):
     formats: list[str] = ["9:16", "1:1", "16:9"]
-    fit: str = Field("blur", pattern="^(blur|crop)$")
+    fit: str = Field("follow", pattern="^(blur|crop|follow)$")   # follow: crop that tracks the product, else blur
     label: bool = True
     end_card: bool = True
     card_seconds: float = Field(2.0, ge=0.5, le=6)
@@ -650,8 +650,24 @@ async def deliver(jid: str, req: DeliverReq):
     b = brand()
     logo = Path(assets.get(b["logo"])["path"]) if b.get("logo") else None
     out_dir = OUTPUTS / "deliver" / jid
-    files = await asyncio.to_thread(finishing.deliver, src, j, b, req.formats, req.fit, req.label,
-                                    req.card_seconds if req.end_card else 0, logo, out_dir)
+    if req.fit == "follow":       # each shape made to follow the product first, then labelled and carded as usual
+        track = (j["inputs"].get("vcheck") or {}).get("track") or []
+        path = [(x["t"], x["box"], x.get("prev")) for x in track if x.get("box")] or None
+        files, notes = [], []
+        out_dir.mkdir(parents=True, exist_ok=True)
+        for fmt in req.formats:
+            tmp = out_dir / f"_shape_{fmt.replace(':', 'x').replace(' ', '')}.mp4"
+            p = await asyncio.to_thread(reframe.render, src, tmp, finishing.FORMATS[fmt], path)
+            got = await asyncio.to_thread(finishing.deliver, tmp, j, b, [fmt], "crop", req.label,
+                                          req.card_seconds if req.end_card else 0, logo, out_dir)
+            for f in got:
+                if f["format"] == fmt:
+                    f["how"] = p["why"]
+            files += [f for f in got if f["format"] != "provenance" or not any(x["format"] == "provenance" for x in files)]
+            tmp.unlink(missing_ok=True)
+    else:
+        files = await asyncio.to_thread(finishing.deliver, src, j, b, req.formats, req.fit, req.label,
+                                        req.card_seconds if req.end_card else 0, logo, out_dir)
     for f in files:
         f["url"] = f"/files/outputs/deliver/{jid}/{f['file']}"
     store.update_job(jid, inputs=json.dumps({**j["inputs"], "deliveries": files}))
@@ -1508,6 +1524,7 @@ class FinishReq(BaseModel):
     music: bool = True
     captions: bool = True
     versions: list[VersionReq] = Field(default_factory=list, max_length=5)
+    shapes: list[str] = Field(default_factory=lambda: ["1:1", "16:9"], max_length=4)
 
 
 class QuoteReq(BaseModel):
@@ -1538,7 +1555,8 @@ def finish_quote_versions(rid: str, req: QuoteReq):
 async def finish(rid: str, req: FinishReq):
     _run_or_404(rid)
     try:
-        return await recipes.finish_film(rid, req.script, req.voice, req.music, req.captions, [v.model_dump() for v in req.versions])
+        return await recipes.finish_film(rid, req.script, req.voice, req.music, req.captions, [v.model_dump() for v in req.versions],
+                                         req.shapes)
     except ValueError as e:
         raise HTTPException(400, str(e))
 

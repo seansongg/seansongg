@@ -1484,7 +1484,7 @@ $('contGo').onclick = async () => {
   } catch (x) { $('contErr').textContent = x.message; $('contErr').hidden = false; }
   $('contGo').disabled = false;
 };
-const fileLi = f => `<li><a href="${esc(f.url)}" ${f.format === 'provenance' ? 'target="_blank" rel="noopener"' : 'download'}>${f.format === 'provenance' ? 'Provenance (JSON)' : `${esc(f.format)} · ${f.width}×${f.height}`}</a></li>`;
+const fileLi = f => `<li><a href="${esc(f.url)}" ${f.format === 'provenance' ? 'target="_blank" rel="noopener"' : 'download'}>${f.format === 'provenance' ? 'Provenance (JSON)' : `${esc(f.format)} · ${f.width}×${f.height}`}</a>${f.how ? ` <small class="sub">${esc(f.how)}</small>` : ''}</li>`;
 $('dGo').onclick = async () => {
   const j = S.jobs.find(x => x.id === S.sel);
   const formats = [...$('fmtChips').querySelectorAll('.chip.on')].map(c => c.dataset.f);
@@ -1972,8 +1972,9 @@ function renderFinish(r) {
   $('sbFinal').innerHTML = !fin ? '' : fin.status === 'running' ? '<em>Making the voice and music, then mixing…</em>'
     : fin.status === 'failed' ? `<p class="err">${esc(fin.error || 'Failed')}</p>`
     : `<p class="inline gap"><a class="btn" href="${esc(fin.url)}" target="_blank" rel="noopener">Watch the finished film</a>${fin.srt ? `<a class="linkbtn" href="${esc(fin.srt)}" download>Captions (SRT)</a>` : ''}</p>
+       ${shapeLinks(fin.shapes)}
        <ul class="notes">${(fin.checks || []).map(c => `<li class="n-${c.level === 'warn' ? 'warn' : c.level === 'ok' ? 'ok' : 'check'}"><b>${esc(LK_LEVEL[c.level] || 'Note')}</b>${esc(c.text)}</li>`).join('')}</ul>`
-       + (fin.versions || []).map(v => `<p class="inline gap"><b>${esc(LANG_L[v.lang] || v.lang)}</b><a class="btn ghost" href="${esc(v.url)}" target="_blank" rel="noopener">Watch</a>${v.srt ? `<a class="linkbtn" href="${esc(v.srt)}" download>SRT</a>` : ''}<span class="sub">${esc((v.checks || []).filter(c => c.level !== 'ok').map(c => c.text).join(' '))}</span></p>`).join('');
+       + (fin.versions || []).map(v => `<p class="inline gap"><b>${esc(LANG_L[v.lang] || v.lang)}</b><a class="btn ghost" href="${esc(v.url)}" target="_blank" rel="noopener">Watch</a>${v.srt ? `<a class="linkbtn" href="${esc(v.srt)}" download>SRT</a>` : ''}${shapeLinks(v.shapes, true)}<span class="sub">${esc((v.checks || []).filter(c => c.level !== 'ok').map(c => c.text).join(' '))}</span></p>`).join('');
   sbFitNow();
 }
 let sbFitT;
@@ -1997,7 +1998,8 @@ $('sbScript').addEventListener('input', sbFitNow); $('sbMusic').onchange = sbFit
 $('sbFinish').onclick = () => {
   const q = S.sbFinQ;
   if (!confirm(`Make the voice${$('sbMusic').checked ? ' and music' : ''} for about ${Math.round(q?.credits || 0)} credits, then mix, level and caption the film?`)) return;
-  sbPost('/finish', { script: $('sbScript').value.trim(), voice: $('sbVoice').value, music: $('sbMusic').checked, captions: $('sbCaps').checked, versions: sbVersions() });
+  sbPost('/finish', { script: $('sbScript').value.trim(), voice: $('sbVoice').value, music: $('sbMusic').checked, captions: $('sbCaps').checked, versions: sbVersions(),
+    shapes: [...document.querySelectorAll('.sb-shapes input:checked')].map(x => x.value) });
 };
 
 /* ---------- language versions of a finished film ---------- */
@@ -2028,4 +2030,10 @@ $('sbTrans').onclick = async () => {
   } catch (x) { $('sbErr').textContent = x.message; $('sbErr').hidden = false; }
   finally { $('sbTrans').disabled = false; }
 };
+
+function shapeLinks(shapes, inline) {
+  const e = Object.entries(shapes || {}); if (!e.length) return '';
+  const items = e.map(([k, v]) => `<a class="linkbtn" href="${esc(v.url)}" target="_blank" rel="noopener" title="${esc(v.why)}">${esc(k)}</a>${inline ? '' : ` <small class="sub">${esc(v.mode === 'follow' ? 'follows the product' : v.mode === 'fill' ? 'whole picture on a blurred fill' : 'as made')}</small>`}`);
+  return inline ? items.join(' ') : `<ul class="notes">${e.map(([k, v], n) => `<li class="n-${v.mode === 'fill' ? 'check' : 'ok'}"><b>${esc(k)}</b>${items[n]} · ${esc(v.why)}</li>`).join('')}</ul>`;
+}
 }
