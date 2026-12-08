@@ -1,0 +1,136 @@
+"""Amazon A+ (Basic) content: clean module images plus the copy for every text field, checked against
+Amazon's rules before upload.
+
+Sources (checked 2026-12-08):
+- Amazon's own guide, sell.amazon.com/blog/a-plus-content-design-guide: up to five Basic modules per ASIN,
+  images no larger than 2 MB, no low-resolution or animated images, "avoid embedding text in images so mobile
+  customers can read all the details", no "best-selling"/"top-rated" claims, no warranty or guarantee
+  information in text, no pricing, promotional or shipping details, QR codes, links or contact information,
+  never reference or compare with competitors, awards and endorsements need the certifying body and year.
+- Module sizes and character limits are not on Amazon's public page; they come from two third-party guides
+  that agree with each other (greenonion.ai, listimo.ai, both 2026). A+ Content Manager is the final word.
+"""
+import io
+import re
+from pathlib import Path
+
+from PIL import Image, ImageFilter, ImageOps
+
+from . import listing
+
+# module: (width, height) at Amazon's listed size; exported at 2x (accepted when the ratio is kept, < 2 MB)
+SIZES = {"header": (970, 600), "tile": (300, 300), "highlight": (300, 300)}
+SCALE = 2
+MAX_BYTES = 2_000_000
+
+LIMITS = {
+    "aplus_header_headline": 150, "aplus_header_sub": 150, "aplus_header_body": 6000,
+    "aplus_tile1_title": 160, "aplus_tile1_body": 1000, "aplus_tile2_title": 160, "aplus_tile2_body": 1000,
+    "aplus_tile3_title": 160, "aplus_tile3_body": 1000,
+    "aplus_hl_headline": 160, "aplus_hl_body": 1000, "aplus_description": 6000,
+}
+BULLET_MAX, BULLETS_MAX = 100, 8
+
+BANNED = [
+    (r"\b(best[- ]?sell(?:ing|er)|top[- ]?rated|#\s?1|number one|no\.\s?1)\b", "rank claims like best-selling or top-rated are not allowed"),
+    (r"\b(warrant(?:y|ies|ied)|guarantee[ds]?|money[- ]back|satisfaction)\b", "no warranty or guarantee information in A+ text"),
+    (r"(\$\s?\d|\b\d+\s?(?:usd|dollars|pounds|eur)\b|\bprice[ds]?\b|\bcheap(?:est)?\b|\bsale\b|\bdiscount\b|\b\d+\s?% off\b|\bdeal\b)", "no pricing or promotions"),
+    (r"\b(free (?:shipping|delivery|returns)|ships? (?:free|fast|today)|prime delivery|next[- ]day)\b", "no shipping details"),
+    (r"(https?://|www\.|\.com\b|@[a-z0-9-]+\.[a-z]|\bqr code\b|\bcall us\b|\bcontact us\b|\bemail us\b)", "no links, QR codes or contact details"),
+    (r"\b(compared (?:to|with)|unlike (?:other|competing)|better than|vs\.?|versus|other brands?)\b", "never compare with competitors"),
+    (r"\b(eco[- ]?friendly|biodegradable|environmentally friendly)\b", "environmental claims are not allowed without proof"),
+    (r"\b(award[- ]winning|as seen on|endorsed by)\b", "awards and endorsements need the certifying body and year"),
+]
+
+
+def fit(src: Path, w: int, h: int) -> Image.Image:
+    """Fill w x h without cutting into the subject: crop only a little; otherwise show the whole photo over a
+    soft, blurred version of itself (no empty bars)."""
+    im = ImageOps.exif_transpose(Image.open(src)).convert("RGB")
+    keep_w = min(1.0, (w / h) * im.height / im.width)
+    keep_h = min(1.0, (h / w) * im.width / im.height)
+    if min(keep_w, keep_h) >= 0.85:
+        return listing._cover(im, w, h, (0.5, 0.45))
+    back = listing._cover(im, w, h).filter(ImageFilter.GaussianBlur(max(w, h) // 30))
+    back = Image.blend(back, Image.new("RGB", (w, h), (246, 246, 244)), 0.25)
+    sc = min(w / im.width, h / im.height)
+    fg = im.resize((round(im.width * sc), round(im.height * sc)), Image.LANCZOS)
+    back.paste(fg, ((w - fg.width) // 2, (h - fg.height) // 2))
+    return back
+
+
+def product_tile(st: listing.Style, product: Path, w: int, h: int) -> Image.Image:
+    on = listing._photo_on_paper(st, product, w, h)
+    return on if on is not None else listing._product_on(st, product, w, h)
+
+
+def save_jpeg(img: Image.Image, path: Path) -> int:
+    """Save under Amazon's 2 MB limit, stepping quality down if needed. Returns the size in bytes."""
+    for q in (92, 88, 84, 80, 75):
+        buf = io.BytesIO()
+        img.convert("RGB").save(buf, "JPEG", quality=q, optimize=True)
+        if buf.tell() <= MAX_BYTES:
+            break
+    path.write_bytes(buf.getvalue())
+    return buf.tell()
+
+
+def image_checks(img: Image.Image, size: int, module: str) -> list[dict]:
+    out = []
+    boxes = listing.find_text(img)
+    out.append({"level": "warn" if boxes else "ok",
+                "text": f"{module}: text-like marks found in the image; Amazon asks for words in the text fields, not the picture."
+                if boxes else f"{module}: no text in the image."})
+    out.append({"level": "ok" if size <= MAX_BYTES else "block", "text": f"{module}: {size / 1e6:.1f} MB (limit 2 MB)."})
+    return out
+
+
+def copy_checks(fields: dict, bullets: list[str], card_check) -> list[dict]:
+    out = []
+    for k, lim in LIMITS.items():
+        v = (fields.get(k) or "").strip()
+        if len(v) > lim:
+            out.append({"level": "block", "text": f"{LABELS.get(k, k)} is {len(v)} characters; the limit is {lim}."})
+    if len(bullets) > BULLETS_MAX:
+        out.append({"level": "block", "text": f"{len(bullets)} highlights; the module takes {BULLETS_MAX}."})
+    for b in bullets:
+        if len(b) > BULLET_MAX:
+            out.append({"level": "block", "text": f"Highlight \"{b[:40]}…\" is {len(b)} characters; the limit is {BULLET_MAX}."})
+    texts = [(LABELS.get(k, k), fields.get(k) or "") for k in LIMITS] + [("Highlight", b) for b in bullets]
+    seen = set()
+    for label, t in texts:
+        for rx, why in BANNED:
+            for m in re.finditer(rx, t, re.I):
+                key = (label, m.group(0).lower())
+                if key not in seen:
+                    seen.add(key)
+                    out.append({"level": "block", "text": f"{label}: \"{m.group(0)}\" – {why}."})
+    out += card_check([t for _, t in texts])
+    if not any(c["level"] == "block" for c in out):
+        out.append({"level": "ok", "text": "Copy is within every limit and free of the claims Amazon rejects."})
+    return out
+
+
+LABELS = {
+    "aplus_header_headline": "Header headline", "aplus_header_sub": "Header subheadline", "aplus_header_body": "Header text",
+    "aplus_tile1_title": "Feature 1 title", "aplus_tile1_body": "Feature 1 text", "aplus_tile2_title": "Feature 2 title",
+    "aplus_tile2_body": "Feature 2 text", "aplus_tile3_title": "Feature 3 title", "aplus_tile3_body": "Feature 3 text",
+    "aplus_hl_headline": "Highlights headline", "aplus_hl_body": "Highlights text", "aplus_description": "Description",
+}
+
+
+def copy_sheet(fields: dict, bullets: list[str], files: dict) -> str:
+    """Plain-text sheet to paste into A+ Content Manager, module by module, with the image to upload."""
+    g = lambda k: (fields.get(k) or "").strip()
+    lines = ["A+ CONTENT (Basic) - paste each field into A+ Content Manager", ""]
+    lines += ["MODULE 1  Standard image header with text", f"  Image: {files.get('header', '')}",
+              f"  Headline: {g('aplus_header_headline')}", f"  Subheadline: {g('aplus_header_sub')}", f"  Body: {g('aplus_header_body')}", ""]
+    lines += ["MODULE 2  Standard three images and text"]
+    for i in (1, 2, 3):
+        lines += [f"  Image {i}: {files.get(f'tile{i}', '')}", f"  Title {i}: {g(f'aplus_tile{i}_title')}", f"  Text {i}: {g(f'aplus_tile{i}_body')}"]
+    lines += ["", "MODULE 3  Standard single image and highlights", f"  Image: {files.get('highlight', '')}",
+              f"  Headline: {g('aplus_hl_headline')}", f"  Body: {g('aplus_hl_body')}"]
+    lines += [f"  Highlight: {b}" for b in bullets]
+    lines += ["", "MODULE 4  Standard product description text", f"  Body: {g('aplus_description')}", "",
+              "Image alt text: describe what each picture shows in plain words (no claims, no keywords stuffing)."]
+    return "\n".join(lines) + "\n"

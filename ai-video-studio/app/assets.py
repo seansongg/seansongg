@@ -21,6 +21,8 @@ FONT_EXT = {".ttf", ".otf"}
 
 def _meta(path: Path) -> dict:
     ext = path.suffix.lower()
+    if ext == ".txt":                      # generated copy sheets (A+ text); never an upload type
+        return {"kind": "text"}
     if ext in FONT_EXT:
         try:
             from PIL import ImageFont

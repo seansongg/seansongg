@@ -143,3 +143,20 @@ def test_reel_is_fully_rendered(client, photos):
         path = str(DATA / reel["url"].removeprefix("/files/"))
     secs = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path]).decode())
     assert secs > 5
+
+
+def test_aplus_blocks_rejected_claims_and_ships_images_with_a_copy_sheet(client, photos):
+    f = {"product_photo": photos["product"]["id"], "product_name": "grey key box", "aplus_header_photo": photos["scene"]["id"],
+         "aplus_header_headline": "A quiet home for your car keys.", "aplus_tile1_title": "Two layers", "aplus_tile1_body": "Lined twice.",
+         "aplus_bullets": "Fits keys and cards\nBest-selling key box\nFree shipping\n" + "x" * 120, "aplus_description": "Visit www.example.com"}
+    r = client.post("/api/templates/amazon_aplus/run", json={"fields": f})
+    run = wait_run(client, r.json()["id"])
+    copy = next(o for o in run["outputs"] if o.get("slot") == "copy")
+    texts = " ".join(c["text"] for c in copy["checks"])
+    assert "Best-selling" in texts and "Free shipping" in texts and "www." in texts and "limit is 100" in texts
+    assert "all show the product photo" in texts
+    assert run["error"]                                            # a run Amazon would reject says so
+    z = zipfile.ZipFile(io.BytesIO(client.get(f"/api/runs/{run['id']}/zip").content)).namelist()
+    assert z[0] == "01_header.jpg" and z[-1].endswith("_copy.txt") and len(z) == 6
+    header = next(o for o in run["outputs"] if o.get("slot") == "header")
+    assert Image.open(assets.get(header["asset"])["path"]).size == (1940, 1200)   # 970 x 600 at 2x

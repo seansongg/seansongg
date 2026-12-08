@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 import tempfile
 from pathlib import Path
 
-from . import assets, lessons, listing, products, review, social, store
+from . import aplus, assets, lessons, listing, products, review, social, store
 from .providers.audio import DUB_LANGS
 
 ACT: dict = {}            # name -> async callable, filled by bind()
@@ -487,6 +487,74 @@ def recent_scenes(limit: int = 24) -> list[dict]:
                 seen.add(aid)
                 out.append({"asset": aid, "url": a["url"], "run": r["id"]})
     return out[:limit]
+
+
+APLUS_ORDER = ["header", "tile1", "tile2", "tile3", "highlight", "copy"]
+
+
+def build_aplus(run: dict) -> None:
+    """(Re)build every A+ image and the copy sheet from the run's fields. Local, free."""
+    f = run["fields"]
+    brand, logo = ACT["brand"]()
+    st = _style(brand, logo)
+    product = Path(assets.get(f["product_photo"])["path"])
+    pic = lambda k: Path(assets.get(f[k])["path"]) if f.get(k) else None
+    header_src = pic("aplus_header_photo")
+    sources = {
+        "header": header_src,
+        "tile1": pic("aplus_tile1_photo"),
+        "tile2": pic("aplus_tile2_photo"),
+        "tile3": pic("aplus_tile3_photo"),
+        "highlight": pic("aplus_highlight_photo"),
+    }
+    labels = {"header": "A+ header 970x600", "tile1": "A+ feature 1 (300x300)", "tile2": "A+ feature 2 (300x300)",
+              "tile3": "A+ feature 3 (300x300)", "highlight": "A+ highlights image (300x300)"}
+    files, all_checks = {}, []
+    for n, slot in enumerate(APLUS_ORDER[:-1], 1):
+        w, h = aplus.SIZES["header" if slot == "header" else "highlight" if slot == "highlight" else "tile"]
+        w, h = w * aplus.SCALE, h * aplus.SCALE
+        src = sources[slot]
+        if src is None and slot == "header":
+            raise ValueError("Add a header photo (a wide scene works best).")
+        img = aplus.fit(src, w, h) if src else aplus.product_tile(st, product, w, h)
+        fd, tmp = tempfile.mkstemp(suffix=".jpg")
+        os.close(fd)
+        size = aplus.save_jpeg(img, Path(tmp))
+        checks = aplus.image_checks(img, size, labels[slot])
+        a = assets.register(Path(tmp), origin=f"run:{run['id']}")
+        files[slot] = f"{n:02d}_{slot}.jpg"
+        run["outputs"] = [o for o in run["outputs"] if o.get("slot") != slot] + [
+            {"label": labels[slot], "url": a["url"], "job": None, "slot": slot, "asset": a["id"], "checks": checks}]
+        all_checks += [c for c in checks if c["level"] != "ok"]
+    used = [f.get(k) for k in ("aplus_header_photo", "aplus_tile1_photo", "aplus_tile2_photo", "aplus_tile3_photo") if f.get(k)]
+    if len(used) != len(set(used)):
+        all_checks.append({"level": "warn", "text": "The same photo is used in more than one module; shoppers see it twice."})
+    empty = [n for n, k in ((1, "aplus_tile1_photo"), (2, "aplus_tile2_photo"), (3, "aplus_tile3_photo")) if not f.get(k)]
+    if len(empty) > 1:
+        all_checks.append({"level": "warn", "text": f"Features {', '.join(map(str, empty))} all show the product photo; add a different photo to each."})
+    bullets = _lines(f.get("aplus_bullets"))
+    copy_checks = aplus.copy_checks(f, bullets, lambda texts: products.fact_checks(texts, products.get(f.get("product_card"))))
+    fd, tmp = tempfile.mkstemp(suffix=".txt")
+    os.close(fd)
+    Path(tmp).write_text(aplus.copy_sheet(f, bullets, files))
+    a = assets.register(Path(tmp), origin=f"run:{run['id']}")
+    run["outputs"] = [o for o in run["outputs"] if o.get("slot") != "copy"] + [
+        {"label": "A+ copy sheet (paste into A+ Content Manager)", "url": a["url"], "job": None, "slot": "copy",
+         "asset": a["id"], "checks": copy_checks + all_checks}]
+    rank = {k: i for i, k in enumerate(APLUS_ORDER)}
+    run["outputs"] = sorted(run["outputs"], key=lambda o: rank.get(o.get("slot"), 99))
+    _save(run)
+
+
+async def run_amazon_aplus(ctx: Ctx, f: dict) -> None:
+    s = ctx.step("Module images (no text in them) and the copy sheet")
+    await asyncio.to_thread(build_aplus, ctx.run)
+    copy = next(o for o in ctx.run["outputs"] if o.get("slot") == "copy")
+    imgs = [c for o in ctx.run["outputs"] if o.get("slot") not in (None, "copy") for c in o["checks"] if c["level"] != "ok"]
+    ctx.done(s, _report(copy["checks"] + imgs))
+    if any(c["level"] == "block" for c in copy["checks"]):
+        ctx.run["error"] = "Amazon would reject some of the copy: see the notes, fix the fields and run again."
+        _save(ctx.run)
 
 
 async def run_lookbook(ctx: Ctx, f: dict) -> None:
@@ -1177,6 +1245,46 @@ RECIPES = {
             {"id": "end", "type": "number", "label": "End (s)"},
         ],
         "run": run_dance,
+    },
+    "amazon_aplus": {
+        "title": "Amazon A+ content", "length": "4 Basic modules: header, 3 features, highlights, description",
+        "what": "Clean A+ module images at Amazon's sizes (no text in the pictures, as Amazon asks) and a copy sheet for every text field, checked for character limits, claims Amazon rejects and facts that contradict your product card.",
+        "fields": [
+            {"id": "product_photo", "type": "image", "label": "Product photo (real photo, plain background)", "required": True},
+            {"id": "product_name", "type": "text", "label": "What the product is", "placeholder": "a grey suede signal-blocking key box", "required": True},
+            {"id": "product_card", "type": "product", "label": "Product card (real parts, facts, what never to show)"},
+            {"id": "aplus_header_photo", "type": "image", "label": "Header photo (wide scene)", "required": True},
+            {"id": "aplus_header_headline", "type": "text", "label": "Header headline (max 150)", "placeholder": "A quiet home for your car keys."},
+            {"id": "aplus_header_sub", "type": "text", "label": "Header subheadline (max 150)", "placeholder": "Two layers of signal-blocking fabric in seamless vegan suede."},
+            {"id": "aplus_header_body", "type": "textarea", "label": "Header text (optional)"},
+            {"id": "aplus_tile1_photo", "type": "image", "label": "Feature 1 photo (optional: the product)"},
+            {"id": "aplus_tile1_title", "type": "text", "label": "Feature 1 title (max 160)", "placeholder": "Two layers, not one"},
+            {"id": "aplus_tile1_body", "type": "textarea", "label": "Feature 1 text (max 1000)"},
+            {"id": "aplus_tile2_photo", "type": "image", "label": "Feature 2 photo (optional: the product)"},
+            {"id": "aplus_tile2_title", "type": "text", "label": "Feature 2 title (max 160)", "placeholder": "Seamless vegan suede"},
+            {"id": "aplus_tile2_body", "type": "textarea", "label": "Feature 2 text (max 1000)"},
+            {"id": "aplus_tile3_photo", "type": "image", "label": "Feature 3 photo (optional: the product)"},
+            {"id": "aplus_tile3_title", "type": "text", "label": "Feature 3 title (max 160)", "placeholder": "A latch that closes tight"},
+            {"id": "aplus_tile3_body", "type": "textarea", "label": "Feature 3 text (max 1000)"},
+            {"id": "aplus_highlight_photo", "type": "image", "label": "Highlights photo (optional: the product)"},
+            {"id": "aplus_hl_headline", "type": "text", "label": "Highlights headline (max 160)", "placeholder": "Made for the hallway table"},
+            {"id": "aplus_hl_body", "type": "textarea", "label": "Highlights text (max 1000)"},
+            {"id": "aplus_bullets", "type": "textarea", "label": "Highlights, one per line (up to 8, max 100 each)", "placeholder": "Fits keys, phones and cards\nSoft black velvet inside"},
+            {"id": "aplus_description", "type": "textarea", "label": "Product description text (max 6000)"},
+        ],
+        "sections": [
+            {"id": "product", "title": "Product", "hint": "Used for the feature and highlight pictures when you don't add photos.",
+             "fields": ["product_photo", "product_name", "product_card"]},
+            {"id": "header", "title": "Module 1: header", "hint": "970 x 600 picture; the words go in the fields, not on the picture.",
+             "fields": ["aplus_header_photo", "aplus_header_headline", "aplus_header_sub", "aplus_header_body"]},
+            {"id": "features", "title": "Module 2: three features", "hint": "Three 300 x 300 pictures, each with a title and text.",
+             "fields": ["aplus_tile1_photo", "aplus_tile1_title", "aplus_tile1_body", "aplus_tile2_photo", "aplus_tile2_title",
+                        "aplus_tile2_body", "aplus_tile3_photo", "aplus_tile3_title", "aplus_tile3_body"]},
+            {"id": "highlights", "title": "Module 3: highlights", "hint": "One picture with a headline and up to 8 short highlights.",
+             "fields": ["aplus_highlight_photo", "aplus_hl_headline", "aplus_hl_body", "aplus_bullets"]},
+            {"id": "description", "title": "Module 4: description", "hint": "Plain text, no picture.", "fields": ["aplus_description"]},
+        ],
+        "run": run_amazon_aplus,
     },
     "social_ads": {
         "title": "Social ad set", "length": "3 images (1:1, 4:5, 9:16) + optional 9:16 reel",

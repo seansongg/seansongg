@@ -1008,6 +1008,8 @@ def _quote(rid: str, f: dict) -> dict:
             if n:
                 lines.append((f"{n} scenes", n * est("image_gen", {"refs": [{}]}).credits))
         lines.append(("Layouts and checks (local)", 0))
+    elif rid == "amazon_aplus":
+        lines.append(("Module images, copy sheet and checks (local)", 0))
     elif rid == "social_ads":
         if f.get("generate_scene") and not f.get("scene_photo"):
             lines.append(("1 scene", est("image_gen", {"refs": [{}]}).credits))
@@ -1314,7 +1316,8 @@ def run_zip(rid: str):
         for o in run["outputs"]:
             if o.get("slot") and o.get("asset"):
                 n += 1
-                z.write(assets.get(o["asset"])["path"], f"{n:02d}_{o['slot']}.jpg")
+                src = Path(assets.get(o["asset"])["path"])
+                z.write(src, f"{n:02d}_{o['slot']}{src.suffix if src.suffix in ('.txt', '.png') else '.jpg'}")
     buf.seek(0)
     name = (run.get("project_code") or "listing").replace(" ", "_")
     return StreamingResponse(buf, media_type="application/zip",
