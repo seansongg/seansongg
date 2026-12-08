@@ -1618,6 +1618,35 @@ async def sb_keyframes(rid: str, i: int, req: KeyReq):
         raise HTTPException(400, str(e))
 
 
+class ShotFixReq(BaseModel):
+    instruction: str = Field(min_length=3, max_length=500)
+    mask: str                                   # data URL of the painted part
+    asset: str | None = None                    # which take to fix (default: the one in use)
+    quote_only: bool = False
+
+
+@app.post("/api/runs/{rid}/shots/{i}/fix")
+async def sb_fix(rid: str, i: int, req: ShotFixReq):
+    """Change only the painted part of a shot's still (about 11 credits); the result is offered as a new take."""
+    run = _run_or_404(rid)
+    shots = run["fields"].get("_shots") or []
+    if not 0 <= i < len(shots):
+        raise HTTPException(400, "No such shot.")
+    sh = shots[i]
+    src = req.asset or sh["key"]
+    if src not in sh.get("takes", []):
+        raise HTTPException(400, "Pick one of this shot's stills.")
+    card = products.get(run["fields"].get("product_card"))
+    j = photo_edit_job(src, req.instruction.strip().rstrip(".") + ". Unbranded: no logos or text.", req.mask,
+                       [r["asset"] for r in products.refs(card)] if card else None, quote_only=req.quote_only)
+    if req.quote_only:
+        return j
+    try:
+        return recipes.track_shot_fix(rid, i, j["id"])
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 @app.post("/api/runs/{rid}/shots/{i}/find")
 async def sb_find(rid: str, i: int):
     """Find the product in this shot's still with Claude (about $0.02)."""

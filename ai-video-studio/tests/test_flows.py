@@ -719,3 +719,27 @@ def test_a_closed_shot_is_drawn_from_closed_photos_not_the_open_main_photo(clien
         assert not any("whole product closed" in g for g in products.gaps(card, ["The lid is closed"]))
     finally:
         products.delete(card["id"])
+
+
+def test_a_storyboard_still_can_be_fixed_in_part_and_the_fix_waits_to_be_picked(client, photos):
+    """A car key came out with a car maker's logo; only the key is repainted, and the result is a new take."""
+    import base64
+    f = {"product_photo": photos["product"]["id"], "product_name": "grey key box", "project_code": "TEST",
+         "shots": "A hand drops the key into the open box // Static", "shot_seconds": "4"}
+    rid = wait_run(client, client.post("/api/templates/storyboard_film/run", json={"fields": f}).json()["id"])["id"]
+    sh = client.get(f"/api/runs/{rid}").json()["fields"]["_shots"][0]
+    a = store and __import__("app.assets", fromlist=["get"]).get(sh["key"])
+    m = Image.new("RGBA", (a["width"], a["height"]), (0, 0, 0, 0))
+    from PIL import ImageDraw
+    ImageDraw.Draw(m).rectangle([a["width"] * 0.4, a["height"] * 0.4, a["width"] * 0.6, a["height"] * 0.6], fill=(255, 0, 0, 255))
+    buf = io.BytesIO(); m.save(buf, "PNG")
+    mask = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+    q = client.post(f"/api/runs/{rid}/shots/0/fix", json={"instruction": "a plain car key with no logo", "mask": mask, "quote_only": True})
+    assert q.status_code == 200 and "credits" in q.json()
+    r = client.post(f"/api/runs/{rid}/shots/0/fix", json={"instruction": "a plain car key with no logo", "mask": mask})
+    assert r.status_code == 200, r.text
+    done = wait_until(lambda: (lambda x: x if not (x["fields"].get("_kbusy") or {}).get("0") else None)(client.get(f"/api/runs/{rid}").json()))
+    s2 = done["fields"]["_shots"][0]
+    assert len(s2["takes"]) == 2 and s2["key"] == sh["key"]                 # offered, not swapped in
+    from app import lessons
+    assert "no logos on keys" in lessons.guards(None)

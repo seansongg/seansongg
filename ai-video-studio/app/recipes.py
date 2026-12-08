@@ -750,6 +750,39 @@ def find_product(rid: str, i: int) -> dict:
     return get_run(rid)
 
 
+def track_shot_fix(rid: str, i: int, job_id: str) -> dict:
+    """Wait for a partial fix of a shot's still; the result joins the takes to be picked (never swapped in)."""
+    _shot(get_run(rid), i)
+    with _run_lock(rid):
+        run = get_run(rid)
+        run["fields"].setdefault("_kbusy", {})[str(i)] = [job_id]
+        _save(run)
+    t = asyncio.create_task(_collect_shot_fix(rid, i, job_id))
+    _tasks.add(t)
+    t.add_done_callback(_tasks.discard)
+    return get_run(rid)
+
+
+async def _collect_shot_fix(rid: str, i: int, job_id: str) -> None:
+    waited, j = 0, None
+    while waited < 1800:
+        j = store.get_job(job_id)
+        if j and j["status"] in ("succeeded", "failed", "cancelled"):
+            break
+        await asyncio.sleep(POLL)
+        waited += POLL
+    with _run_lock(rid):
+        run = get_run(rid)
+        run["fields"].setdefault("_kbusy", {}).pop(str(i), None)
+        if j and j["status"] == "succeeded":
+            aid = j["inputs"]["result_asset"]["id"]
+            run["fields"]["_shots"][i]["takes"].append(aid)
+            metrics.log("fixed", rid=rid, key=f"shot{i}", asset=None, credits=metrics.job_credits(job_id), source="fix")
+        else:
+            run["error"] = f"The fix didn't come through: {(j or {}).get('error') or (j or {}).get('status')}"
+        _save(run)
+
+
 def shot_update(rid: str, i: int, pick: str | None = None, approve: bool | None = None, camera: str | None = None,
                 video: str | None = None, text: str | None = None) -> dict:
     """Pick a keyframe, approve it, change the camera move or pick a video take. Free."""
