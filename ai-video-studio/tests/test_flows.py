@@ -628,3 +628,22 @@ def test_delivered_shapes_say_how_each_was_made(client, photos):
     files = [f for f in d.json()["files"] if f["format"] != "provenance"]
     assert {f["format"] for f in files} == {"9:16", "16:9"} and all(f.get("how") for f in files)
     assert sum(1 for f in d.json()["files"] if f["format"] == "provenance") == 1
+
+
+
+def test_stills_get_the_product_found_by_claude_when_the_local_match_isnt_sure(client, photos, monkeypatch):
+    """Generated stills redraw the product, so the local match often can't be sure; with automatic checks on,
+    Claude finds it; a person's mark is never replaced."""
+    from app import review
+    monkeypatch.setattr(review, "available", lambda: True)
+    monkeypatch.setattr(review, "locate", lambda scene, product, name: (0.2, 0.3, 0.7, 0.8))
+    monkeypatch.setitem(recipes.ACT, "brand", lambda: ({"auto_review": True}, None))
+    monkeypatch.setattr(recipes, "_auto_review", lambda run, key, a: None)
+    f = {"product_photo": photos["product"]["id"], "product_name": "grey key box", "project_code": "TEST",
+         "shots": "The box on a console // Push in", "shot_seconds": "4"}
+    run = wait_run(client, client.post("/api/templates/storyboard_film/run", json={"fields": f}).json()["id"])
+    sh = client.get(f"/api/runs/{run['id']}").json()["fields"]["_shots"][0]
+    assert sh["box_by"] in ("auto-local", "auto-claude") and sh["box"]
+    client.post(f"/api/assets/{sh['key']}/box", json={"box": [0.1, 0.1, 0.4, 0.4]})
+    recipes.auto_mark(sh["key"], photos["product"]["id"], "grey key box", True)
+    assert review.marked_box(sh["key"]) == (0.1, 0.1, 0.4, 0.4) and review.box_source(sh["key"]) == "person"

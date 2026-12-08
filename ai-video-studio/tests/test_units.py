@@ -380,3 +380,44 @@ def test_a_new_shape_follows_the_product_and_never_cuts_it(tmp_path):
     flat, fbox = _wide_clip(tmp_path / "flat.mp4", textured=False)
     rf = vcheck.check(flat, flat.with_suffix(".png"), fbox)
     assert reframe.render(flat, tmp_path / "f.mp4", (1080, 1080), [(x["t"], x["box"], x["prev"]) for x in rf["track"]])["mode"] == "fill"
+
+
+def _product_scene(tmp_path, present=True):
+    import cv2
+    prod = cv2.resize(np.random.default_rng(5).integers(0, 255, (12, 16, 3)).astype(np.uint8), (480, 360), interpolation=cv2.INTER_NEAREST)
+    photo = np.full((800, 800, 3), 245, np.uint8)
+    photo[220:580, 160:640] = prod
+    cv2.imwrite(str(tmp_path / "photo.png"), photo)
+    scene = cv2.resize(np.random.default_rng(1).integers(60, 200, (18, 18, 3)).astype(np.uint8), (1024, 1024), interpolation=cv2.INTER_CUBIC)
+    if present:
+        M = cv2.getPerspectiveTransform(np.float32([[0, 0], [480, 0], [480, 360], [0, 360]]),
+                                        np.float32([[300, 420], [640, 440], [620, 700], [290, 680]]))
+        w = cv2.warpPerspective(prod, M, (1024, 1024))
+        m = cv2.warpPerspective(np.full((360, 480), 255, np.uint8), M, (1024, 1024))
+        scene[m > 0] = w[m > 0]
+    cv2.imwrite(str(tmp_path / "scene.png"), scene)
+    return tmp_path / "photo.png", tmp_path / "scene.png"
+
+
+def test_product_is_found_locally_only_when_sure(tmp_path):
+    """Marking the product by hand on every still was the price of full-frame ads and reshaping: a free local match
+    finds it when the picture carries the product's own marks, and says so when it can't (no guessing)."""
+    from app import locate
+    photo, scene = _product_scene(tmp_path)
+    r = locate.find(photo, scene)
+    truth = (290 / 1024, 420 / 1024, 640 / 1024, 700 / 1024)
+    assert r["sure"] and all(abs(a - b) < 0.02 for a, b in zip(r["box"], truth))
+    photo, empty = _product_scene(tmp_path, present=False)
+    r = locate.find(photo, empty)
+    assert not r["sure"] and r["box"] is None and "by hand" in r["why"]
+
+
+def test_a_persons_mark_is_never_overwritten_by_an_automatic_one(tmp_path):
+    from app import review
+    review.mark_box("as_test_box", [0.1, 0.1, 0.5, 0.5])
+    assert review.mark_box("as_test_box", [0.6, 0.6, 0.9, 0.9], by="auto-local") == (0.1, 0.1, 0.5, 0.5)
+    assert review.box_source("as_test_box") == "person"
+    review.mark_box("as_test_box2", [0.2, 0.2, 0.6, 0.6], by="auto-claude")
+    assert review.box_source("as_test_box2") == "auto-claude"
+    review.mark_box("as_test_box2", [0.3, 0.3, 0.7, 0.7])
+    assert review.box_source("as_test_box2") == "person" and review.marked_box("as_test_box2") == (0.3, 0.3, 0.7, 0.7)

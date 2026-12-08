@@ -40,6 +40,12 @@ big for the new frame, the crop would keep under half the picture, its place is 
 the whole picture goes on a blurred fill and the reason is given. Never a centre crop. Captions are added after
 reshaping, sized for each shape.
 
+## Finding the product
+Where the product is in a picture comes from, in order: a person's mark (always wins), a free local match of the
+product photo's own marks (SIFT + a perspective fit, only when enough points agree and the outline makes sense),
+then Claude (about $0.02, automatically only when automatic checks are on in the brand kit, otherwise a button).
+Colour is never used. Automatic marks show as "found automatically, check".
+
 ## Camera moves
 The motion check on every clip is pooled by video model and camera move (named in the storyboard, or read from
 the brief). A move is called "Avoid" for a model only with at least 5 clips and 90% certainty that over 30% have
@@ -110,3 +116,4 @@ once every picture is judged. Experiment pictures never go into a listing.
 | 2026-12-08 | Found on an earlier Gen-4.5 clip ("slow cinematic push-in" on headphones): at 0.8 s the headphones collapse into one cup, at 1.0 s the shot cuts to a close-up. Nobody noticed at the time | Clips were never checked; a person had to watch every second | Motion check on every generated clip finds the jump at 1.0 s on its own and, with the product marked, the shape change at 0.8 s; the launch film notes any shot with a problem; tests cover morph, stretch, flicker and cut, and a clean clip stays quiet |
 | 2026-12-08 | Found before use: Korean captions would have been empty boxes | The bundled caption font (Jost) has no Hangul and nothing checked that the font could draw the script | Captions check the font has every letter; if not, a system font for that script is used (Apple SD Gothic Neo / Hiragino / PingFang on Mac, Noto CJK and others on Linux), or only the SRT is made with a note; test renders Korean and Japanese |
 | 2026-12-08 | While building reshaping: a flat-colour product was lost by the tracker and the 1:1 crop followed empty background, cutting the product out completely | The crop trusted the tracked path without checking how sure the tracker was | A crop only follows a path where the product looks like itself from moment to moment (similarity 0.6 or more) all the way; otherwise the blurred fill is used; test with a flat product and one that moves off-centre |
+| 2026-12-08 | The free local product finder matched a synthetic product exactly but found nothing in the 3 real generated scenes that show the box | Generated stills redraw the product, so its fine marks differ from the photo, and grey suede has few marks; the finder correctly refused rather than guess | The local match stays as the free first try (it works on real photos and faithful renders); Claude is the second step; a person last. Nothing is marked when unsure; test covers found, not found, and a person's mark never being replaced |

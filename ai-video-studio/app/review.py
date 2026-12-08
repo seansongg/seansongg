@@ -199,8 +199,23 @@ def marked_box(asset_id: str | None) -> tuple | None:
     return tuple(b) if b else None
 
 
-def mark_box(asset_id: str, box: list[float] | None) -> tuple | None:
-    """Save (or clear) where the product is in a picture. Free; it beats any automatic guess."""
+BOX_BY = DATA / "boxes_by.json"
+
+
+def box_source(asset_id: str | None) -> str | None:
+    """Who marked the product: 'person', 'auto-local' or 'auto-claude' (None when unmarked)."""
+    if not asset_id or not marked_box(asset_id):
+        return None
+    try:
+        return json.loads(BOX_BY.read_text()).get(asset_id, "person")
+    except (FileNotFoundError, ValueError):
+        return "person"
+
+
+def mark_box(asset_id: str, box: list[float] | None, by: str = "person") -> tuple | None:
+    """Save (or clear) where the product is in a picture. A person's mark beats any automatic one."""
+    if by != "person" and box_source(asset_id) == "person":
+        return marked_box(asset_id)
     if box is not None:
         x0, y0, x1, y1 = (min(1.0, max(0.0, float(v))) for v in box)
         x0, x1 = sorted((x0, x1))
@@ -218,6 +233,12 @@ def mark_box(asset_id: str, box: list[float] | None) -> tuple | None:
         else:
             d[asset_id] = box
         BOXES.write_text(json.dumps(d, indent=1))
+        try:
+            src = json.loads(BOX_BY.read_text())
+        except (FileNotFoundError, ValueError):
+            src = {}
+        src[asset_id] = by
+        BOX_BY.write_text(json.dumps(src, indent=1))
     return tuple(box) if box else None
 
 

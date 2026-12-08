@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 import tempfile
 from pathlib import Path
 
-from . import aplus, assets, media, motion_stats, perf, reframe, voice, lessons, listing, products, regions, review, social, store, metrics
+from . import aplus, assets, locate, media, motion_stats, perf, reframe, voice, lessons, listing, products, regions, review, social, store, metrics
 from .config import OUTPUTS
 from .providers.audio import DUB_LANGS
 
@@ -562,15 +562,40 @@ async def run_storyboard(ctx: Ctx, f: dict) -> None:
                                                     project_code=f.get("project_code", ""), board=f.get("board") or None))
         jobs.append(j)
     done = await ctx.wait([j["id"] for j in jobs])
+    use_claude = _auto_claude()
     for i, j in enumerate(done):
         aid = j["inputs"]["result_asset"]["id"]
         f["_shots"][i]["key"] = aid
         f["_shots"][i]["takes"] = [aid]
+        f["_shots"][i]["found"] = await asyncio.to_thread(auto_mark, aid, f["product_photo"], f["product_name"].strip(), use_claude)
         metrics.log("made", rid=ctx.run["id"], key=f"shot{i}", asset=aid, credits=metrics.job_credits(j["id"]), source="keyframe", used=True)
     if not f.get("person_ref") and f["_shots"]:
         f["person_ref"] = f["_shots"][0]["key"]       # the first keyframe sets the person and place for the rest
     _save(ctx.run)
     ctx.done(s, "Review the keyframes: pick, remake or approve each one, then animate the approved shots.")
+
+
+def auto_mark(asset_id: str, product_photo: str, name: str, use_claude: bool) -> dict:
+    """Find the product in a still: locally first (free), then Claude when allowed (about $0.02); never over a
+    person's mark. Returns what happened."""
+    if review.box_source(asset_id) == "person":
+        return {"by": "person"}
+    scene = Path(assets.get(asset_id)["path"])
+    r = locate.find(Path(assets.get(product_photo)["path"]), scene)
+    if r["sure"]:
+        review.mark_box(asset_id, r["box"], by="auto-local")
+        return {"by": "auto-local", "why": r["why"]}
+    if use_claude and review.available():
+        b = review.locate(scene, Path(assets.get(product_photo)["path"]), name)
+        if b:
+            review.mark_box(asset_id, list(b), by="auto-claude")
+            return {"by": "auto-claude", "why": "Found by Claude. Check it, and correct it if it's off."}
+    return {"by": None, "why": r["why"]}
+
+
+def _auto_claude() -> bool:
+    brand, _ = ACT["brand"]()
+    return bool(brand.get("auto_review"))       # the person already agreed to automatic Claude checks
 
 
 def _shot(run: dict, i: int) -> dict:
@@ -627,9 +652,22 @@ async def _collect_keyframes(rid: str, i: int, job_ids: list[str]) -> None:
             copy = sh.get("key") and await asyncio.to_thread(regions.near_copy, assets.get(aid)["path"], assets.get(sh["key"])["path"])
             if not copy:
                 sh["takes"].append(aid)
+                await asyncio.to_thread(auto_mark, aid, f["product_photo"], f["product_name"].strip(), _auto_claude())
         if not got:
             run["error"] = "None of the new keyframes came through."
         _save(run)
+
+
+def find_product(rid: str, i: int) -> dict:
+    """Find the product in a shot's still with Claude (about $0.02), when the local match wasn't sure."""
+    run = get_run(rid)
+    sh = _shot(run, i)
+    if not review.available():
+        raise ValueError("Finding the product with Claude needs Claude on this computer; mark it by hand meanwhile.")
+    r = auto_mark(sh["key"], run["fields"]["product_photo"], run["fields"]["product_name"].strip(), True)
+    if not r.get("by"):
+        raise ValueError("Claude couldn't find the product either; mark it by hand.")
+    return get_run(rid)
 
 
 def shot_update(rid: str, i: int, pick: str | None = None, approve: bool | None = None, camera: str | None = None,
@@ -1044,6 +1082,9 @@ async def run_ad_batch(ctx: Ctx, f: dict) -> None:
     s = ctx.step("Check the scenes")
     scenes, dropped = _batch_scenes(f)
     ctx.done(s, f"{len(scenes)} scene(s)" + (": " + "; ".join(f"one {d['why']}" for d in dropped) + " (left out)" if dropped else ""))
+    for a in scenes:            # free local match first; never over a person's mark
+        if not review.marked_box(a):
+            await asyncio.to_thread(auto_mark, a, f["product_photo"], f["product_name"].strip(), False)
     f["_boxes"] = {a: list(b) for a in scenes if (b := review.marked_box(a))}
     todo = [a for a in scenes if a not in f["_boxes"]]
     if todo and review.available():
@@ -1590,6 +1631,7 @@ def get_run(rid: str) -> dict:
             sh["key_url"] = assets.get(sh["key"])["url"] if sh.get("key") else None
             sh["take_urls"] = [{"asset": a_, "url": assets.get(a_)["url"], "review": review.get(a_)} for a_ in sh.get("takes", [])]
             sh["box"] = review.marked_box(sh.get("key"))
+            sh["box_by"] = review.box_source(sh.get("key"))
     if d.get("recipe") == "ad_batch":
         try:
             d["perf"] = perf_view(d)

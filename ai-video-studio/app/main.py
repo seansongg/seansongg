@@ -1587,6 +1587,16 @@ async def sb_keyframes(rid: str, i: int, req: KeyReq):
         raise HTTPException(400, str(e))
 
 
+@app.post("/api/runs/{rid}/shots/{i}/find")
+async def sb_find(rid: str, i: int):
+    """Find the product in this shot's still with Claude (about $0.02)."""
+    _run_or_404(rid)
+    try:
+        return await asyncio.to_thread(recipes.find_product, rid, i)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 @app.post("/api/runs/{rid}/shots/{i}")
 def sb_shot(rid: str, i: int, req: ShotReq):
     _run_or_404(rid)

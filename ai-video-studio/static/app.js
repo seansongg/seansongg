@@ -1906,7 +1906,8 @@ async function renderStoryboard() {
         <div class="sb-acts">
           <button type="button" class="btn ${sh.approved ? 'ghost' : ''} sb-approve" data-i="${i}" data-v="${sh.approved ? 0 : 1}">${sh.approved ? 'Approved · undo' : 'Approve this still'}</button>
           <button type="button" class="btn ghost sb-more" data-i="${i}" ${kb[String(i)] ? 'disabled' : ''}>Another still · ~7 cr</button>
-          <button type="button" class="linkbtn sb-mark" data-i="${i}">${sh.box ? 'Product marked' : 'Mark the product'}</button>
+          <button type="button" class="linkbtn sb-mark" data-i="${i}">${!sh.box ? 'Mark the product' : sh.box_by === 'person' ? 'Product marked' : 'Found automatically · check'}</button>
+          ${!sh.box && S.cfg?.review_available ? `<button type="button" class="linkbtn sb-find" data-i="${i}">Find with Claude · ~$0.02</button>` : ''}
           ${sh.approved && vids.length && !vids.some(v => v.status === 'running') ? `<button type="button" class="btn ghost sb-again" data-i="${i}">Another clip</button>` : ''}
         </div>
         <div class="sb-vids">${vids.map((v, n) => v.status === 'done'
@@ -1935,6 +1936,7 @@ $('sbShots').addEventListener('click', e => {
   const mo = t.closest('.sb-more'); if (mo) { if (confirm('Make another still for this shot for about 7 credits?')) sbPost(`/shots/${mo.dataset.i}/keyframes`, { count: 1 }); return; }
   const vd = t.closest('.sb-vid'); if (vd) return sbPost(`/shots/${vd.dataset.i}`, { video: vd.dataset.j });
   const sw = t.closest('.sb-swap'); if (sw) return sbPost(`/shots/${sw.dataset.i}`, { camera: sw.dataset.c });
+  const fd = t.closest('.sb-find'); if (fd) { if (confirm('Find the product in this still with Claude for about $0.02?')) sbPost(`/shots/${fd.dataset.i}/find`, {}); return; }
   const ag = t.closest('.sb-again');
   if (ag) {
     (async () => {
