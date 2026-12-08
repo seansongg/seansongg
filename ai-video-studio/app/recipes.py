@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 import tempfile
 from pathlib import Path
 
-from . import assets, listing, products, store
+from . import assets, lessons, listing, products, review, store
 from .providers.audio import DUB_LANGS
 
 ACT: dict = {}            # name -> async callable, filled by bind()
@@ -356,8 +356,11 @@ def _scene_prompt(key: str, f: dict, brand: dict) -> str:
     card = products.get(f.get("product_card"))
     look = ((f.get("look") or brand.get("scene_look") or LISTING_LOOK).strip().rstrip(".") + ". " + people + " The product exactly as in the "
             "reference image: same shape, colour, materials and hardware. No text, no logos, no watermarks")
+    guards = lessons.guards(f.get("product_card"))
+    if guards:
+        look += ". " + guards
     if card:   # the product's own facts go last, so they are the final word the model reads
-        look += ". " + products.prompt(card, products.refs(card))
+        look += " " + products.prompt(card, products.refs(card))
     if key == "life":
         return f"{name} in a calm, well-styled home setting where it would really be used, seen whole, {look}"
     c = _lines(f.get("steps"))[int(key[-1])]
@@ -542,7 +545,8 @@ def get_run(rid: str) -> dict:
         lst = []
         for aid in t.get("assets") or []:
             try:
-                lst.append({"asset": aid, "url": assets.get(aid)["url"], "picked": aid == t.get("picked")})
+                lst.append({"asset": aid, "url": assets.get(aid)["url"], "picked": aid == t.get("picked"),
+                            "review": review.get(aid)})
             except Exception:  # noqa: BLE001
                 pass
         if lst:
@@ -553,6 +557,10 @@ def get_run(rid: str) -> dict:
         d["card_photos"] = [{"part": p["part"], "url": assets.get(p["asset"])["url"]} for p in (card or {}).get("photos", [])]
     except Exception:  # noqa: BLE001
         d["card_photos"] = []
+    d["scene_reviews"] = {k: review.get(a) for k, a in ((d["fields"] or {}).get("_scenes") or {}).items() if a and review.get(a)}
+    d["review_available"] = review.available()
+    d["checklist"] = review.checklist((d["fields"] or {}).get("product_card"),
+                                      products.get((d["fields"] or {}).get("product_card"))) if d.get("recipe") == "amazon_listing" else []
     d["scene_undo"] = {k: len(v) for k, v in ((d["fields"] or {}).get("_history") or {}).items() if v}
     if d.get("recipe") == "amazon_listing":
         try:
@@ -591,6 +599,16 @@ async def _regen(rid: str, key: str, job_id: str) -> None:
     busy = run["fields"].setdefault("_busy", {})
     busy.pop(key, None)
     if j["status"] == "succeeded":
+        new = j["inputs"]["result_asset"]["id"]
+        r = await asyncio.to_thread(_auto_review, run, key, new)
+        if r and r.get("verdict") == "fail":   # never swap a picture that failed its checks in on its own
+            run = get_run(rid)
+            t = run["fields"].setdefault("_takes", {}).setdefault(key, {"jobs": [], "assets": []})
+            t["assets"] = [new] + [a for a in t.get("assets", []) if a != new]
+            run["error"] = f"The new picture failed its check ({r.get('summary', '')[:160]}). Kept the current one; it is under Pick."
+            _save(run)
+            return
+        run = get_run(rid)
         scenes = run["fields"].setdefault("_scenes", {})
         if scenes.get(key):   # keep the earlier picture so the change can be undone
             hist = run["fields"].setdefault("_history", {}).setdefault(key, [])
@@ -684,12 +702,43 @@ async def _collect_takes(rid: str, key: str, job_ids: list[str]) -> None:
     f = run["fields"]
     f.setdefault("_busy", {}).pop(key, None)
     got = [j["inputs"]["result_asset"]["id"] for j in done if j and j["status"] == "succeeded"]
+    verdicts = {}
+    for a in got:
+        r = await asyncio.to_thread(_auto_review, run, key, a)
+        verdicts[a] = (r or {}).get("verdict")
+    got.sort(key=lambda a: {"pass": 0, None: 1, "fail": 2}.get(verdicts[a], 1))   # passing pictures first
     f.setdefault("_takes", {})[key] = {"jobs": job_ids, "assets": got}
     if not got:
         run["error"] = "None of the new pictures came through."
     elif len(got) < len(job_ids):
         run["error"] = f"{len(job_ids) - len(got)} of {len(job_ids)} new pictures failed; pick from the rest."
     _save(run)
+
+
+def _scene_what(key: str, f: dict) -> str:
+    if key == "life":
+        return f"{f.get('product_name', 'the product')} in a home setting"
+    steps = _lines(f.get("steps"))
+    i = int(key[-1])
+    return f"how-to step {i + 1}: {steps[i]}" if i < len(steps) else "a how-to step"
+
+
+def _auto_review(run: dict, key: str, asset_id: str) -> dict | None:
+    """Review a new picture when the brand kit turns automatic review on and Claude is set up."""
+    brand, _ = ACT["brand"]()
+    if not (brand.get("auto_review") and review.available()):
+        return None
+    try:
+        return review_scene(run["id"], key, asset_id)
+    except (RuntimeError, ValueError) as e:
+        return {"verdict": None, "summary": str(e)}
+
+
+def review_scene(rid: str, key: str, asset_id: str) -> dict:
+    run = get_run(rid)
+    f = run["fields"]
+    pid = f.get("product_card")
+    return review.review(asset_id, f.get("product_photo"), products.get(pid), pid, _scene_what(key, f))
 
 
 def pick_take(rid: str, key: str, asset_id: str) -> dict:

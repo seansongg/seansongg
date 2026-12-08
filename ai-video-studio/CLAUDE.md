@@ -1,0 +1,26 @@
+# Working on Studio Desk
+
+## Unintended results
+When a result is not what the user intended (a wrong-looking picture, a failed job, a wasted credit, a
+change the user did not ask for):
+1. Find the root cause, not just the symptom: what in the prompt, data, code or process let it happen.
+2. Fix the cause in the studio so it cannot recur: a lesson in `app/lessons.py` (guard + check), a
+   product-card fact, a default, a check, or code. Then test that fix.
+3. Add a row to `QUALITY.md` (what happened, root cause, what stops it now).
+4. Tell the user the cause and the fix in a few lines.
+
+## Pictures
+- Before showing a generated picture, look at it closely against the real product photos: hardware shape,
+  physical state (latch fastened means lid closed), materials (no stitching on seamless suede), scale,
+  floating objects, hands. Use closed-state reference photos for closed-state scenes.
+- Never switch a picture the user chose to another one unless they say so. Recommend, then wait.
+
+## Credits and money
+- Before any paid run (Runway credits, Claude review), state the exact cost and get the user's OK.
+- Run a cheap short test before a long or expensive job.
+- Check a rendered video's duration before sending it.
+
+## Data
+- No company data (real amounts, account IDs, client material, staff details) in this repository;
+  prototypes use dummy data. Real company builds happen in the company's own environment.
+- Private files (photos of the child, product photos, passports, bank statements) stay out of git.

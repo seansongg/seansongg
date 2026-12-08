@@ -848,7 +848,7 @@ function renderListing() {
   $('lkScenes').innerHTML = keys.length ? `<h3>Pictures</h3><div class="lk-scenes">${keys.map(k => {
       const a = (r.scene_urls || {})[k]; const label = k === 'life' ? 'Scene' : 'Step ' + (Number(k.slice(-1)) + 1);
       return `<div class="lk-sc ${S.lkCmp === k ? 'on' : ''}">${a ? `<button type="button" class="lk-cmpbtn" data-k="${esc(k)}" title="Compare with your product photo"><img src="${esc(a)}" alt=""></button>` : '<span class="ph">none</span>'}
-        <span>${esc(label)}</span>${busy[k] ? '<em>Making…</em>' : `<span class="lk-row">${a ? `<button type="button" class="btn ghost lk-fix" data-k="${esc(k)}">Fix part</button>` : ''}<span class="lk-newrow"><select class="lk-n" data-k="${esc(k)}" aria-label="How many new pictures"><option value="1">1</option><option value="2">2</option><option value="4">4</option></select><button type="button" class="btn ghost lk-new" data-k="${esc(k)}">New picture · ~7 cr</button></span>${(r.scene_takes || {})[k] ? `<button type="button" class="btn lk-takes" data-k="${esc(k)}">Pick from ${r.scene_takes[k].length} new</button>` : ''}${(r.scene_undo || {})[k] ? `<button type="button" class="btn ghost lk-undo" data-k="${esc(k)}">Undo · free</button>` : ''}</span>`}</div>`;
+        <span>${esc(label)} ${rvBadge((r.scene_reviews || {})[k])}</span>${busy[k] ? '<em>Making…</em>' : `<span class="lk-row">${a ? `<button type="button" class="btn ghost lk-fix" data-k="${esc(k)}">Fix part</button>` : ''}<span class="lk-newrow"><select class="lk-n" data-k="${esc(k)}" aria-label="How many new pictures"><option value="1">1</option><option value="2">2</option><option value="4">4</option></select><button type="button" class="btn ghost lk-new" data-k="${esc(k)}">New picture · ~7 cr</button></span>${(r.scene_takes || {})[k] ? `<button type="button" class="btn lk-takes" data-k="${esc(k)}">Pick from ${r.scene_takes[k].length} new</button>` : ''}${(r.scene_undo || {})[k] ? `<button type="button" class="btn ghost lk-undo" data-k="${esc(k)}">Undo · free</button>` : ''}${a ? `<button type="button" class="btn ghost lk-report" data-k="${esc(k)}">Report a problem</button>` : ''}${a && r.review_available && !(r.scene_reviews || {})[k] ? `<button type="button" class="btn ghost lk-check" data-k="${esc(k)}">Check · ~$0.08</button>` : ''}</span>`}</div>`;
     }).join('')}</div>` : '';
   clearTimeout(lkTimer);
   if ((Object.keys(busy).length || vb) && $('lkDlg').open) lkTimer = setTimeout(async () => { try { S.lk = await api('/api/runs/' + S.lk.id); renderListing(); refreshRuns(); } catch {} }, 3000);
@@ -899,6 +899,14 @@ $('lkScenes').addEventListener('click', async e => {
     return;
   }
   const tk = e.target.closest('.lk-takes'); if (tk) return openTakes(tk.dataset.k);
+  const rp = e.target.closest('.lk-report'); if (rp) return openReport(rp.dataset.k, S.lk.fields._scenes[rp.dataset.k], S.lk.scene_urls[rp.dataset.k]);
+  const ck = e.target.closest('.lk-check');
+  if (ck) {
+    ck.disabled = true; ck.textContent = 'Checking…'; lkErr('');
+    try { S.lk = await post(`/api/runs/${S.lk.id}/scenes/${ck.dataset.k}/review`, { asset: S.lk.fields._scenes[ck.dataset.k] }); renderListing(); }
+    catch (x) { lkErr(x.message); ck.disabled = false; ck.textContent = 'Check · ~$0.08'; }
+    return;
+  }
   const b = e.target.closest('.lk-new'); if (!b) return;
   const n = Number(b.parentElement.querySelector('.lk-n')?.value || 1);
   if (n > 1 && !confirm(`Make ${n} new pictures for about ${n * 7} credits?`)) return;
@@ -920,15 +928,60 @@ function openTakes(key) {
   $('takeRef').innerHTML = card.length ? card.map(p => `<figure><img src="${esc(p.url)}" alt=""><figcaption>Real: ${esc(p.part)}</figcaption></figure>`).join('')
     : (r.product_url ? `<figure><img src="${esc(r.product_url)}" alt=""><figcaption>Your product photo</figcaption></figure>` : '');
   $('takeGrid').innerHTML = (cur ? `<figure class="take now"><img src="${esc(cur)}" alt=""><figcaption>In use now</figcaption></figure>` : '')
-    + takes.map((t, i) => `<figure class="take ${t.picked ? 'picked' : ''}"><img src="${esc(t.url)}" alt=""><figcaption><button type="button" class="btn ${t.picked ? 'ghost' : ''}" data-asset="${esc(t.asset)}" ${t.url === cur ? 'disabled' : ''}>${t.url === cur ? 'In use' : 'Use this · free'}</button> <a class="linkbtn" href="${esc(t.url)}" target="_blank" rel="noopener">Full size</a></figcaption></figure>`).join('');
+    + takes.map((t, i) => `<figure class="take ${t.picked ? 'picked' : ''} ${t.review?.verdict === 'fail' ? 'failed' : ''}"><img src="${esc(t.url)}" alt="">${rvDetail(t.review)}<figcaption>${rvBadge(t.review)} <button type="button" class="linkbtn take-rep" data-asset="${esc(t.asset)}" data-url="${esc(t.url)}">Report a problem</button></figcaption><figcaption><button type="button" class="btn ${t.picked ? 'ghost' : ''}" data-asset="${esc(t.asset)}" ${t.url === cur ? 'disabled' : ''}>${t.url === cur ? 'In use' : 'Use this · free'}</button> <a class="linkbtn" href="${esc(t.url)}" target="_blank" rel="noopener">Full size</a></figcaption></figure>`).join('');
+  $('takeList').innerHTML = !r.review_available && (r.checklist || []).length
+    ? `<p class="sub"><b>Check before you pick</b></p><ul class="take-checklist">${r.checklist.map(c => `<li>${esc(c.question)}</li>`).join('')}</ul>` : '';
   $('takeGrid').dataset.k = key; $('takeErr').hidden = true;
   $('takeDlg').showModal();
 }
 $('takeGrid').addEventListener('click', async e => {
+  const rp = e.target.closest('.take-rep'); if (rp) { $('takeDlg').close(); return openReport($('takeGrid').dataset.k, rp.dataset.asset, rp.dataset.url); }
   const b = e.target.closest('button[data-asset]'); if (!b) return;
   b.disabled = true; b.textContent = 'Using…';
   try { S.lk = await post(`/api/runs/${S.lk.id}/scenes/${$('takeGrid').dataset.k}/pick`, { asset: b.dataset.asset }); $('takeDlg').close(); renderListing(); }
   catch (x) { $('takeErr').textContent = x.message; $('takeErr').hidden = false; b.disabled = false; }
+});
+
+/* ---------- review badges, reports, lessons ---------- */
+function rvBadge(rv) {
+  if (!rv || !rv.verdict) return '';
+  return rv.verdict === 'pass' ? '<span class="rv pass">Checked</span>' : '<span class="rv fail">Failed check</span>';
+}
+function rvDetail(rv) {
+  const bad = (rv?.checks || []).filter(c => !c.ok);
+  if (rv?.verdict !== 'fail') return '';
+  return `<ul class="rv-fails">${bad.length ? bad.map(c => `<li>${esc(c.title)}: ${esc(c.note)}</li>`).join('') : `<li>${esc(rv.summary || '')}</li>`}</ul>`;
+}
+const RP = { key: null, asset: null };
+function openReport(key, asset, url) {
+  Object.assign(RP, { key, asset });
+  $('repImg').src = url || ''; $('repText').value = ''; $('repAvoid').value = ''; $('repErr').hidden = true;
+  $('repDlg').showModal();
+}
+async function saveReport() {
+  const problem = $('repText').value.trim();
+  if (problem.length < 3) { $('repErr').textContent = 'Say what is wrong.'; $('repErr').hidden = false; return false; }
+  try {
+    const out = await post(`/api/runs/${S.lk.id}/scenes/${RP.key}/report`, { asset: RP.asset, problem, avoid: $('repAvoid').value.trim(),
+      scope: document.querySelector('input[name="repScope"]:checked').value });
+    S.lk = out.run; renderListing(); $('repDlg').close(); return true;
+  } catch (x) { $('repErr').textContent = x.message; $('repErr').hidden = false; return false; }
+}
+$('repGo').onclick = saveReport;
+$('repFix').onclick = async () => {
+  const text = $('repAvoid').value.trim() || $('repText').value.trim();
+  if (await saveReport() && S.lk.fields._scenes[RP.key] === RP.asset) { openFix(RP.key); $('fixText').value = text; }
+};
+$('repCancel').onclick = () => $('repDlg').close();
+$('kLessons').onclick = async () => {
+  const d = await api('/api/lessons');
+  $('lesReported').innerHTML = d.reported.length ? d.reported.map(x => `<li><b>${esc(x.title)}</b>${x.guard ? `<small>Prompts say: ${esc(x.guard)}</small>` : ''}<small><span>${x.product ? 'One product' : 'Every product'}</span> · <button type="button" class="linkbtn les-del" data-id="${esc(x.id)}">Remove</button></small></li>`).join('') : '<li class="sub">None yet. Use "Report a problem" on a picture.</li>';
+  $('lesBuiltin').innerHTML = d.builtin.map(x => `<li><b>${esc(x.title)}</b><small>Learned from: ${esc(x.from)}</small><small>Check: ${esc(x.check)}</small></li>`).join('');
+  $('lesDlg').showModal();
+};
+$('lesReported').addEventListener('click', async e => {
+  const b = e.target.closest('.les-del'); if (!b) return;
+  await api('/api/lessons/' + b.dataset.id, { method: 'DELETE' }); b.closest('li').remove();
 });
 
 /* ---------- partial fix: paint the part to change ---------- */
@@ -1345,6 +1398,8 @@ async function loadKit() {
   $('kPeopleNotes').value = b.people_notes || '';
   $('kLook').value = b.scene_look || ''; $('kLook').placeholder = b.default_look || '';
   $('kPeoplePrompt').textContent = b.people_prompt ? 'Added to scene prompts: ' + b.people_prompt : '';
+  $('kReview').checked = !!b.auto_review; $('kReview').disabled = !b.review_available;
+  $('kReviewNote').textContent = b.review_available ? '' : 'Needs Claude on this computer: run "ant auth login" (or set ANTHROPIC_API_KEY) and restart the studio. Until then, the checks show as a checklist when you pick a picture.';
   S.brand = b;
 }
 for (const [inp, key, name, def] of [['kFontD', 'display', 'kFontDName', 'Cormorant Garamond (built in)'], ['kFontT', 'text', 'kFontTName', 'Jost (built in)']]) {
@@ -1368,7 +1423,7 @@ $('kSave').onclick = async () => {
       primary: $('kPrimary').value, accent: $('kAccent').value, logo: S.kitLogo || '',
       font_display: S.kitFont.display, font_text: S.kitFont.text, listing_paper: $('kPaper').value, listing_ink: $('kInk').value,
       people_gender: $('kGender').value, people_age: $('kAge').value, people_style: $('kStyle').value,
-      people_notes: $('kPeopleNotes').value.trim(), scene_look: $('kLook').value.trim() }) });
+      people_notes: $('kPeopleNotes').value.trim(), scene_look: $('kLook').value.trim(), auto_review: $('kReview').checked }) });
     S.brand = b; renderPeople(); renderBrandSwitches();
     $('brandName').textContent = b.name; document.title = b.name;
     document.documentElement.style.setProperty('--brand', b.primary); document.documentElement.style.setProperty('--accent', b.accent);

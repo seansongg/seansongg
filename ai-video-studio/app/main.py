@@ -20,7 +20,8 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import assets, boards, checks, finishing, listing, media, mixing, products, recipes, regions, store, worker
+from . import assets, boards, checks, finishing, lessons, listing, media, mixing, products, recipes, regions, store, worker
+from . import review as picreview
 from .config import BRAND, DATA, INPUTS, OUTPUTS, ROOT, RUNWAY, TASKS
 from .providers import PROVIDERS, pick
 
@@ -215,6 +216,7 @@ class BrandReq(BaseModel):
     people_style: str | None = Field(None, pattern="^(|refined|casual|sporty|rugged|minimal)$")
     people_notes: str | None = Field(None, max_length=300)
     scene_look: str | None = Field(None, max_length=600)
+    auto_review: bool | None = None   # check every new picture with Claude before it is used (costs a few cents each)
     logo: str | None = None           # asset id; "" removes it
 
 
@@ -548,6 +550,7 @@ def get_brand():
     b["brand_prompt"] = listing.brand_prompt(b)
     b["brand_prompt_short"] = listing.brand_prompt(b, short=True)
     b["default_look"] = listing.DEFAULT_LOOK
+    b["review_available"] = picreview.available()
     return b
 
 
@@ -1175,6 +1178,54 @@ async def save_product(req: ProductReq):
 @app.delete("/api/products/{pid}")
 async def delete_product(pid: str):
     products.delete(pid)
+    return {"ok": True}
+
+
+class ReportReq(BaseModel):
+    asset: str
+    problem: str = Field(min_length=3, max_length=300)
+    avoid: str = Field("", max_length=300)          # optional: how the picture should look instead
+    scope: str = Field("product", pattern="^(product|all)$")
+
+
+class ReviewReq2(BaseModel):
+    asset: str
+
+
+@app.post("/api/runs/{rid}/scenes/{key}/report")
+async def run_report_scene(rid: str, key: str, req: ReportReq):
+    """A person says what is wrong with a picture: it is marked failed and becomes a lesson that later
+    prompts avoid and later reviews check. Free."""
+    run = _run_or_404(rid)
+    pid = run["fields"].get("product_card")
+    item = lessons.add(req.problem, f"Is the picture free of this problem: {req.problem}?",
+                       guard=req.avoid or "", product=pid if req.scope == "product" else None)
+    picreview.mark(req.asset, False, req.problem)
+    return {"lesson": item, "run": recipes.get_run(rid)}
+
+
+@app.post("/api/runs/{rid}/scenes/{key}/review")
+async def run_review_scene(rid: str, key: str, req: ReviewReq2):
+    """Check one picture with Claude now (about $0.08)."""
+    _run_or_404(rid)
+    if not picreview.available():
+        raise HTTPException(400, "Automatic review needs Claude: run `ant auth login` or set ANTHROPIC_API_KEY, then restart.")
+    try:
+        await asyncio.to_thread(recipes.review_scene, rid, key, req.asset)
+    except (RuntimeError, ValueError) as e:
+        raise HTTPException(400, str(e))
+    return recipes.get_run(rid)
+
+
+@app.get("/api/lessons")
+async def list_lessons():
+    return {"builtin": lessons.BUILTIN, "reported": lessons.reported(), "review_available": picreview.available(),
+            "usd_per_review": picreview.USD_PER_REVIEW}
+
+
+@app.delete("/api/lessons/{lid}")
+async def delete_lesson(lid: str):
+    lessons.remove(lid)
     return {"ok": True}
 
 

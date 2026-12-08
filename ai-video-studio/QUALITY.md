@@ -1,0 +1,37 @@
+# Quality: what went wrong, why, and what stops it now
+
+Every unintended result gets a row here: what happened, the root cause, and the fix that keeps it from
+happening again. A fix is a change to the studio (a prompt guard, a check, a default, a rule), not a
+promise. Lessons that apply to pictures also live in `app/lessons.py` (built in) or are added from the
+app with **Report a problem** (saved per installation in `data/lessons.json`).
+
+## How a new picture is protected now
+
+1. **Before generating:** the product card (real-part close-ups, facts, never-show list) and every lesson's
+   guard sentence go into the prompt; the product's own facts come last.
+2. **Several takes:** make 2 or 4 and compare them side by side with the real-part photos.
+3. **After generating:** with automatic review on (brand kit, needs Claude on the computer), Claude checks
+   the picture against the real photos and every lesson. A picture that fails never replaces the one in
+   use on its own; it waits under Pick with the reasons. Without Claude, the same checks show as a checklist.
+4. **When something still slips through:** Report a problem marks the picture failed and turns the
+   problem into a lesson for this product or for all of them. Fix part repairs only the painted area.
+5. **Nothing is chosen for the user:** the studio and the assistant never switch a picture the user did
+   not pick; Undo always brings the previous one back for free.
+
+## Incident log
+
+| Date | What happened | Root cause | What stops it now |
+| --- | --- | --- | --- |
+| 2026-12-06 | 20 s dance video failed moderation; 376 credits charged, no output | Long, costly job run without a cheap short test first | Dance template runs a 3 s test first; long jobs are checked on a short slice before the full run |
+| 2026-12-06 | Generated car and table looked dirty and worn | Image models default to "realistic", which means wear and grime | Default scene look (premium, spotless); lesson `grime` |
+| 2026-12-06 | Hands read as female for a mostly male audience | No people direction in prompts | Brand kit people settings, added to every scene prompt |
+| 2026-12-07 | Fake drawn shadows and patches on product cut-outs | Local compositing drew its own shadow | No drawn shadows; backdrop flattened to the paper colour instead; lesson `pasted-look` |
+| 2026-12-07 | Closing shot: child-size watch, too-small passport wallet, objects floating above the box (5 failed generations, 35 credits) | No size facts or physics rules in the prompt; no review before showing | Product size on the card; lessons `scale` and `floating`; automatic review |
+| 2026-12-07 | AI edit to remove one object also changed the rim, the key and the edges | Image edits redraw the whole picture | Partial edit: only the painted area is taken from the edit, the rest is restored from the original |
+| 2026-12-07 | Latch drawn as a curved U-shaped hasp, then as a flat plate, then as a switch plate (3 edits, 33 credits) | The studio did not know what the real latch looks like; the assistant judged it from an open-box photo instead of a closed one | Product card with a close-up of the real closed latch, sent as a reference with every picture; lesson `hardware-shape`; always look at closed-state photos |
+| 2026-12-08 | Latch fastened while the lid stood open | No rule about the product's states | Card fact "fastened latch means fully closed lid"; lesson `state-physics` |
+| 2026-12-08 | Stitching drawn on a seamless suede lid despite "no stitching" | "Never show X" alone is weak in image prompts | Never-show items are restated as a final check in the prompt; lesson `materials`; review checks every card fact |
+| 2026-12-08 | Chrome lip sticking out under the thumb on the latch | Model added a pull tab the real latch lacks; the assistant missed it when zooming | Lesson `hardware-shape` covers protruding lips; review compares hardware with the close-up |
+| 2026-12-08 | The assistant switched the listing to a picture the user had not chosen | Acted on its own recommendation | Rule: never switch a chosen picture without the user's word (see CLAUDE.md) |
+| 2026-12-07 | Credits spent without explicit approval | No standing rule | Rule: state the credits and get an OK before any paid run (see CLAUDE.md); the app shows cost before spending |
+| 2026-12-07 | Videos sent while still rendering | Sent before checking the file | Rule: check duration before sending a video |

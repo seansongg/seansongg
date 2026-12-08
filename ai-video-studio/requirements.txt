@@ -5,3 +5,4 @@ python-multipart>=0.0.9
 pillow>=10.0
 # 4.x bundles the face cascade used by the pre-flight checks (5.x dropped it)
 opencv-python-headless>=4.8,<5
+anthropic>=2.18  # picture review with Claude (optional: only used when set up)

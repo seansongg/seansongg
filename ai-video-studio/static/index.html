@@ -470,10 +470,29 @@
   </div>
 </dialog>
 
+<dialog id="repDlg" class="wide" aria-labelledby="repTitle">
+  <h2 id="repTitle">Report a problem</h2>
+  <p class="sub">The picture is marked as failed and the problem becomes a lesson: new pictures are told to avoid it and are checked for it.</p>
+  <img id="repImg" class="rep-img" alt="">
+  <label>What is wrong?<textarea id="repText" rows="2" placeholder="e.g. the latch has a chrome lip sticking out toward the thumb"></textarea></label>
+  <label>How it should look instead (optional)<textarea id="repAvoid" rows="2" placeholder="e.g. the lower half of the latch ends inside its rounded frame, flat against the box"></textarea></label>
+  <fieldset class="inline gap"><label class="switch tiny"><input type="radio" name="repScope" value="product" checked><span>This product only</span></label><label class="switch tiny"><input type="radio" name="repScope" value="all"><span>Every product</span></label></fieldset>
+  <p class="err" id="repErr" hidden></p>
+  <div class="inline gap"><button type="button" class="btn" id="repGo">Save the lesson · free</button><button type="button" class="btn ghost" id="repFix">Save and fix this part…</button><button type="button" class="btn ghost" id="repCancel">Cancel</button></div>
+</dialog>
+
+<dialog id="lesDlg" class="wide" aria-labelledby="lesTitle">
+  <h2 id="lesTitle">Lessons</h2>
+  <p class="sub">Mistakes the studio has learned to avoid. Each one adds a line to generation prompts (when it has one) and a check every new picture must pass.</p>
+  <h3>Reported</h3><ul class="les-list" id="lesReported"></ul>
+  <h3>Built in</h3><ul class="les-list" id="lesBuiltin"></ul>
+  <form method="dialog" class="inline gap"><button class="btn ghost">Close</button></form>
+</dialog>
+
 <dialog id="takeDlg" class="full take-dlg" aria-labelledby="takeTitle">
   <div class="take-wrap">
     <header class="inline gap"><div><h2 id="takeTitle">Pick a picture</h2><p class="sub">Compare with the real parts on the right. The picture you replace can come back with Undo; the others stay here to pick later.</p></div><form method="dialog"><button class="btn ghost">Close</button></form></header>
-    <div class="take-body"><div class="take-grid" id="takeGrid"></div><aside class="take-ref" id="takeRef"></aside></div>
+    <div class="take-body"><div class="take-grid" id="takeGrid"></div><aside class="take-ref"><div id="takeRef"></div><div id="takeList"></div></aside></div>
     <p class="err" id="takeErr" hidden></p>
   </div>
 </dialog>
@@ -549,6 +568,11 @@
     </div>
     <label>More about them <small>(optional)</small><textarea id="kPeopleNotes" rows="2" maxlength="300" placeholder="e.g. neutral styling a woman would also like; no wedding ring; slim steel watch"></textarea></label>
     <p class="sub kit-prompt" id="kPeoplePrompt"></p>
+    <h3 class="kit-h">Quality checks</h3>
+    <p class="sub">Every new picture is checked against known mistakes (the lessons) and the product card before it replaces one in use.</p>
+    <label class="switch"><input type="checkbox" id="kReview"><span>Check every new picture automatically with Claude (about $0.08 each)</span></label>
+    <p class="sub" id="kReviewNote"></p>
+    <button type="button" class="btn ghost" id="kLessons">Lessons…</button>
     <h3 class="kit-h">Products</h3>
     <p class="sub">What each real product looks like: close-ups of its parts, facts that must stay true, and what pictures must never show.</p>
     <button type="button" class="btn ghost prod-manage">Product cards…</button>

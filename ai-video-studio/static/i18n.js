@@ -87,6 +87,24 @@
     'New picture · ~7 cr': '새 사진 · 약 7크레딧',
     'Making…': '만드는 중…',
     'Fix part': '부분 수정',
+    'Quality checks': '품질 검사', 'Lessons…': '교훈 목록…', 'Lessons': '교훈 목록', 'Reported': '신고된 것', 'Built in': '기본 내장',
+    'Every new picture is checked against known mistakes (the lessons) and the product card before it replaces one in use.':
+      '새 사진은 쓰던 사진을 바꾸기 전에 알려진 실수(교훈)와 제품 카드 기준으로 검사를 받아요.',
+    'Check every new picture automatically with Claude (about $0.08 each)': '새 사진마다 Claude로 자동 검사 (장당 약 $0.08)',
+    'Needs Claude on this computer: run "ant auth login" (or set ANTHROPIC_API_KEY) and restart the studio. Until then, the checks show as a checklist when you pick a picture.':
+      '이 컴퓨터에 Claude 연결이 필요해요: "ant auth login"을 실행하거나 ANTHROPIC_API_KEY를 설정한 뒤 스튜디오를 다시 켜세요. 그 전까지는 사진을 고를 때 체크리스트로 보여줘요.',
+    'Report a problem': '문제 신고', 'Checked': '검사 통과', 'Failed check': '검사 실패', 'Checking…': '검사 중…',
+    'The picture is marked as failed and the problem becomes a lesson: new pictures are told to avoid it and are checked for it.':
+      '이 사진은 실패로 표시되고, 문제는 교훈으로 저장돼요. 앞으로 새 사진은 이걸 피하도록 지시받고 검사도 받아요.',
+    'What is wrong?': '무엇이 잘못됐나요?', 'How it should look instead (optional)': '대신 어떻게 보여야 하나요 (선택)',
+    'This product only': '이 제품만', 'Every product': '모든 제품', 'Save the lesson · free': '교훈 저장 · 무료',
+    'Save and fix this part…': '저장하고 이 부분 고치기…', 'Say what is wrong.': '무엇이 잘못됐는지 적어 주세요.',
+    'Mistakes the studio has learned to avoid. Each one adds a line to generation prompts (when it has one) and a check every new picture must pass.':
+      '스튜디오가 피하도록 배운 실수들이에요. 각각 생성 프롬프트에 한 줄(있는 경우)을 더하고, 새 사진이 통과해야 할 검사 항목이 돼요.',
+    'None yet. Use "Report a problem" on a picture.': '아직 없어요. 사진에서 "문제 신고"를 쓰세요.',
+    'One product': '한 제품', 'Check before you pick': '고르기 전에 확인하세요',
+    'e.g. the latch has a chrome lip sticking out toward the thumb': '예: 래치 아래에 크롬 혀가 엄지 쪽으로 튀어나옴',
+    'e.g. the lower half of the latch ends inside its rounded frame, flat against the box': '예: 래치 아래쪽은 둥근 프레임 안에서 박스 면에 평평하게 끝남',
     'Pick a picture': '사진 고르기', 'Pick the scene': '장면 고르기', 'In use now': '지금 사용 중', 'In use': '사용 중',
     'Use this · free': '이걸로 쓰기 · 무료', 'Using…': '바꾸는 중…', 'Full size': '원본 크기', 'Your product photo': '내 제품 사진',
     'Compare with the real parts on the right. The picture you replace can come back with Undo; the others stay here to pick later.':
@@ -281,6 +299,10 @@
     [/^Real: (.*)$/, (m, a) => `실물: ${a}`],
     [/^Make (\d) new pictures for about (\d+) credits\?$/, (m, a, b) => `새 사진 ${a}장을 만들까요? 약 ${b}크레딧이 들어요.`],
     [/^(\d) of (\d) new pictures failed; pick from the rest\.$/, (m, a, b) => `새 사진 ${b}장 중 ${a}장이 실패했어요. 나머지에서 고르세요.`],
+    [/^Learned from: (.*)$/, (m, a) => `계기: ${a}`],
+    [/^Check: (.*)$/, (m, a) => `검사: ${a}`],
+    [/^Prompts say: (.*)$/, (m, a) => `프롬프트 문구: ${a}`],
+    [/^Check · ~\$([\d.]+)$/, (m, a) => `검사 · 약 $${a}`],
     [/^Fix · ~(\d+) cr$/, (m, a) => `수정 · 약 ${a}크레딧`],
     [/^Generated step (\d)$/, (m, a) => `생성된 ${a}단계`],
     [/^Adds: (.*)$/s, (m, a) => `추가되는 문장: ${a}`],

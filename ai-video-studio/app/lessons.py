@@ -1,0 +1,112 @@
+"""What went wrong before, so it doesn't happen again.
+
+Every unintended result becomes a lesson with two halves:
+  guard - a sentence added to generation prompts so the model avoids it up front
+  check - a yes/no question the reviewer (AI or person) asks of every new picture before it is used
+
+Built-in lessons come from real failures in this studio (see QUALITY.md). People add more with
+"Report a problem" on a picture; those can apply to one product or to everything.
+"""
+import json
+import threading
+import time
+import uuid
+
+from .config import DATA
+
+PATH = DATA / "lessons.json"
+_lock = threading.Lock()
+
+# id, title, guard (None = review only), check, what happened
+BUILTIN = [
+    {"id": "hardware-shape", "title": "Hardware drawn differently from the real part",
+     "guard": "Hardware (latches, clasps, hinges) matches the reference close-ups exactly; nothing bends, curls, "
+              "protrudes or has a lip that the real part does not have.",
+     "check": "Does every piece of hardware (latch, clasp, hinge) match the reference close-ups in shape and "
+              "proportion, with no curved, protruding or tongue-like part the real one lacks?",
+     "from": "A U-shaped latch bending toward the camera; a chrome lip sticking out under the thumb."},
+    {"id": "state-physics", "title": "Physically impossible state",
+     "guard": "The product's state is physically consistent: a fastened latch means the lid sits fully closed "
+              "with no gap; an open lid means the latch is undone.",
+     "check": "Is the product's state physically possible, e.g. no gap under the lid while the latch is fastened?",
+     "from": "Latch fastened while the lid was visibly open."},
+    {"id": "floating", "title": "Objects floating",
+     "guard": "Every object rests on a surface or inside the product with a soft contact shadow; nothing hovers.",
+     "check": "Does every object rest on a surface or inside the product, none floating or hovering?",
+     "from": "A watch and a velvet tray that seemed to float above the box."},
+    {"id": "scale", "title": "Wrong size",
+     "guard": "Everything is at true real-world size relative to the product's outer size and to adult hands.",
+     "check": "Are all objects a believable real size next to the product and the hands (a watch, a key, a passport)?",
+     "from": "A child-sized watch; a passport wallet far too small for the box."},
+    {"id": "materials", "title": "Material details that aren't real",
+     "guard": None,
+     "check": "Do the surfaces and materials match the product facts (e.g. no stitching on seamless suede, right colours)?",
+     "from": "Stitching drawn on a seamless suede lid."},
+    {"id": "hands", "title": "Hands",
+     "guard": "Hands are anatomically correct, with natural joints and the right number of fingers.",
+     "check": "Do the hands look anatomically right (five fingers each, natural joints, nothing merged)?",
+     "from": "Hands that read as the wrong person for the brand; risk of extra or merged fingers."},
+    {"id": "grime", "title": "Worn or dirty props",
+     "guard": "Props and surfaces are spotless and well kept.",
+     "check": "Are props and surfaces clean and premium (no dust, scratches, dirty cars or worn tables)?",
+     "from": "A grimy car and a worn table in a premium listing."},
+    {"id": "stray-text", "title": "Stray text or logos",
+     "guard": None,
+     "check": "Is the picture free of text, logos, watermarks and labels that shouldn't be there?",
+     "from": "Generated scenes can carry invented text."},
+    {"id": "pasted-look", "title": "Pasted-on look",
+     "guard": None,
+     "check": "Does everything look photographed together, with consistent light and no halos, patches or sticker look?",
+     "from": "Drawn shadows and pasted cut-outs that looked fake."},
+]
+
+
+def _load() -> list[dict]:
+    try:
+        return json.loads(PATH.read_text())
+    except (FileNotFoundError, ValueError):
+        return []
+
+
+def reported() -> list[dict]:
+    return _load()
+
+
+def add(title: str, check: str, guard: str = "", product: str | None = None, source: str = "report") -> dict:
+    title = (title or "").strip()[:120]
+    if not title:
+        raise ValueError("Say what went wrong.")
+    item = {"id": "ls_" + uuid.uuid4().hex[:10], "title": title,
+            "check": (check or "").strip()[:300] or f"Is the picture free of this problem: {title}?",
+            "guard": (guard or "").strip()[:300] or None, "product": product or None,
+            "source": source, "created": int(time.time())}
+    with _lock:
+        items = _load()
+        items.append(item)
+        PATH.write_text(json.dumps(items, indent=1, ensure_ascii=False))
+    return item
+
+
+def remove(lid: str) -> None:
+    with _lock:
+        PATH.write_text(json.dumps([x for x in _load() if x["id"] != lid], indent=1, ensure_ascii=False))
+
+
+def applicable(product: str | None) -> list[dict]:
+    """Built-in lessons plus reported ones for everything or for this product."""
+    return BUILTIN + [x for x in _load() if not x.get("product") or x.get("product") == product]
+
+
+def guards(product: str | None) -> str:
+    g = [x["guard"] for x in applicable(product) if x.get("guard")]
+    return ("Avoid these known mistakes: " + " ".join(g)) if g else ""
+
+
+def checks(product: str | None, card: dict | None = None) -> list[dict]:
+    """The questions every new picture must pass, the product card's own facts included."""
+    out = [{"id": x["id"], "question": x["check"], "title": x["title"]} for x in applicable(product)]
+    for i, f in enumerate((card or {}).get("facts") or []):
+        out.append({"id": f"fact-{i + 1}", "title": "Product fact", "question": f"Does the picture respect this fact: {f}?"})
+    for i, a in enumerate((card or {}).get("avoid") or []):
+        out.append({"id": f"avoid-{i + 1}", "title": "Never show", "question": f"Is the picture free of this: {a}?"})
+    return out
