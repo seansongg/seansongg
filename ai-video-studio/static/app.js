@@ -700,7 +700,8 @@ function pickTpl(id) {
 async function loadScenePick() {
   const fs = $('tplFields').querySelector('.scene-pick'); if (!fs) return;
   let sc = []; try { sc = await api('/api/scenes'); } catch {}
-  fs.querySelector('.sp-grid').innerHTML = sc.length ? sc.map(x => `<label class="sp"><input type="checkbox" value="${esc(x.asset)}"><img src="${esc(x.url)}" alt=""></label>`).join('')
+  S.spScenes = sc;
+  fs.querySelector('.sp-grid').innerHTML = sc.length ? sc.map(x => `<div class="sp-cell"><label class="sp"><input type="checkbox" value="${esc(x.asset)}"><img src="${esc(x.url)}" alt="">${x.box ? `<i class="sp-box" style="left:${x.box[0] * 100}%;top:${x.box[1] * 100}%;width:${(x.box[2] - x.box[0]) * 100}%;height:${(x.box[3] - x.box[1]) * 100}%"></i>` : ''}</label><button type="button" class="linkbtn sp-mark" data-a="${esc(x.asset)}">${x.box ? 'Product marked' : 'Mark product'}</button></div>`).join('')
     : '<span class="sub">No checked scenes yet: make a listing or an ad first.</span>';
 }
 /* "Use the brand look" in the Images and Video tabs: on by default once the brand kit sets people or a look */
@@ -1682,4 +1683,29 @@ $('abDlg').addEventListener('click', async e => {
     renderBatch(); refreshRuns();
   } catch (x) { $('abErr').textContent = x.message; $('abErr').hidden = false; }
 });
+
+/* ---------- mark where the product is in a picture ---------- */
+$('tplFields').addEventListener('click', e => { const b = e.target.closest('.sp-mark'); if (b) openBox(b.dataset.a); });
+function openBox(aid) {
+  const x = (S.spScenes || []).find(v => v.asset === aid); if (!x) return;
+  S.boxA = aid; S.boxR = x.box ? [...x.box] : null;
+  $('boxImg').src = x.url; $('boxErr').hidden = true; drawBox(); $('boxDlg').showModal();
+}
+function drawBox() {
+  const r = S.boxR, el = $('boxRect');
+  el.hidden = !r; if (!r) return;
+  Object.assign(el.style, { left: r[0] * 100 + '%', top: r[1] * 100 + '%', width: (r[2] - r[0]) * 100 + '%', height: (r[3] - r[1]) * 100 + '%' });
+}
+let boxStart = null;
+const boxPt = e => { const b = $('boxImg').getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)), Math.min(1, Math.max(0, (e.clientY - b.top) / b.height))]; };
+$('boxStage').addEventListener('pointerdown', e => { e.preventDefault(); $('boxStage').setPointerCapture(e.pointerId); boxStart = boxPt(e); S.boxR = [...boxStart, ...boxStart]; drawBox(); });
+$('boxStage').addEventListener('pointermove', e => { if (!boxStart) return; const p = boxPt(e); S.boxR = [Math.min(boxStart[0], p[0]), Math.min(boxStart[1], p[1]), Math.max(boxStart[0], p[0]), Math.max(boxStart[1], p[1])]; drawBox(); });
+$('boxStage').addEventListener('pointerup', () => { boxStart = null; });
+async function saveBox(box) {
+  $('boxErr').hidden = true;
+  try { await post(`/api/assets/${S.boxA}/box`, { box }); $('boxDlg').close(); await loadScenePick(); }
+  catch (x) { $('boxErr').textContent = x.message; $('boxErr').hidden = false; }
+}
+$('boxSave').onclick = () => S.boxR ? saveBox(S.boxR) : ($('boxErr').textContent = 'Draw a box around the whole product.', $('boxErr').hidden = false);
+$('boxClear').onclick = () => saveBox(null);
 }

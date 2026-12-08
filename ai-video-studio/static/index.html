@@ -489,6 +489,14 @@
   <form method="dialog" class="inline gap"><button class="btn ghost">Close</button></form>
 </dialog>
 
+<dialog id="boxDlg" class="wide" aria-labelledby="boxTitle">
+  <h2 id="boxTitle">Mark the product</h2>
+  <p class="sub">Drag a box around the whole product, open lid and hardware included. Ads can then let this photo fill the frame and keep the words off the product.</p>
+  <div class="box-stage" id="boxStage"><img id="boxImg" alt="" draggable="false"><i id="boxRect" class="box-rect" hidden></i></div>
+  <p class="err" id="boxErr" hidden></p>
+  <div class="inline gap"><button type="button" class="btn" id="boxSave">Save</button><button type="button" class="btn ghost" id="boxClear">Clear the mark</button><form method="dialog"><button class="btn ghost">Cancel</button></form></div>
+</dialog>
+
 <dialog id="abDlg" class="full take-dlg" aria-labelledby="abTitle">
   <div class="q-wrap">
     <header class="inline gap"><div><h2 id="abTitle">Ad batch</h2><p class="sub" id="abSub"></p></div><span class="inline"><a class="btn" id="abZip" download>Download passed ads (ZIP)</a><form method="dialog"><button class="btn ghost">Close</button></form></span></header>

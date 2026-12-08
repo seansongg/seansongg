@@ -86,7 +86,10 @@
     'Download this image': '이 이미지 다운로드',
     'New picture · ~7 cr': '새 사진 · 약 7크레딧',
     'Making…': '만드는 중…',
-    'Fix part': '부분 수정', 'Grade or test claim: only with a named standard and a test report you can show.': '등급·시험 주장: 기준 이름과 보여줄 수 있는 시험 성적서가 있을 때만 쓰세요.',
+    'Fix part': '부분 수정', 'Mark product': '제품 위치 표시', 'Product marked': '제품 표시됨', 'Mark the product': '제품 위치 표시', 'Save': '저장', 'Clear the mark': '표시 지우기',
+    'Draw a box around the whole product.': '제품 전체를 감싸는 박스를 그려주세요.',
+    'Drag a box around the whole product, open lid and hardware included. Ads can then let this photo fill the frame and keep the words off the product.':
+      '열린 뚜껑과 부품까지 포함해 제품 전체를 박스로 감싸세요. 그러면 광고에서 이 사진이 화면을 꽉 채우고, 글자는 제품을 피해 들어가요.', 'Grade or test claim: only with a named standard and a test report you can show.': '등급·시험 주장: 기준 이름과 보여줄 수 있는 시험 성적서가 있을 때만 쓰세요.',
     'up to 60 ads': '최대 60개 광고',
     'Your checked scenes x several headlines x feed and story formats in one go. Every ad is checked (claims, product facts, words clear of the product, safe areas, contrast, size); only those that pass go into the set, the rest wait with the reasons. Uses pictures you already have: no credits.':
       '검수된 장면 × 여러 헤드라인 × 피드·스토리 형식을 한 번에 만들어요. 모든 광고를 검사(과장 주장, 제품 사실, 글자가 제품을 가리지 않는지, 안전 영역, 대비, 크기)해서 통과한 것만 세트에 넣고, 나머지는 이유와 함께 보류해요. 이미 있는 사진을 써서 크레딧이 들지 않아요.', 'Ad batch': '광고 대량 생산', 'Review batch': '배치 검토', 'Download passed ads (ZIP)': '통과한 광고 받기 (ZIP)',
@@ -383,6 +386,8 @@
     [/^Check · ~\$([\d.]+)$/, (m, a) => `검사 · 약 $${a}`],
     [/^Compare the whole set \((\d+) differ\)$/, (m, a) => `세트 전체 비교 (${a}장 다름)`],
     [/^Start · ~(\d+) cr$/, (m, a) => `시작 · 약 ${a}크레딧`],
+    [/^Scene ([\d, ]+): the product fills too much of the photo to fill the frame without cutting it or covering it with words, so the whole photo is shown above the words\. For full-frame ads use a wider or taller shot with calm space above or below the product\.$/, (m, a) => `장면 ${a}: 제품이 사진을 너무 많이 차지해서, 꽉 채우면 제품이 잘리거나 글자에 가려요. 그래서 사진 전체를 글자 위에 보여줘요. 꽉 찬 광고에는 제품 위아래로 여백이 있는 넓거나 세로로 긴 사진을 쓰세요.`],
+    [/^Scene ([\d, ]+): product not marked, so the whole photo is shown above the words\. Mark the product on a scene to let its photo fill the frame\.$/, (m, a) => `장면 ${a}: 제품 위치가 표시되지 않아 사진 전체를 글자 위에 보여줘요. 장면에 제품 위치를 표시하면 사진이 화면을 채워요.`],
     [/^(\d+) ready · (\d+) held back(.*)$/, (m, a, b, c) => `${a}개 준비 · ${b}개 보류` + c.replace(/ · (\d+) scene\(s\) left out/, ' · 장면 $1개 제외')],
     [/^(\d+) ads, laid out and checked \(local\)$/, (m, a) => `광고 ${a}개 레이아웃·검사 (로컬)`],
     [/^Copy of (the picture in use|the person reference): not counted$/, (m, a) => `${a === 'the picture in use' ? '지금 쓰는 사진' : '기준 인물 사진'}의 복사본: 집계 제외`],

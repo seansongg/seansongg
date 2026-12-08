@@ -589,3 +589,11 @@ dialog.phone .lk-stage img{width:400px;height:400px;max-width:100%;object-fit:co
 #abDlg .set-grid{overflow:visible;flex:none}
 #abDlg figcaption{text-transform:none;letter-spacing:0;font-size:12px}
 #abDlg figure ul{color:var(--muted)}
+
+.sp-cell{display:flex;flex-direction:column;gap:2px}
+.sp{overflow:hidden;border-radius:8px}
+.sp-box{position:absolute;border:2px dashed var(--accent);pointer-events:none;border-radius:2px}
+.sp-mark{font-size:11px;text-align:left}
+.box-stage{position:relative;display:inline-block;max-width:100%;cursor:crosshair;touch-action:none;user-select:none;margin:8px 0}
+.box-stage img{display:block;max-width:100%;max-height:62vh;border-radius:8px}
+.box-rect{position:absolute;border:2px solid var(--accent);background:color-mix(in srgb,var(--accent) 18%,transparent);pointer-events:none}

@@ -1255,6 +1255,23 @@ def batch_hold(rid: str, slot: str, req: HoldReq):
         raise HTTPException(400, str(e))
 
 
+class BoxReq(BaseModel):
+    box: list[float] | None = Field(None, min_length=4, max_length=4)
+
+
+@app.post("/api/assets/{aid}/box")
+def asset_box(aid: str, req: BoxReq):
+    """Mark where the product is in a picture (fractions of width and height), or clear it. Free."""
+    try:
+        assets.get(aid)
+    except Exception:  # noqa: BLE001
+        raise HTTPException(404, "No such picture.")
+    try:
+        return {"box": picreview.mark_box(aid, req.box)}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 @app.get("/api/quality")
 def quality():
     """How often pictures can be used as they come, what a usable one costs, the commonest mistakes."""

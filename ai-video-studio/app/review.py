@@ -185,6 +185,42 @@ def checklist(product_id: str | None, card: dict | None) -> list[dict]:
     return lessons.checks(product_id, card)
 
 
+BOXES = DATA / "boxes.json"
+
+
+def marked_box(asset_id: str | None) -> tuple | None:
+    """The product's box a person marked on this picture (fractions x0, y0, x1, y1), if any."""
+    if not asset_id:
+        return None
+    try:
+        b = json.loads(BOXES.read_text()).get(asset_id)
+    except (FileNotFoundError, ValueError):
+        return None
+    return tuple(b) if b else None
+
+
+def mark_box(asset_id: str, box: list[float] | None) -> tuple | None:
+    """Save (or clear) where the product is in a picture. Free; it beats any automatic guess."""
+    if box is not None:
+        x0, y0, x1, y1 = (min(1.0, max(0.0, float(v))) for v in box)
+        x0, x1 = sorted((x0, x1))
+        y0, y1 = sorted((y0, y1))
+        if (x1 - x0) * (y1 - y0) < 0.01:
+            raise ValueError("Draw a box around the whole product.")
+        box = [round(v, 4) for v in (x0, y0, x1, y1)]
+    with _lock:
+        try:
+            d = json.loads(BOXES.read_text())
+        except (FileNotFoundError, ValueError):
+            d = {}
+        if box is None:
+            d.pop(asset_id, None)
+        else:
+            d[asset_id] = box
+        BOXES.write_text(json.dumps(d, indent=1))
+    return tuple(box) if box else None
+
+
 BOX_SCHEMA = {
     "type": "object",
     "properties": {"found": {"type": "boolean"}, "x0": {"type": "integer"}, "y0": {"type": "integer"},

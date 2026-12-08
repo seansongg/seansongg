@@ -329,8 +329,8 @@ async def run_social_ads(ctx: Ctx, f: dict) -> None:
         ctx.done(s)
 
     f["_scene"] = f.get("_scene") or f.get("scene_photo") or None
-    f["_box"] = None
-    if scene is not None and review.available():
+    f["_box"] = review.marked_box(f["_scene"]) if scene is not None else None
+    if scene is not None and not f["_box"] and review.available():
         s = ctx.step("Find the product in the scene (Claude, about $0.02)")
         f["_box"] = await asyncio.to_thread(review.locate, scene, product, f["product_name"].strip())
         ctx.done(s, "Found it: the photo can fill the frame." if f["_box"] else "Not found: the whole photo is shown, never cropped into.")
@@ -485,7 +485,7 @@ def recent_scenes(limit: int = 24) -> list[dict]:
                 except Exception:  # noqa: BLE001
                     continue
                 seen.add(aid)
-                out.append({"asset": aid, "url": a["url"], "run": r["id"]})
+                out.append({"asset": aid, "url": a["url"], "run": r["id"], "box": review.marked_box(aid)})
     return out[:limit]
 
 
@@ -543,7 +543,7 @@ def build_ad_batch(run: dict) -> dict:
     sub, cta, offer = (f.get("ad_sub") or "").strip(), f.get("ad_cta") or "Shop now", (f.get("ad_offer") or "").strip()
     base_words = _checks([sub, offer], f)
     run["outputs"] = [o for o in run["outputs"] if not (o.get("slot") or "").startswith("ad_")]
-    held, n = [], 0
+    held, n, tight = [], 0, []
     for aid, si in plan:
         scene = Path(assets.get(aid)["path"]) if aid else None
         box = tuple(boxes[aid]) if aid and boxes.get(aid) else None
@@ -556,6 +556,8 @@ def build_ad_batch(run: dict) -> dict:
                     break
                 n += 1
                 img, checks = social.compose(fmt, scene, product, st, hook, sub, cta, offer, box)
+                if box and any(c["text"].startswith("Layout: the whole photo") for c in checks) and si + 1 not in tight:
+                    tight.append(si + 1)
                 allc = checks + [c for c in words if c.get("level") != "ok"]
                 reasons = [c["text"] for c in allc if c.get("level") in ("warn", "block")]
                 label = f"{'Scene ' + str(si + 1) if aid else 'Brand colour'} · Hook {hi + 1} · {social.FORMATS[fmt]['label']}"
@@ -572,28 +574,40 @@ def build_ad_batch(run: dict) -> dict:
                     e.update(meta)
     f["_held"] = held
     f["_dropped_scenes"] = dropped
+    f["_tight"] = tight
     run["outputs"] = sorted(run["outputs"], key=lambda o: o.get("slot") or "")
     _save(run)
-    return {"made": n, "passed": n - len(held), "held": len(held), "dropped": dropped}
+    return {"made": n, "passed": n - len(held), "held": len(held), "dropped": dropped, "tight": tight}
 
 
 async def run_ad_batch(ctx: Ctx, f: dict) -> None:
     s = ctx.step("Check the scenes")
     scenes, dropped = _batch_scenes(f)
     ctx.done(s, f"{len(scenes)} scene(s)" + (": " + "; ".join(f"one {d['why']}" for d in dropped) + " (left out)" if dropped else ""))
-    f["_boxes"] = {}
-    if scenes and review.available():
-        s = ctx.step(f"Find the product in {len(scenes)} scene(s) (Claude, about ${len(scenes) * review.USD_PER_LOCATE:.2f})")
+    f["_boxes"] = {a: list(b) for a in scenes if (b := review.marked_box(a))}
+    todo = [a for a in scenes if a not in f["_boxes"]]
+    if todo and review.available():
+        s = ctx.step(f"Find the product in {len(todo)} scene(s) (Claude, about ${len(todo) * review.USD_PER_LOCATE:.2f})")
         product = Path(assets.get(f["product_photo"])["path"])
-        for aid in scenes:
+        for aid in todo:
             b = await asyncio.to_thread(review.locate, Path(assets.get(aid)["path"]), product, f["product_name"].strip())
             if b:
                 f["_boxes"][aid] = b
         ctx.done(s, f"Found it in {len(f['_boxes'])} of {len(scenes)}.")
+    unknown = [i + 1 for i, a in enumerate(scenes) if a not in f["_boxes"]]
+    if unknown:
+        s = ctx.step("Product position")
+        ctx.done(s, "Scene " + ", ".join(map(str, unknown)) + ": product not marked, so the whole photo is shown above the words. "
+                 "Mark the product on a scene to let its photo fill the frame.")
     _save(ctx.run)
     s = ctx.step("Lay out and check every ad")
     r = await asyncio.to_thread(build_ad_batch, ctx.run)
     ctx.done(s, f"{r['passed']} of {r['made']} passed every check" + (f"; {r['held']} held back with reasons" if r["held"] else ""))
+    if r["tight"]:
+        s = ctx.step("Full-frame ads")
+        ctx.done(s, "Scene " + ", ".join(map(str, r["tight"])) + ": the product fills too much of the photo to fill the frame "
+                 "without cutting it or covering it with words, so the whole photo is shown above the words. For full-frame "
+                 "ads use a wider or taller shot with calm space above or below the product.")
 
 
 def ad_batch_use(rid: str, slot: str) -> dict:

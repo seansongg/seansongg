@@ -313,3 +313,33 @@ def test_ad_batch_ships_only_ads_that_pass_and_says_why_the_rest_wait(client, ph
     assert any(o["slot"] == held[0]["slot"] for o in r["outputs"])
     r = client.post(f"/api/runs/{rid}/batch/{ads[0]['slot']}/hold", json={"why": "too dark"}).json()
     assert any(h["slot"] == ads[0]["slot"] and h["reasons"] == ["too dark"] for h in r["fields"]["_held"])
+
+
+def test_a_marked_product_lets_the_photo_fill_the_frame_without_claude(client, photos):
+    """Without Claude every batch ad showed a small photo above the words: a person can mark the product once."""
+    r = client.post("/api/assets/{}/box".format(photos["tall"]["id"]), json={"box": [0.1, 0.1, 0.105, 0.105]})
+    assert r.status_code == 400                                   # a speck is not a product
+    f = {"product_photo": photos["product"]["id"], "product_name": "grey key box", "scenes": [photos["tall"]["id"]],
+         "hooks": "Your car key, safely offline.", "formats": "Story 9:16 only", "project_code": "TEST"}
+
+    def layouts():
+        run = wait_run(client, client.post("/api/templates/ad_batch/run", json={"fields": f}).json()["id"])
+        items = [o for o in run["outputs"] if (o.get("slot") or "").startswith("ad_")] + run["fields"]["_held"]
+        texts = " ".join(c["text"] for o in run["outputs"] for c in o.get("checks", []))
+        return items, texts
+    try:
+        _, before = layouts()
+        assert "whole photo above the words" in before
+        box = [180 / 576, 160 / 1024, 400 / 576, 380 / 1024]
+        assert client.post("/api/assets/{}/box".format(photos["tall"]["id"]), json={"box": box}).status_code == 200
+        from app import review
+        assert review.marked_box(photos["tall"]["id"]) == tuple(round(v, 4) for v in box)
+        _, after = layouts()
+        assert "photo fills the frame" in after
+        f["scenes"] = [photos["scene"]["id"]]                       # product fills most of this square photo
+        client.post("/api/assets/{}/box".format(photos["scene"]["id"]), json={"box": [0.05, 0.05, 0.95, 0.95]})
+        run = wait_run(client, client.post("/api/templates/ad_batch/run", json={"fields": f}).json()["id"])
+        assert run["fields"]["_tight"] == [1] and any("fills too much" in (s.get("note") or "") for s in run["steps"])
+    finally:
+        client.post("/api/assets/{}/box".format(photos["tall"]["id"]), json={"box": None})
+        client.post("/api/assets/{}/box".format(photos["scene"]["id"]), json={"box": None})
