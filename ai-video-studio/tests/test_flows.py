@@ -815,6 +815,8 @@ def test_direction_presets_fill_the_form_and_the_storyboard_shows_direction_note
     f = client.post("/api/direction/fill", json={"preset": "premium", "product_name": "grey key box"}).json()
     assert f["shots"].count("\n") == 3 and "light" in f["look"]
     assert client.post("/api/direction/check", json={"shots": f["shots"], "look": f["look"]}).json()["notes"] == []
+    q = client.post("/api/templates/storyboard_film/quote", json={"fields": {"shots": f["shots"]}}).json()
+    assert q["credits"] == 4 * recipes.SCENE_CREDITS                     # it said $0.00 before
     weak = "The box on a console // Static\nThe box on a console again // Static\nThe box once more // Static"
     notes = client.post("/api/direction/check", json={"shots": weak}).json()["notes"]
     assert any("same distance" in n["text"] for n in notes)
@@ -822,3 +824,18 @@ def test_direction_presets_fill_the_form_and_the_storyboard_shows_direction_note
         "product_photo": photos["product"]["id"], "product_name": "grey key box", "project_code": "TEST",
         "shots": weak, "shot_seconds": "4"}}).json()["id"])["id"]
     assert any("same distance" in n["text"] for n in client.get(f"/api/runs/{rid}").json()["direction"])
+
+
+def test_a_still_that_copies_its_place_reference_cannot_be_approved(client, photos, monkeypatch):
+    """A medium shot came back as the wide shot it was given as the place reference (1.3 grey levels apart,
+    2026-12-08). It is kept, marked failed with the reason, and the direction notes say so."""
+    monkeypatch.setattr(recipes.regions, "near_copy", lambda a, b, limit=15.0: limit <= 4.0)   # only the echo check fires
+    rid = wait_run(client, client.post("/api/templates/storyboard_film/run", json={"fields": {
+        "product_photo": photos["product"]["id"], "product_name": "grey key box", "project_code": "TEST",
+        "shots": "Wide shot: the box on a console // Push in\nMacro detail: the latch // Static", "shot_seconds": "4"}}).json()["id"])["id"]
+    run = client.get(f"/api/runs/{rid}").json()
+    key = run["fields"]["_shots"][1]["key"]
+    assert run["fields"]["_shots"][1]["takes"] == [key]                               # kept, not thrown away
+    assert client.post(f"/api/runs/{rid}/shots/1", json={"approve": True}).status_code == 400
+    assert any("same picture" in n["text"] for n in run["direction"])
+    assert "own camera distance and angle" in recipes._keyframe_prompt(1, run["fields"], recipes.ACT["brand"]()[0])

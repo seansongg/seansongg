@@ -469,6 +469,7 @@
     [/^Shot (\d+)$/, (m, a) => `샷 ${a}`],
     [/^Make another clip of shot (\d+) for about (\d+) credits\?$/, (m, a, b) => `${a}번 샷 클립을 하나 더 만들까요? 약 ${b}크레딧이 들어요.`],
     [/^Animate shot ([\d, ]+) \((\d) clip\(s\) each\) for about (\d+) credits\?$/, (m, a, b, c) => `${a}번 샷을 샷당 ${b}개씩 영상으로 만들까요? 약 ${c}크레딧이 들어요.`],
+    [/^(\d+) stills \(video later, after you approve them\)$/, (m, a) => `스틸 ${a}장 (영상은 승인 후 따로)`],
     [/^Leaves out: (.*)$/, (m, a) => `제외: ${a}`],
     [/^(Headline|Picture|Format): "(.*)" wins on (click-through rate|conversion rate \(per click\)) \(([\d.]+%) vs ([\d.]+%) for the rest, ([\d,]+) impressions, (\d+)% sure\)\.$/,
       (m, d, w, met, a, b, n, p) => `${{Headline: '헤드라인', Picture: '사진', Format: '형식'}[d]}: "${w}"이(가) ${met.startsWith('click') ? '클릭률' : '전환율'}에서 이겼어요 (${a}, 나머지 평균 ${b}, 노출 ${n}, 확신도 ${p}%).`],

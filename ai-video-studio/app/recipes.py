@@ -615,7 +615,8 @@ def _keyframe_prompt(i: int, f: dict, brand: dict) -> str:
     place = i > 0 and (f["_shots"][0] or {}).get("key")
     if place:
         person += (" Unless this shot happens somewhere else (outdoors, at a car), it is the same room, the same table "
-                   "surface and the same light as the place reference photo.")
+                   "surface and the same light as the place reference photo. Take only the room, surface and light from "
+                   "it: this shot has its own camera distance and angle, never the place photo's framing.")
     # with a person reference the photo shows who it is, so the written people line goes first when space runs out
     return _fit_prompt([(0, head), (3, look), (4 if pr else 2, people), (1, lessons.guards(f.get("product_card"))), (0, person),
                         (0, products.prompt(card, products.refs(card)) if card else "")])
@@ -677,16 +678,47 @@ async def run_storyboard(ctx: Ctx, f: dict) -> None:
         jobs.append(j)
     done = [first] + (await ctx.wait([j["id"] for j in jobs]) if jobs else [])
     use_claude = _auto_claude()
+    echoes = []
     for i, j in enumerate(done):
         aid = j["inputs"]["result_asset"]["id"]
         f["_shots"][i]["key"] = aid
         f["_shots"][i]["takes"] = [aid]
+        if i and await asyncio.to_thread(_flag_echo, aid, f):
+            echoes.append(i + 1)
         f["_shots"][i]["found"] = await asyncio.to_thread(auto_mark, aid, f["product_photo"], f["product_name"].strip(), use_claude)
         metrics.log("made", rid=ctx.run["id"], key=f"shot{i}", asset=aid, credits=metrics.job_credits(j["id"]), source="keyframe", used=True)
     if not f.get("person_ref") and f["_shots"]:
         f["person_ref"] = f["_shots"][0]["key"]       # the first keyframe sets the person and place for the rest
     _save(ctx.run)
-    ctx.done(s, "Review the keyframes: pick, remake or approve each one, then animate the approved shots.")
+    ctx.done(s, "Review the keyframes: pick, remake or approve each one, then animate the approved shots."
+             + (f" Shot {', '.join(map(str, echoes))} came back as a copy of the first still: make another still for it."
+                if echoes else ""))
+
+
+def _asset_path(aid: str | None) -> str | None:
+    try:
+        return assets.get(aid)["path"] if aid else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+ECHO_LIMIT = 4.0      # mean grey difference: a model echoing a reference is ~1; different shots in one room are 7+
+
+
+def _flag_echo(aid: str, f: dict) -> bool:
+    """A still that is a copy of the first shot's still (its place reference) or the person reference is kept but
+    marked failed, so it can't be approved by mistake. A medium shot came back 1.3 grey levels from the wide shot it
+    was given as the place reference (2026-12-08); the copy check had gone with the near-copy filter."""
+    first = (f.get("_shots") or [{}])[0].get("key")
+    for ref in {first, f.get("person_ref")} - {None, aid}:
+        try:
+            if regions.near_copy(assets.get(aid)["path"], assets.get(ref)["path"], limit=ECHO_LIMIT):
+                review.mark(aid, False, "A copy of the first shot's still (its place reference), not a new picture. "
+                                        "Make another still for this shot.", by="echo-check")
+                return True
+        except Exception:  # noqa: BLE001 - a missing file is no reason to stop
+            continue
+    return False
 
 
 def auto_mark(asset_id: str, product_photo: str, name: str, use_claude: bool) -> dict:
@@ -767,6 +799,8 @@ async def _collect_keyframes(rid: str, i: int, job_ids: list[str]) -> None:
         for aid in got:
             if aid not in sh["takes"]:
                 sh["takes"].append(aid)
+                if i:
+                    await asyncio.to_thread(_flag_echo, aid, f)
                 await asyncio.to_thread(auto_mark, aid, f["product_photo"], f["product_name"].strip(), _auto_claude())
         if not got:
             run["error"] = "None of the new keyframes came through."
@@ -1908,7 +1942,8 @@ def get_run(rid: str) -> dict:
             sh["box"] = review.marked_box(sh.get("key"))
             sh["box_by"] = review.box_source(sh.get("key"))
         shots_ = (d["fields"] or {}).get("_shots") or []
-        d["direction"] = direction.check(shots_, [sh.get("box") for sh in shots_], (d["fields"] or {}).get("look") or "")
+        d["direction"] = direction.check(shots_, [sh.get("box") for sh in shots_], (d["fields"] or {}).get("look") or "",
+                                         [_asset_path(sh.get("key")) for sh in shots_])
     if d.get("recipe") == "ad_batch":
         try:
             d["perf"] = perf_view(d)

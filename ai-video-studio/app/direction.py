@@ -47,7 +47,7 @@ def framing(text: str) -> str:
     return FRAMING[s] if s else ""
 
 
-def check(shots: list[dict], boxes: list | None = None, look: str = "") -> list[dict]:
+def check(shots: list[dict], boxes: list | None = None, look: str = "", stills: list | None = None) -> list[dict]:
     """Direction notes for a storyboard: [{level, shot (1-based or None), text, fix}]. shots: [{text, camera}];
     boxes: the product's marked box on each shot's still (fractions), where known."""
     out = []
@@ -85,6 +85,17 @@ def check(shots: list[dict], boxes: list | None = None, look: str = "") -> list[
                         "text": f"The product takes only {share:.0%} of the frame in shot {i + 1} "
                                 f"({LABEL[sizes[i]].lower()} shots need about {want:.0%} or more); the rest is background.",
                         "fix": "Make the still again closer, or say the size at the start of the line."})
+    from . import regions
+    for i in range(1, min(n, len(stills or []))):
+        a, b = stills[i - 1], stills[i]
+        try:
+            same = bool(a and b and regions.near_copy(a, b, limit=4.0))
+        except Exception:  # noqa: BLE001
+            same = False
+        if same:
+            out.append({"level": "warn", "shot": i + 1,
+                        "text": f"Shots {i} and {i + 1} came out as the same picture.",
+                        "fix": f"Make another still for shot {i + 1}; its size and angle must differ."})
     people = [bool(PERSON.search(s["text"])) for s in shots]
     if n >= 3 and 0 < sum(people) < n and sum(people) == 1:
         k = people.index(True) + 1

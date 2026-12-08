@@ -1196,6 +1196,13 @@ def _quote(rid: str, f: dict) -> dict:
         lines.append((f"{n} images", n * est("image_gen", {"refs": [{}]}).credits))
         if f.get("upscale"):
             lines.append(("Upscales", n * est("image_upscale", {"scale": 2}, {"width": 1000, "height": 1250}).credits))
+    elif rid == "storyboard_film":       # it showed $0.00 while 4 stills cost 28 credits (2026-12-08)
+        try:
+            n = len(recipes.parse_shots(f.get("shots") or ""))
+        except ValueError:
+            n = 0
+        if n:
+            lines.append((f"{n} stills (video later, after you approve them)", n * recipes.SCENE_CREDITS))
     elif rid == "localise_talk":
         secs = 10.0
         if f.get("video"):
