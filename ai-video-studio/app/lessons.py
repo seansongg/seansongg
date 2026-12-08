@@ -45,9 +45,10 @@ BUILTIN = [
      "check": "Do the surfaces and materials match the product facts (e.g. no stitching on seamless suede, right colours)?",
      "from": "Stitching drawn on a seamless suede lid."},
     {"id": "hands", "title": "Hands",
-     "guard": "Natural hands, five fingers.",
-     "check": "Do the hands look anatomically right (five fingers each, natural joints, nothing merged)?",
-     "from": "Hands that read as the wrong person for the brand; risk of extra or merged fingers."},
+     "guard": "One person: at most two hands, five fingers each.",
+     "check": "Do the hands look anatomically right: no more than two hands, all belonging to one person (each "
+              "joined to an arm that makes sense), five fingers each, natural joints, nothing merged?",
+     "from": "Hands that read as the wrong person for the brand; three hands on one box (plain-prompt experiment)."},
     {"id": "grime", "title": "Worn or dirty props",
      "guard": "Spotless props.",
      "check": "Are props and surfaces clean and premium (no dust, scratches, dirty cars or worn tables)?",

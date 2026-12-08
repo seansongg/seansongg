@@ -174,3 +174,11 @@ def test_near_copy_tells_an_echoed_reference_from_a_new_take(tmp_path):
     Image.fromarray((rng.random((256, 256, 3)) * 255).astype("uint8")).save(tmp_path / "c.png")
     assert regions.near_copy(tmp_path / "a.png", tmp_path / "b.png")
     assert not regions.near_copy(tmp_path / "a.png", tmp_path / "c.png")
+
+
+
+def test_hands_lesson_counts_hands():
+    """Three hands on one box in an experiment picture (2026-12-08)."""
+    assert "at most two hands" in lessons.guards(None)
+    q = next(c["question"] for c in lessons.checks(None) if c["id"] == "hands")
+    assert "no more than two hands" in q
