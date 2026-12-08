@@ -27,6 +27,9 @@ change the user did not ask for):
 ## Credits and money
 - Before any paid run (Runway credits, Claude review), state why it is worth doing (what it proves or
   produces, and what happens if it is skipped), the exact cost, and get the user's OK.
+- A price Runway doesn't publish is unknown, not estimated: say so, give the measured price if one is in
+  `app/config.py` (`MEASURED_CREDITS`), and only spend after the user accepts an unknown cost. A guess of
+  "2-5 credits, at most 10" for voice design was really 50 (2026-12-08). Record every newly measured price there.
 - Run a cheap short test before a long or expensive job.
 - Check a rendered video's duration before sending it.
 

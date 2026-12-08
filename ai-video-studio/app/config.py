@@ -85,3 +85,10 @@ RUNWAY = {
 
 POLL_SECONDS = 5  # Runway: "should not expect updates more frequent than once every five seconds"
 MAX_UPLOAD_MB = 200
+
+
+# Prices Runway's pricing page doesn't list, measured from the credit balance before and after one real call.
+# A guess for voice design was 2-5 credits; it was 50 (it reads a ~107 s preview sample), 2026-12-08.
+MEASURED_CREDITS = {
+    "voice_design": {"credits": 50, "measured": "2026-12-08", "note": "eleven_ttv_v3 voice design from a text prompt"},
+}
