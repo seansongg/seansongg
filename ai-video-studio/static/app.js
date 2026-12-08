@@ -932,7 +932,7 @@ function renderListing() {
         : `<label>${esc(d.label)}<input data-k="${esc(id)}" value="${esc(v)}"></label>`;
     }).join('')}<button type="button" class="btn" id="lkApply">Update this image · free</button>` : '<p class="sub">The main image is your photo on pure white; change the photo to change it.</p>';
   const keys = (LK_SCENES[o.slot] || []).filter(k => k === 'life' || Number(k.slice(-1)) < (f.steps || '').split('\n').filter(x => x.trim()).length);
-  const gapsHtml = (r.card_gaps || []).length ? `<ul class="notes">${r.card_gaps.map(g => `<li class="n-check"><b>Card</b>${esc(g)} <button type="button" class="linkbtn prod-manage">Edit card</button></li>`).join('')}</ul>` : '';
+  const gapsHtml = (r.card_gaps || []).length ? `<ul class="notes">${r.card_gaps.map(g => `<li class="n-check"><b>Card</b><span>${esc(g)}<br><button type="button" class="linkbtn prod-manage">Edit card</button></span></li>`).join('')}</ul>` : '';
   const nsc = Object.keys(r.scene_urls || {}).length;
   $('lkSetCmp').hidden = nsc < 2;
   const sdiff = Object.entries(r.set_review?.by_key || {}).filter(([k, v]) => !v.same && !(r.set_review.changed || []).includes(k)).length;
@@ -940,10 +940,10 @@ function renderListing() {
   $('lkScenes').innerHTML = keys.length ? `<h3>Pictures</h3>${gapsHtml}<div class="lk-scenes">${keys.map(k => {
       const a = (r.scene_urls || {})[k]; const label = k === 'life' ? 'Scene' : 'Step ' + (Number(k.slice(-1)) + 1);
       return `<div class="lk-sc ${S.lkCmp === k ? 'on' : ''}">${a ? `<button type="button" class="lk-cmpbtn" data-k="${esc(k)}" title="Compare with your product photo"><img src="${esc(a)}" alt=""></button>` : '<span class="ph">none</span>'}
-        <span>${esc(label)} ${rvBadge((r.scene_reviews || {})[k])}${setBadge(r, k)}</span>${busy[k] ? '<em>Making…</em>' : `<span class="lk-row">${a ? `<button type="button" class="btn ghost lk-fix" data-k="${esc(k)}">Fix part</button>` : ''}<span class="lk-newrow"><select class="lk-n" data-k="${esc(k)}" aria-label="How many new pictures"><option value="1">1</option><option value="2">2</option><option value="4">4</option></select><button type="button" class="btn ghost lk-new" data-k="${esc(k)}">New picture · ~7 cr</button></span>${(r.scene_takes || {})[k] ? `<button type="button" class="btn lk-takes" data-k="${esc(k)}">Pick from ${r.scene_takes[k].length} new</button>` : ''}${(r.scene_undo || {})[k] ? `<button type="button" class="btn ghost lk-undo" data-k="${esc(k)}">Undo · free</button>` : ''}${a ? `<button type="button" class="btn ghost lk-report" data-k="${esc(k)}">Report a problem</button>` : ''}${a && k !== 'life' ? (f.person_ref === r.fields._scenes[k] ? '<em class="sub">Person for the set</em>' : `<button type="button" class="linkbtn lk-person" data-k="${esc(k)}">Use this person for the set</button>`) : ''}${a && r.review_available && !(r.scene_reviews || {})[k] ? `<button type="button" class="btn ghost lk-check" data-k="${esc(k)}">Check · ~$0.08</button>` : ''}</span>`}</div>`;
+        <span>${esc(label)} ${rvBadge((r.scene_reviews || {})[k])}${setBadge(r, k)}</span>${busy[k] ? '<em>Making…</em>' : `<span class="lk-row">${a ? `<button type="button" class="btn ghost lk-fix" data-k="${esc(k)}">Fix part</button>` : ''}<span class="lk-newrow"><select class="lk-n" data-k="${esc(k)}" aria-label="How many new pictures"><option value="1">1</option><option value="2">2</option><option value="4">4</option></select><button type="button" class="btn ghost lk-new" data-k="${esc(k)}">New picture · ~7 cr</button></span>${(r.scene_takes || {})[k] ? `<button type="button" class="btn lk-takes" data-k="${esc(k)}">Pick from ${r.scene_takes[k].length} new</button>` : ''}${(r.scene_undo || {})[k] ? `<button type="button" class="btn ghost lk-undo" data-k="${esc(k)}">Undo · free</button>` : ''}${a ? `<button type="button" class="btn ghost lk-report" data-k="${esc(k)}">Report a problem</button>` : ''}${a && k !== 'life' ? (f.person_ref === r.fields._scenes[k] ? '<em class="sub">Person for the set</em>' : `<button type="button" class="linkbtn lk-person" data-k="${esc(k)}">Use this person for the set</button>`) : ''}${a && r.review_available && !(r.scene_reviews || {})[k] ? `<button type="button" class="btn ghost lk-check" data-k="${esc(k)}">Check · ~$0.08</button>` : ''}${a ? ((f._ad_busy || {})[k] ? '<em>Making ad version…</em>' : `<button type="button" class="btn ghost lk-ad" data-k="${esc(k)}">Ad version 9:16 · ~7 cr</button>`) : ''}</span>`}${adVersions(r, k)}</div>`;
     }).join('')}</div>` : '';
   clearTimeout(lkTimer);
-  if ((Object.keys(busy).length || vb) && $('lkDlg').open) lkTimer = setTimeout(async () => { try { S.lk = await api('/api/runs/' + S.lk.id); renderListing(); refreshRuns(); } catch {} }, 3000);
+  if ((Object.keys(busy).length || vb || Object.keys(f._ad_busy || {}).length) && $('lkDlg').open) lkTimer = setTimeout(async () => { try { S.lk = await api('/api/runs/' + S.lk.id); renderListing(); refreshRuns(); } catch {} }, 3000);
 }
 $('lkVidGo').onclick = async () => {
   lkErr(''); $('lkVidGo').disabled = true;
@@ -984,6 +984,19 @@ $('lkScenes').addEventListener('click', async e => {
   const cb = e.target.closest('.lk-cmpbtn');
   if (cb) { S.lkCmp = S.lkCmp === cb.dataset.k ? null : cb.dataset.k; return renderListing(); }
   const fx = e.target.closest('.lk-fix'); if (fx) return openFix(fx.dataset.k);
+  const ad = e.target.closest('.lk-ad');
+  if (ad) {
+    if (!confirm('Make a tall 9:16 ad version of this picture for about 7 credits?')) return;
+    ad.disabled = true; lkErr('');
+    try { S.lk = await post(`/api/runs/${S.lk.id}/scenes/${ad.dataset.k}/adscene`, { count: 1 }); renderListing(); } catch (x) { lkErr(x.message); ad.disabled = false; }
+    return;
+  }
+  const am = e.target.closest('.lk-admark');
+  if (am) {
+    const x = Object.values(S.lk.ad_scenes || {}).flat().find(v => v.asset === am.dataset.a);
+    if (x) openBox(x.asset, x.url, x.box, async () => { S.lk = await api('/api/runs/' + S.lk.id); renderListing(); });
+    return;
+  }
   const pr = e.target.closest('.lk-person');
   if (pr) { try { S.lk = await post(`/api/runs/${S.lk.id}/scenes/${pr.dataset.k}/person`, {}); renderListing(); } catch (x) { lkErr(x.message); } return; }
   const un = e.target.closest('.lk-undo');
@@ -1015,6 +1028,12 @@ $('lkScenes').addEventListener('change', e => {
 });
 
 /* ---------- compare the whole set ---------- */
+function adVersions(r, k) {
+  const xs = (r.ad_scenes || {})[k] || []; if (!xs.length) return '';
+  return `<div class="lk-ads">${xs.map(x => `<figure><img src="${esc(x.url)}" alt="">${x.copy ? '<span class="rv fail">Copy: not offered</span>'
+    : x.verdict === 'fail' ? '<span class="rv fail">Failed check</span>'
+    : `<button type="button" class="linkbtn lk-admark" data-a="${esc(x.asset)}">${x.box ? 'Product marked' : 'Mark product'}</button>`}</figure>`).join('')}</div>`;
+}
 function setBadge(r, k) {
   const v = r.set_review?.by_key?.[k];
   if (!v || v.same || (r.set_review.changed || []).includes(k)) return '';
@@ -1685,11 +1704,13 @@ $('abDlg').addEventListener('click', async e => {
 });
 
 /* ---------- mark where the product is in a picture ---------- */
-$('tplFields').addEventListener('click', e => { const b = e.target.closest('.sp-mark'); if (b) openBox(b.dataset.a); });
-function openBox(aid) {
-  const x = (S.spScenes || []).find(v => v.asset === aid); if (!x) return;
-  S.boxA = aid; S.boxR = x.box ? [...x.box] : null;
-  $('boxImg').src = x.url; $('boxErr').hidden = true; drawBox(); $('boxDlg').showModal();
+$('tplFields').addEventListener('click', e => {
+  const b = e.target.closest('.sp-mark'); if (!b) return;
+  const x = (S.spScenes || []).find(v => v.asset === b.dataset.a); if (x) openBox(x.asset, x.url, x.box, loadScenePick);
+});
+function openBox(aid, url, box, after) {
+  S.boxA = aid; S.boxR = box ? [...box] : null; S.boxAfter = after;
+  $('boxImg').src = url; $('boxErr').hidden = true; drawBox(); $('boxDlg').showModal();
 }
 function drawBox() {
   const r = S.boxR, el = $('boxRect');
@@ -1703,7 +1724,7 @@ $('boxStage').addEventListener('pointermove', e => { if (!boxStart) return; cons
 $('boxStage').addEventListener('pointerup', () => { boxStart = null; });
 async function saveBox(box) {
   $('boxErr').hidden = true;
-  try { await post(`/api/assets/${S.boxA}/box`, { box }); $('boxDlg').close(); await loadScenePick(); }
+  try { await post(`/api/assets/${S.boxA}/box`, { box }); $('boxDlg').close(); if (S.boxAfter) await S.boxAfter(); }
   catch (x) { $('boxErr').textContent = x.message; $('boxErr').hidden = false; }
 }
 $('boxSave').onclick = () => S.boxR ? saveBox(S.boxR) : ($('boxErr').textContent = 'Draw a box around the whole product.', $('boxErr').hidden = false);

@@ -477,7 +477,8 @@ def recent_scenes(limit: int = 24) -> list[dict]:
         rows = c.execute("select id, recipe, fields from runs order by created_at desc limit 40").fetchall()
     for r in rows:
         f = json.loads(r["fields"] or "{}")
-        ids = list((f.get("_scenes") or {}).values()) + [f.get("_scene"), f.get("scene_photo"), f.get("lifestyle_photo")]
+        ids = [x["asset"] for x in reversed(f.get("_ad_scenes") or []) if not x.get("copy") and x.get("verdict") != "fail"] + \
+            list((f.get("_scenes") or {}).values()) + [f.get("_scene"), f.get("scene_photo"), f.get("lifestyle_photo")]
         for aid in ids:
             if aid and aid not in seen and (review.get(aid) or {}).get("verdict") != "fail":   # never offer a failed picture
                 try:
@@ -1074,6 +1075,13 @@ def get_run(rid: str) -> dict:
     except Exception:  # noqa: BLE001
         d["card_gaps"] = []
     d["set_review"] = _set_review_view(d["fields"] or {})
+    ads = {}
+    for x in (d["fields"] or {}).get("_ad_scenes") or []:
+        try:
+            ads.setdefault(x["from"], []).append({**x, "url": assets.get(x["asset"])["url"], "box": review.marked_box(x["asset"])})
+        except Exception:  # noqa: BLE001
+            pass
+    d["ad_scenes"] = ads
     d["set_usd"] = review.USD_PER_SET
     d["scene_undo"] = {k: len(v) for k, v in ((d["fields"] or {}).get("_history") or {}).items() if v}
     if d.get("recipe") == "amazon_listing":
@@ -1317,6 +1325,79 @@ def _check_credits(needed: float) -> None:
     have = ACT["credits"]() if "credits" in ACT else None
     if have is not None and have < needed:
         raise ValueError(f"This needs about {needed:.0f} credits but the Runway account has {have}. Add credits first; nothing was sent.")
+
+
+def _ad_scene_prompt(key: str, f: dict, brand: dict) -> str:
+    """A tall version of a checked listing scene, composed to carry ad words below the product."""
+    name = f["product_name"].strip()
+    what = _scene_what(key, f)
+    head = (f"One vertical 9:16 photograph for a social ad, the same moment as the scene reference photo ({what}): the same "
+            f"person, hands, watch and sleeves, the same room, table and light. Composed for words: the whole {name} sits in "
+            "the upper half of the frame with space around it, and the lower third is a calm, empty stretch of the same table "
+            "or floor with no objects, hands or text. A new photograph from a slightly higher, wider camera, not a stretched copy.")
+    exact = "The product exactly as in the product reference image: same shape, colour, materials and hardware. No text, no logos."
+    card = products.get(f.get("product_card"))
+    facts = products.prompt(card, products.refs(card)) if card else ""
+    return _fit_prompt([(0, head), (0, exact), (1, lessons.guards(f.get("product_card"))), (0, facts)])
+
+
+async def make_ad_scene(rid: str, key: str, count: int = 1) -> dict:
+    """Make tall ad versions of one listing scene (about 7 credits each). They join the scenes an ad batch can use."""
+    run = get_run(rid)
+    f = run["fields"]
+    src = (f.get("_scenes") or {}).get(key)
+    if run["recipe"] != "amazon_listing" or not src:
+        raise ValueError("This picture is empty.")
+    if (f.get("_ad_busy") or {}).get(key):
+        raise ValueError("Ad versions of this picture are already being made.")
+    count = max(1, min(4, int(count)))
+    _check_credits(count * SCENE_CREDITS)
+    brand, _ = ACT["brand"]()
+    refs = [{"asset": f["product_photo"], "tag": "product", "person": False}] + \
+        [{"asset": r["asset"], "tag": r["tag"], "person": False} for r in products.refs(products.get(f.get("product_card")))] + \
+        [{"asset": src, "tag": "scene", "person": True}]
+    jobs = [await ACT["images"](_ad_scene_prompt(key, f, brand), refs=refs, aspect="9:16",
+                                project_code=f.get("project_code", ""), board=f.get("board") or None) for _ in range(count)]
+    with _run_lock(rid):
+        run = get_run(rid)
+        run["fields"].setdefault("_ad_busy", {})[key] = [j["id"] for j in jobs]
+        run["error"] = None
+        _save(run)
+    t = asyncio.create_task(_collect_ad_scenes(rid, key, src, [j["id"] for j in jobs]))
+    _tasks.add(t)
+    t.add_done_callback(_tasks.discard)
+    return get_run(rid)
+
+
+async def _collect_ad_scenes(rid: str, key: str, src: str, job_ids: list[str]) -> None:
+    waited, done = 0, []
+    while waited < 1800:
+        done = [store.get_job(j) for j in job_ids]
+        if all(j and j["status"] in ("succeeded", "failed", "cancelled") for j in done):
+            break
+        await asyncio.sleep(POLL)
+        waited += POLL
+    new = []
+    for j in done:
+        if not (j and j["status"] == "succeeded"):
+            metrics.log("failed", rid=rid, key=key, source="adscene")
+            continue
+        aid = j["inputs"]["result_asset"]["id"]
+        copy = await asyncio.to_thread(regions.near_copy, assets.get(aid)["path"], assets.get(src)["path"])
+        r = None if copy else await asyncio.to_thread(_auto_review, get_run(rid), key, aid)
+        new.append({"asset": aid, "from": key, "copy": copy, "verdict": (r or {}).get("verdict")})
+        metrics.log("made", rid=rid, key=key, asset=aid, credits=metrics.job_credits(j["id"]), source="adscene")
+    with _run_lock(rid):
+        run = get_run(rid)
+        f = run["fields"]
+        f.setdefault("_ad_busy", {}).pop(key, None)
+        f.setdefault("_ad_scenes", []).extend(new)
+        bad = [x for x in new if x["copy"]]
+        if not new:
+            run["error"] = "None of the ad versions came through."
+        elif bad:
+            run["error"] = f"{len(bad)} ad version(s) came back as a stretched copy of the original and won't be offered."
+        _save(run)
 
 
 def _plain_prompt(key: str, f: dict, brand: dict) -> str:

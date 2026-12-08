@@ -1319,6 +1319,16 @@ def experiment_judge(eid: str, req: JudgeReq):
         raise HTTPException(400, str(e))
 
 
+@app.post("/api/runs/{rid}/scenes/{key}/adscene")
+async def run_ad_scene(rid: str, key: str, req: SceneReq | None = None):
+    """Tall 9:16 ad versions of one checked scene, composed with room for words (about 7 credits each)."""
+    _run_or_404(rid)
+    try:
+        return await recipes.make_ad_scene(rid, key, (req or SceneReq()).count)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 @app.post("/api/runs/{rid}/set-check")
 async def run_set_check(rid: str):
     """Compare all pictures of a listing with each other (Claude, about $0.12)."""

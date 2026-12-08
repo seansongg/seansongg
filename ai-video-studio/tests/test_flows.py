@@ -343,3 +343,27 @@ def test_a_marked_product_lets_the_photo_fill_the_frame_without_claude(client, p
     finally:
         client.post("/api/assets/{}/box".format(photos["tall"]["id"]), json={"box": None})
         client.post("/api/assets/{}/box".format(photos["scene"]["id"]), json={"box": None})
+
+
+def test_ad_versions_join_the_batch_scenes_and_copies_never_do(client, photos, monkeypatch):
+    """Listing scenes were too tight for full-frame ads (2026-12-08): tall ad versions are made from a checked
+    scene; one that comes back as a stretched copy of it is never offered."""
+    run = _listing(client, photos)
+    rid = run["id"]
+    r = client.post(f"/api/runs/{rid}/scenes/step0/adscene", json={"count": 1})
+    assert r.status_code == 200, r.text
+    done = wait_until(lambda: (lambda x: x if not (x["fields"].get("_ad_busy") or {}).get("step0") and x.get("ad_scenes") else None)(
+        client.get(f"/api/runs/{rid}").json()))
+    made = done["ad_scenes"]["step0"]
+    assert len(made) == 1
+    prompt = recipes._ad_scene_prompt("step0", done["fields"], recipes.ACT["brand"]()[0])
+    assert "9:16" in prompt and "lower third" in prompt
+    offered = {s["asset"] for s in client.get("/api/scenes").json()}
+    assert (made[0]["asset"] in offered) == (not made[0]["copy"])
+    # a copy of the original is flagged and left out
+    monkeypatch.setattr(recipes.regions, "near_copy", lambda a, b, limit=15.0: True)
+    client.post(f"/api/runs/{rid}/scenes/step1/adscene", json={"count": 1})
+    done = wait_until(lambda: (lambda x: x if (x.get("ad_scenes") or {}).get("step1") else None)(client.get(f"/api/runs/{rid}").json()))
+    cp = done["ad_scenes"]["step1"][0]
+    assert cp["copy"] and "stretched copy" in done["error"]
+    assert cp["asset"] not in {s["asset"] for s in client.get("/api/scenes").json()}
