@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import approvals, assets, boards, voice, checks, finishing, lessons, listing, media, metrics, mixing, products, recipes, regions, store, worker
+from . import approvals, assets, boards, motion_stats, voice, checks, finishing, lessons, listing, media, metrics, mixing, products, recipes, regions, store, worker
 from . import review as picreview
 from .config import BRAND, DATA, INPUTS, OUTPUTS, ROOT, RUNWAY, TASKS
 from .providers import PROVIDERS, pick
@@ -81,6 +81,7 @@ class GenReq(BaseModel):
     takes: int = Field(1, ge=1, le=4)
     board: str | None = None
     brand: bool = False               # add the brand kit's look and people line
+    camera: str | None = Field(None, max_length=40)   # the named camera move, kept for what the studio learns
 
 
 class EditReq(BaseModel):
@@ -389,7 +390,7 @@ async def generate(req: GenReq):
     text = boards.apply(req.prompt, board)
     if req.brand:
         text = text.rstrip(". ") + ". " + listing.brand_prompt(brand(), short=True)
-    params = {"prompt": text[:1000], "brand": req.brand, "duration": req.duration,
+    params = {"prompt": text[:1000], "brand": req.brand, "duration": req.duration, "camera": req.camera,
               "ratio": req.ratio, "audio": req.audio, "board": board["name"] if board else None}
     try:
         prov.check(task, params)
@@ -1011,9 +1012,10 @@ def runway_balance():
 
 
 recipes.bind({
-    "generate": lambda prompt, image=None, duration=5, ratio="720:1280", project_code="", board=None, brand=False:
+    "generate": lambda prompt, image=None, duration=5, ratio="720:1280", project_code="", board=None, brand=False, camera=None:
         generate(GenReq(prompt=prompt, image=image, duration=duration, ratio=ratio, project_code=project_code, board=board,
-                        brand=brand)),
+                        brand=brand, camera=camera)),
+    "video_model": lambda: pick("image_to_video").model,
     "audio": lambda kind, **kw: make_audio(AudioReq(kind=kind, **kw)),
     "sequence": lambda ids, fmt, xf, project="": make_sequence(SequenceReq(clips=ids, format=fmt, crossfade=xf, project_code=project)),
     "mix": lambda jid, layers, original=1.0: mix_audio(jid, MixReq(original=original, layers=[MixLayer(**l) for l in layers])),
@@ -1600,10 +1602,30 @@ async def sb_assemble(rid: str):
         raise HTTPException(400, str(e))
 
 
+@app.post("/api/quality/backfill")
+async def quality_backfill():
+    """Run the motion check on generated clips made before it existed (local, free)."""
+    done = 0
+    with store.conn() as c:
+        rows = c.execute("select id from jobs where status = 'succeeded' and task_type in ('image_to_video', 'text_to_video')").fetchall()
+    for r in rows:
+        j = store.get_job(r["id"])
+        if (j["inputs"] or {}).get("vcheck"):
+            continue
+        raw = OUTPUTS / (j["inputs"].get("raw") or j["output_path"] or "")
+        if not j["output_path"] or not raw.exists():
+            continue
+        inputs = {**j["inputs"], **(await asyncio.to_thread(worker.motion_check, j, raw))}
+        store.update_job(j["id"], inputs=json.dumps(inputs))
+        done += 1
+    return {"checked": done}
+
+
 @app.get("/api/quality")
 def quality():
     """How often pictures can be used as they come, what a usable one costs, the commonest mistakes."""
     return {"summary": metrics.summary(), "experiments": metrics.experiments(), "credits_per_picture": recipes.SCENE_CREDITS,
+            "cameras": motion_stats.stats(),
             "balance": runway_balance()}
 
 

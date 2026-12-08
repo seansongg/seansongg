@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 import tempfile
 from pathlib import Path
 
-from . import aplus, assets, media, perf, voice, lessons, listing, products, regions, review, social, store, metrics
+from . import aplus, assets, media, motion_stats, perf, voice, lessons, listing, products, regions, review, social, store, metrics
 from .config import OUTPUTS
 from .providers.audio import DUB_LANGS
 
@@ -676,7 +676,12 @@ def animate_quote(rid: str, takes: int = 1, only: list[int] | None = None) -> di
     todo = _animate_plan(run, only)
     secs = int(run["fields"].get("shot_seconds") or 5)
     per = ACT["video_credits"](secs) if "video_credits" in ACT else secs * 12
-    return {"shots": [i + 1 for i in todo], "takes": takes, "seconds": secs, "credits": round(per * len(todo) * takes, 1)}
+    model = ACT["video_model"]() if "video_model" in ACT else ""
+    table = motion_stats.stats()
+    shots = run["fields"].get("_shots") or []
+    warnings = [{"shot": i + 1, **a} for i in todo if (a := motion_stats.advice(model, shots[i]["camera"], table))]
+    return {"shots": [i + 1 for i in todo], "takes": takes, "seconds": secs, "credits": round(per * len(todo) * takes, 1),
+            "model": model, "warnings": warnings}
 
 
 async def animate(rid: str, takes: int = 1, only: list[int] | None = None) -> dict:
@@ -698,7 +703,7 @@ async def animate(rid: str, takes: int = 1, only: list[int] | None = None) -> di
         made[i] = []
         for _ in range(takes):
             j = await ACT["generate"](prompt, image=sh["key"], duration=q["seconds"], ratio=ratio,
-                                      project_code=f.get("project_code", ""), board=f.get("board") or None)
+                                      project_code=f.get("project_code", ""), board=f.get("board") or None, camera=sh["camera"])
             made[i].append(j["id"])
     with _run_lock(rid):
         run = get_run(rid)
@@ -1536,6 +1541,12 @@ def get_run(rid: str) -> dict:
                              "versions": [{"lang": v["lang"], "url": f"/files/outputs/{v['file']}",
                                            "srt": f"/files/outputs/{v['srt']}" if v.get("srt") else None, "checks": v["checks"]}
                                           for k, v in (fin.get("out") or {}).items() if k != "main"]}
+        try:
+            model = ACT["video_model"]() if "video_model" in ACT else ""
+            table = motion_stats.stats()
+            d["camera_advice"] = {c: a for c in CAMERA if (a := motion_stats.advice(model, c, table))}
+        except Exception:  # noqa: BLE001
+            d["camera_advice"] = {}
         for sh in (d["fields"] or {}).get("_shots") or []:
             sh["key_url"] = assets.get(sh["key"])["url"] if sh.get("key") else None
             sh["take_urls"] = [{"asset": a_, "url": assets.get(a_)["url"], "review": review.get(a_)} for a_ in sh.get("takes", [])]

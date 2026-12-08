@@ -562,3 +562,53 @@ def test_finished_film_gets_voice_said_right_music_level_and_captions(client, ph
             main.BRAND_FILE.unlink(missing_ok=True)
         else:
             main.BRAND_FILE.write_text(old)
+
+
+def _clip_job(model, prompt, verdict, morph=False):
+    import json as _j
+    j = store.create_job(task_type="image_to_video", provider="mock", model=model, params={"prompt": prompt}, inputs={})
+    checks = [{"level": "warn", "text": "The product changes shape or detail at 1.0 s. Look closely before using it."}] if morph else []
+    store.update_job(j["id"], status="succeeded", output_path="x.mp4", inputs=_j.dumps({"vcheck": {"verdict": verdict, "checks": checks}}))
+    return j
+
+
+def test_a_camera_move_that_keeps_breaking_on_a_model_is_flagged_with_a_better_one(client, photos, monkeypatch):
+    """Learning from the motion check: a move is only called risky with enough clips, and the storyboard warns
+    before video credits are spent."""
+    from app import motion_stats as ms
+    m = "learn-test-model"
+    for i in range(6):
+        _clip_job(m, "Smooth orbit around the box", "warn" if i < 5 else "ok", morph=i < 5)
+        _clip_job(m, "Slow push-in on the box", "ok")
+    for i in range(2):
+        _clip_job(m, "Handheld sway near the box", "warn", morph=True)
+    rows = {r["camera"]: r for r in ms.stats() if r["model"] == m}
+    assert rows["Orbit"]["call"] == "risky" and rows["Push in"]["call"] == "ok" and rows["Handheld"]["call"] == "too few"
+    a = ms.advice(m, "Orbit left")
+    assert a and a["instead"] == "Push in" and "5 of 6" in a["text"] and "changed shape" in a["text"]
+    assert ms.advice(m, "Push in") is None and ms.advice(m, "Handheld") is None
+    # the storyboard warns before animating an orbit on that model, and records the move on the clip
+    monkeypatch.setitem(recipes.ACT, "video_model", lambda: m)
+    f = {"product_photo": photos["product"]["id"], "product_name": "grey key box", "project_code": "TEST",
+         "shots": "The box on a console // Orbit left", "shot_seconds": "4"}
+    rid = wait_run(client, client.post("/api/templates/storyboard_film/run", json={"fields": f}).json()["id"])["id"]
+    run = client.get(f"/api/runs/{rid}").json()
+    assert "Orbit left" in run["camera_advice"] and "Push in" not in run["camera_advice"]
+    client.post(f"/api/runs/{rid}/shots/0", json={"approve": True})
+    q = client.get(f"/api/runs/{rid}/animate/quote").json()
+    assert q["warnings"] and q["warnings"][0]["shot"] == 1 and q["warnings"][0]["instead"] == "Push in"
+    r = client.post(f"/api/runs/{rid}/animate", json={"takes": 1}).json()
+    jid = r["fields"]["_shots"][0]["videos"][0]["job"]
+    assert store.get_job(jid)["params"]["camera"] == "Orbit left"
+
+
+
+def test_clips_made_before_the_motion_check_can_be_checked_later(client, photos):
+    import json as _j
+    r = client.post("/api/generate", json={"prompt": "Slow push-in on the box", "image": photos["product"]["id"], "duration": 4})
+    jid = (r.json()[0] if isinstance(r.json(), list) else r.json())["id"]
+    j = wait_until(lambda: (lambda x: x if x["status"] == "succeeded" else None)(client.get(f"/api/jobs/{jid}").json()), 120)
+    inputs = {k: v for k, v in j["inputs"].items() if not k.startswith("vcheck")}
+    store.update_job(jid, inputs=_j.dumps(inputs))
+    assert client.post("/api/quality/backfill").json()["checked"] >= 1
+    assert store.get_job(jid)["inputs"]["vcheck"]["verdict"]

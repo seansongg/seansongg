@@ -320,3 +320,11 @@ def test_translation_keeps_brand_names_and_drops_unasked_languages(monkeypatch):
     out = voice.translate("Thorne & Vale keeps your key quiet.", ["ko"], 6, ["Thorne & Vale"])
     assert out == [{"lang": "ko", "script": "Thorne & Vale이 차 키를 지켜요."}]
     assert "Thorne & Vale" in seen["prompt"] and "Do not add claims" in seen["prompt"]
+
+
+def test_camera_move_is_read_from_the_brief():
+    from app import motion_stats as ms
+    assert ms.camera_of({"prompt": "Slow cinematic push-in on headphones"}) == "Push in"
+    assert ms.camera_of({"prompt": "Smooth orbit around a perfume bottle"}) == "Orbit"
+    assert ms.camera_of({"prompt": "x", "camera": "Orbit right"}) == "Orbit"
+    assert ms.camera_of({"prompt": "A bottle on a table"}) == "Unstated"

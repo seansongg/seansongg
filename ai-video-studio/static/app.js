@@ -1594,6 +1594,7 @@ boot().then(setupFormats).then(loadBoards).then(loadProducts).catch(e => { $('es
 
 /* ---------- quality dashboard and blind experiments ---------- */
 const pct = v => v == null ? '–' : Math.round(v * 100) + '%';
+const CAM_CALL = { risky: 'Avoid', ok: 'Fine', 'too few': 'Too few clips' };
 const keyLabel = k => k === 'life' ? 'Scene' : 'Step ' + (Number(k.slice(-1)) + 1);
 async function openQuality() {
   $('qErr').hidden = true;
@@ -1608,6 +1609,9 @@ async function renderQuality() {
     ['Credits per usable picture', m.credits_per_usable ?? '–']];
   $('qTiles').innerHTML = tiles.map(([l, v]) => `<div class="q-tile"><b>${esc(String(v))}</b><span>${esc(l)}</span></div>`).join('');
   $('qMistakes').innerHTML = m.mistakes.length ? m.mistakes.map(x => `<li>${esc(x.title)} · ${x.count}</li>`).join('') : '<li class="sub">None recorded yet.</li>';
+  const cams = q.cameras || [];
+  $('qCams').innerHTML = cams.length ? `<table class="perf"><thead><tr><th>Model</th><th>Camera move</th><th>Clips</th><th>Motion problems</th><th>Shape change</th><th>Jump</th><th>Picked</th><th></th></tr></thead><tbody>${cams.map(r => `<tr class="c-${r.call === 'risky' ? 'behind' : r.call === 'ok' ? 'winner' : 'x'}"><td>${esc(r.model)}</td><td>${esc(r.camera)}</td><td>${r.clips}</td><td>${r.problems} (${Math.round(r.rate * 100)}%)</td><td>${r.morph}</td><td>${r.jump}</td><td>${r.picked}</td><td><b>${esc(CAM_CALL[r.call])}</b></td></tr>`).join('')}</tbody></table>`
+    : '<p class="sub">No checked clips yet.</p>';
   $('qLessons').innerHTML = m.lesson_effect.length ? m.lesson_effect.map(x => `<li>${esc(x.title)}: ${x.checked ? `${x.failed} of ${x.checked} checked pictures still had it` : 'no checked pictures since'}</li>`).join('')
     : '<li class="sub">No reported lessons yet.</li>';
   const runs = (await api('/api/runs')).filter(r => r.recipe === 'amazon_listing' && r.status === 'done');
@@ -1636,6 +1640,11 @@ function qCost() {
   return c;
 }
 $('qBtn').onclick = openQuality;
+$('qBackfill').onclick = async () => {
+  $('qBackfill').disabled = true; $('qBackfill').textContent = 'Checking…';
+  try { const r = await post('/api/quality/backfill', {}); $('qBackfill').textContent = `Checked ${r.checked} older clip(s)`; await renderQuality(); }
+  catch (x) { $('qBackfill').textContent = x.message; }
+};
 $('qRun').onchange = () => { qKeys(); qCost(); };
 $('qPer').onchange = qCost;
 $('qKeys').addEventListener('change', qCost);
@@ -1876,6 +1885,7 @@ $('abPerf').addEventListener('click', async e => {
 
 /* ---------- storyboard film: keyframes first, then motion ---------- */
 const CAMERAS = ['Static', 'Push in', 'Pull back', 'Orbit left', 'Orbit right', 'Tilt up', 'Slide sideways', 'Handheld'];
+const PRESET_OF = { 'Orbit': 'Orbit left', 'Tilt / crane': 'Tilt up', 'Slide / track': 'Slide sideways', 'Static': 'Static', 'Push in': 'Push in', 'Pull back': 'Pull back', 'Handheld': 'Handheld' };
 let sbTimer;
 $('runList').addEventListener('click', e => { const b = e.target.closest('.sb-open'); if (b) openStoryboard(b.dataset.id); });
 async function openStoryboard(id) {
@@ -1888,7 +1898,8 @@ async function renderStoryboard() {
     const vids = sh.videos || [];
     return `<li class="sb-shot ${sh.approved ? 'ok' : ''}">
       <div class="sb-head"><b>Shot ${i + 1}</b> <span>${esc(sh.text)}</span>
-        <select class="sb-cam" data-i="${i}" aria-label="Camera move">${CAMERAS.map(c => `<option ${c === sh.camera ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
+        <select class="sb-cam" data-i="${i}" aria-label="Camera move">${CAMERAS.map(c => `<option value="${esc(c)}" ${c === sh.camera ? 'selected' : ''}>${esc(c)}${(r.camera_advice || {})[c] ? ' ⚠' : ''}</option>`).join('')}</select></div>
+      ${(r.camera_advice || {})[sh.camera] ? `<p class="sb-warn">⚠ ${esc(r.camera_advice[sh.camera].text)}${r.camera_advice[sh.camera].instead ? ` <button type="button" class="linkbtn sb-swap" data-i="${i}" data-c="${esc(PRESET_OF[r.camera_advice[sh.camera].instead] || r.camera_advice[sh.camera].instead)}">Use ${esc(PRESET_OF[r.camera_advice[sh.camera].instead] || r.camera_advice[sh.camera].instead)}</button>` : ''}</p>` : ''}
       <div class="sb-row">
         <div class="sb-keys">${(sh.take_urls || []).map(t => `<figure class="${t.asset === sh.key ? 'on' : ''}"><img src="${esc(t.url)}" alt="" data-pick="${esc(t.asset)}" data-i="${i}">${t.review?.verdict === 'fail' ? '<span class="rv fail">Failed check</span>' : ''}</figure>`).join('')}
           ${kb[String(i)] ? '<em>Making…</em>' : ''}</div>
@@ -1923,6 +1934,7 @@ $('sbShots').addEventListener('click', e => {
   const ap = t.closest('.sb-approve'); if (ap) return sbPost(`/shots/${ap.dataset.i}`, { approve: ap.dataset.v === '1' });
   const mo = t.closest('.sb-more'); if (mo) { if (confirm('Make another still for this shot for about 7 credits?')) sbPost(`/shots/${mo.dataset.i}/keyframes`, { count: 1 }); return; }
   const vd = t.closest('.sb-vid'); if (vd) return sbPost(`/shots/${vd.dataset.i}`, { video: vd.dataset.j });
+  const sw = t.closest('.sb-swap'); if (sw) return sbPost(`/shots/${sw.dataset.i}`, { camera: sw.dataset.c });
   const ag = t.closest('.sb-again');
   if (ag) {
     (async () => {
@@ -1938,7 +1950,8 @@ $('sbShots').addEventListener('change', e => { const c = e.target.closest('.sb-c
 $('sbTakes').onchange = renderStoryboard;
 $('sbAnimate').onclick = () => {
   const q = S.sbQ; if (!q || !q.shots.length) return;
-  if (!confirm(`Animate shot ${q.shots.join(', ')} (${q.takes} clip(s) each) for about ${Math.round(q.credits)} credits?`)) return;
+  const warn = (q.warnings || []).map(w => `Shot ${w.shot}: ${w.text}`).join('\n');
+  if (!confirm((warn ? warn + '\n\n' : '') + `Animate shot ${q.shots.join(', ')} (${q.takes} clip(s) each) for about ${Math.round(q.credits)} credits?`)) return;
   sbPost('/animate', { takes: Number($('sbTakes').value) });
 };
 $('sbJoin').onclick = () => sbPost('/assemble', {});

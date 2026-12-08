@@ -659,3 +659,6 @@ code.adname{font-size:11px;user-select:all}
 #sbVers{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
 #sbVers li{display:grid;grid-template-columns:90px 1fr;gap:4px 10px;align-items:start}
 #sbVers li .fit,#sbVers li .sb-rmv{grid-column:2}
+
+.q-cams{grid-column:1/-1}
+.sb-warn{margin:0 0 8px;font-size:13px;color:#f0a43a}

@@ -33,6 +33,12 @@ made from, sudden jumps, flicker, and, once the product is marked on the first f
 keeps its shape from moment to moment. Problems are listed with the second they happen; a contact sheet of
 the moments goes with it, and Claude can check that sheet against the lessons (about $0.08).
 
+## Camera moves
+The motion check on every clip is pooled by video model and camera move (named in the storyboard, or read from
+the brief). A move is called "Avoid" for a model only with at least 5 clips and 90% certainty that over 30% have
+a motion problem; the storyboard then marks it, says what went wrong and which move did better, and repeats it
+before video credits are spent. Clips made before the check can be checked later, free.
+
 ## Films: stills first
 **Storyboard film** makes each shot as a still first (about 7 credits): pick, remake, mark the product,
 approve. Only approved stills are turned into motion, with a named camera move and a line that holds the
