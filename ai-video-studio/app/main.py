@@ -1088,11 +1088,28 @@ async def run_recompose(rid: str, slot: str, req: SlotReq):
         raise HTTPException(400, str(e))
 
 
+class SceneReq(BaseModel):
+    count: int = Field(1, ge=1, le=4)
+
+
+class PickReq(BaseModel):
+    asset: str
+
+
 @app.post("/api/runs/{rid}/scenes/{key}")
-async def run_new_scene(rid: str, key: str):
+async def run_new_scene(rid: str, key: str, req: SceneReq | None = None):
     _run_or_404(rid)
     try:
-        return await recipes.regenerate_scene(rid, key)
+        return await recipes.regenerate_scene(rid, key, (req or SceneReq()).count)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/runs/{rid}/scenes/{key}/pick")
+async def run_pick_scene(rid: str, key: str, req: PickReq):
+    _run_or_404(rid)
+    try:
+        return recipes.pick_take(rid, key, req.asset)
     except ValueError as e:
         raise HTTPException(400, str(e))
 

@@ -496,3 +496,21 @@ dialog.phone .lk-stage img{width:400px;height:400px;max-width:100%;object-fit:co
 .prod-pick{display:flex;gap:8px;align-items:end}
 .prod-pick select{flex:1}
 @media(max-width:700px){.prod{grid-template-columns:1fr}}
+
+/* pick from several new pictures */
+.take-wrap{display:grid;grid-template-rows:auto 1fr auto;height:100%;padding:16px 20px;gap:12px}
+.take-wrap header{justify-content:space-between;align-items:start}
+.take-body{display:grid;grid-template-columns:1fr 220px;gap:16px;min-height:0}
+.take-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;overflow:auto;align-content:start}
+.take{margin:0;display:grid;gap:6px}
+.take img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;background:var(--panel-2)}
+.take.now img{outline:2px dashed var(--line)}
+.take.picked img{outline:2px solid var(--accent)}
+.take figcaption{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--muted)}
+.take-ref{display:grid;gap:10px;align-content:start;overflow:auto}
+.take-ref figure{margin:0}
+.take-ref img{width:100%;border-radius:8px}
+.take-ref figcaption{font-size:12px;color:var(--muted)}
+.lk-newrow{display:flex;gap:4px}
+.lk-n{width:auto;padding:4px}
+@media(max-width:900px){.take-body{grid-template-columns:1fr}}

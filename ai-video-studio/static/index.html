@@ -470,6 +470,14 @@
   </div>
 </dialog>
 
+<dialog id="takeDlg" class="full take-dlg" aria-labelledby="takeTitle">
+  <div class="take-wrap">
+    <header class="inline gap"><div><h2 id="takeTitle">Pick a picture</h2><p class="sub">Compare with the real parts on the right. The picture you replace can come back with Undo; the others stay here to pick later.</p></div><form method="dialog"><button class="btn ghost">Close</button></form></header>
+    <div class="take-body"><div class="take-grid" id="takeGrid"></div><aside class="take-ref" id="takeRef"></aside></div>
+    <p class="err" id="takeErr" hidden></p>
+  </div>
+</dialog>
+
 <dialog id="fixDlg" class="wide" aria-labelledby="fixTitle">
   <h2 id="fixTitle">Fix part of the picture</h2>
   <p class="sub">Paint over only the part to change. Everything you don't paint is put back exactly as it was.</p>

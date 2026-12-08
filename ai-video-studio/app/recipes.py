@@ -355,8 +355,9 @@ def _scene_prompt(key: str, f: dict, brand: dict) -> str:
     # Art direction: without it the model defaults to "realistic", i.e. dusty cars and worn tables.
     card = products.get(f.get("product_card"))
     look = ((f.get("look") or brand.get("scene_look") or LISTING_LOOK).strip().rstrip(".") + ". " + people + " The product exactly as in the "
-            "reference image: same shape, colour, materials and hardware. "
-            + (products.prompt(card, products.refs(card)) + " " if card else "") + "No text, no logos, no watermarks")
+            "reference image: same shape, colour, materials and hardware. No text, no logos, no watermarks")
+    if card:   # the product's own facts go last, so they are the final word the model reads
+        look += ". " + products.prompt(card, products.refs(card))
     if key == "life":
         return f"{name} in a calm, well-styled home setting where it would really be used, seen whole, {look}"
     c = _lines(f.get("steps"))[int(key[-1])]
@@ -536,6 +537,22 @@ def get_run(rid: str) -> dict:
         j = store.get_job(jid)
         if not j or j["status"] in ("failed", "cancelled"):
             busy.pop(k)
+    takes = {}
+    for k, t in ((d["fields"] or {}).get("_takes") or {}).items():
+        lst = []
+        for aid in t.get("assets") or []:
+            try:
+                lst.append({"asset": aid, "url": assets.get(aid)["url"], "picked": aid == t.get("picked")})
+            except Exception:  # noqa: BLE001
+                pass
+        if lst:
+            takes[k] = lst
+    d["scene_takes"] = takes
+    try:
+        card = products.get((d["fields"] or {}).get("product_card"))
+        d["card_photos"] = [{"part": p["part"], "url": assets.get(p["asset"])["url"]} for p in (card or {}).get("photos", [])]
+    except Exception:  # noqa: BLE001
+        d["card_photos"] = []
     d["scene_undo"] = {k: len(v) for k, v in ((d["fields"] or {}).get("_history") or {}).items() if v}
     if d.get("recipe") == "amazon_listing":
         try:
@@ -619,18 +636,33 @@ def undo_scene(rid: str, key: str) -> dict:
     return recompose(rid, SCENE_SLOT[key], {})
 
 
-async def regenerate_scene(rid: str, key: str) -> dict:
-    """Make one new scene picture (about 7 credits) and rebuild the image that uses it."""
+async def regenerate_scene(rid: str, key: str, count: int = 1) -> dict:
+    """Make new scene pictures (about 7 credits each). One goes straight into the image; with several,
+    they wait side by side until the user picks one."""
     run = get_run(rid)
     f = run["fields"]
     if run["recipe"] != "amazon_listing" or key not in SCENE_SLOT:
         raise ValueError("This run has no such scene.")
     if key.startswith("step") and int(key[-1]) >= len(_lines(f.get("steps"))):
         raise ValueError("There is no such step.")
+    if (f.get("_busy") or {}).get(key):
+        raise ValueError("This picture is already being made.")
+    count = max(1, min(4, int(count)))
     brand, _ = ACT["brand"]()
     refs = _scene_refs(f)
-    j = await ACT["images"](_scene_prompt(key, f, brand), refs=refs, aspect="1:1",
-                            project_code=f.get("project_code", ""), board=f.get("board") or None)
+    jobs = [await ACT["images"](_scene_prompt(key, f, brand), refs=refs, aspect="1:1",
+                                project_code=f.get("project_code", ""), board=f.get("board") or None)
+            for _ in range(count)]
+    if count > 1:
+        f.setdefault("_busy", {})[key] = jobs[0]["id"]
+        f.setdefault("_takes", {})[key] = {"jobs": [j["id"] for j in jobs], "assets": []}
+        run["error"] = None
+        _save(run)
+        t = asyncio.create_task(_collect_takes(rid, key, [j["id"] for j in jobs]))
+        _tasks.add(t)
+        t.add_done_callback(_tasks.discard)
+        return run
+    j = jobs[0]
     f.setdefault("_busy", {})[key] = j["id"]
     run["error"] = None
     _save(run)
@@ -638,6 +670,44 @@ async def regenerate_scene(rid: str, key: str) -> dict:
     _tasks.add(t)
     t.add_done_callback(_tasks.discard)
     return run
+
+
+async def _collect_takes(rid: str, key: str, job_ids: list[str]) -> None:
+    waited, done = 0, []
+    while waited < 1800:
+        done = [store.get_job(j) for j in job_ids]
+        if all(j and j["status"] in ("succeeded", "failed", "cancelled") for j in done):
+            break
+        await asyncio.sleep(POLL)
+        waited += POLL
+    run = get_run(rid)
+    f = run["fields"]
+    f.setdefault("_busy", {}).pop(key, None)
+    got = [j["inputs"]["result_asset"]["id"] for j in done if j and j["status"] == "succeeded"]
+    f.setdefault("_takes", {})[key] = {"jobs": job_ids, "assets": got}
+    if not got:
+        run["error"] = "None of the new pictures came through."
+    elif len(got) < len(job_ids):
+        run["error"] = f"{len(job_ids) - len(got)} of {len(job_ids)} new pictures failed; pick from the rest."
+    _save(run)
+
+
+def pick_take(rid: str, key: str, asset_id: str) -> dict:
+    """Use one of the new pictures; the one it replaces can be brought back with Undo. Local, no credits."""
+    run = get_run(rid)
+    f = run["fields"]
+    takes = ((f.get("_takes") or {}).get(key) or {}).get("assets") or []
+    if asset_id not in takes:
+        raise ValueError("That picture is not one of the new ones.")
+    scenes = f.setdefault("_scenes", {})
+    if scenes.get(key) and scenes[key] != asset_id:
+        hist = f.setdefault("_history", {}).setdefault(key, [])
+        hist.append(scenes[key])
+        del hist[:-10]
+    scenes[key] = asset_id
+    f["_takes"][key]["picked"] = asset_id
+    _save(run)
+    return recompose(rid, SCENE_SLOT[key], {})
 
 
 LISTING_MUSIC = ("Calm, refined instrumental for a premium home product: soft felt piano, warm analog pads, "

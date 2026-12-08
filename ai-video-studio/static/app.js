@@ -848,7 +848,7 @@ function renderListing() {
   $('lkScenes').innerHTML = keys.length ? `<h3>Pictures</h3><div class="lk-scenes">${keys.map(k => {
       const a = (r.scene_urls || {})[k]; const label = k === 'life' ? 'Scene' : 'Step ' + (Number(k.slice(-1)) + 1);
       return `<div class="lk-sc ${S.lkCmp === k ? 'on' : ''}">${a ? `<button type="button" class="lk-cmpbtn" data-k="${esc(k)}" title="Compare with your product photo"><img src="${esc(a)}" alt=""></button>` : '<span class="ph">none</span>'}
-        <span>${esc(label)}</span>${busy[k] ? '<em>Making…</em>' : `<span class="lk-row">${a ? `<button type="button" class="btn ghost lk-fix" data-k="${esc(k)}">Fix part</button>` : ''}<button type="button" class="btn ghost lk-new" data-k="${esc(k)}">New picture · ~7 cr</button>${(r.scene_undo || {})[k] ? `<button type="button" class="btn ghost lk-undo" data-k="${esc(k)}">Undo · free</button>` : ''}</span>`}</div>`;
+        <span>${esc(label)}</span>${busy[k] ? '<em>Making…</em>' : `<span class="lk-row">${a ? `<button type="button" class="btn ghost lk-fix" data-k="${esc(k)}">Fix part</button>` : ''}<span class="lk-newrow"><select class="lk-n" data-k="${esc(k)}" aria-label="How many new pictures"><option value="1">1</option><option value="2">2</option><option value="4">4</option></select><button type="button" class="btn ghost lk-new" data-k="${esc(k)}">New picture · ~7 cr</button></span>${(r.scene_takes || {})[k] ? `<button type="button" class="btn lk-takes" data-k="${esc(k)}">Pick from ${r.scene_takes[k].length} new</button>` : ''}${(r.scene_undo || {})[k] ? `<button type="button" class="btn ghost lk-undo" data-k="${esc(k)}">Undo · free</button>` : ''}</span>`}</div>`;
     }).join('')}</div>` : '';
   clearTimeout(lkTimer);
   if ((Object.keys(busy).length || vb) && $('lkDlg').open) lkTimer = setTimeout(async () => { try { S.lk = await api('/api/runs/' + S.lk.id); renderListing(); refreshRuns(); } catch {} }, 3000);
@@ -898,9 +898,37 @@ $('lkScenes').addEventListener('click', async e => {
     try { S.lk = await post(`/api/runs/${S.lk.id}/scenes/${un.dataset.k}/undo`, {}); renderListing(); } catch (x) { lkErr(x.message); un.disabled = false; }
     return;
   }
+  const tk = e.target.closest('.lk-takes'); if (tk) return openTakes(tk.dataset.k);
   const b = e.target.closest('.lk-new'); if (!b) return;
+  const n = Number(b.parentElement.querySelector('.lk-n')?.value || 1);
+  if (n > 1 && !confirm(`Make ${n} new pictures for about ${n * 7} credits?`)) return;
   b.disabled = true; lkErr('');
-  try { S.lk = await post(`/api/runs/${S.lk.id}/scenes/${b.dataset.k}`, {}); renderListing(); } catch (x) { lkErr(x.message); b.disabled = false; }
+  try { S.lk = await post(`/api/runs/${S.lk.id}/scenes/${b.dataset.k}`, { count: n }); renderListing(); } catch (x) { lkErr(x.message); b.disabled = false; }
+});
+
+$('lkScenes').addEventListener('change', e => {
+  const sel = e.target.closest('.lk-n'); if (!sel) return;
+  const n = Number(sel.value), b = sel.parentElement.querySelector('.lk-new');
+  b.textContent = n > 1 ? `New pictures ×${n} · ~${n * 7} cr` : 'New picture · ~7 cr';
+});
+
+/* ---------- pick one of several new pictures ---------- */
+function openTakes(key) {
+  const r = S.lk, takes = (r.scene_takes || {})[key] || [], cur = (r.scene_urls || {})[key];
+  const card = r.card_photos || [];
+  $('takeTitle').textContent = key === 'life' ? 'Pick the scene' : `Pick step ${Number(key.slice(-1)) + 1}`;
+  $('takeRef').innerHTML = card.length ? card.map(p => `<figure><img src="${esc(p.url)}" alt=""><figcaption>Real: ${esc(p.part)}</figcaption></figure>`).join('')
+    : (r.product_url ? `<figure><img src="${esc(r.product_url)}" alt=""><figcaption>Your product photo</figcaption></figure>` : '');
+  $('takeGrid').innerHTML = (cur ? `<figure class="take now"><img src="${esc(cur)}" alt=""><figcaption>In use now</figcaption></figure>` : '')
+    + takes.map((t, i) => `<figure class="take ${t.picked ? 'picked' : ''}"><img src="${esc(t.url)}" alt=""><figcaption><button type="button" class="btn ${t.picked ? 'ghost' : ''}" data-asset="${esc(t.asset)}" ${t.url === cur ? 'disabled' : ''}>${t.url === cur ? 'In use' : 'Use this · free'}</button> <a class="linkbtn" href="${esc(t.url)}" target="_blank" rel="noopener">Full size</a></figcaption></figure>`).join('');
+  $('takeGrid').dataset.k = key; $('takeErr').hidden = true;
+  $('takeDlg').showModal();
+}
+$('takeGrid').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-asset]'); if (!b) return;
+  b.disabled = true; b.textContent = 'Using…';
+  try { S.lk = await post(`/api/runs/${S.lk.id}/scenes/${$('takeGrid').dataset.k}/pick`, { asset: b.dataset.asset }); $('takeDlg').close(); renderListing(); }
+  catch (x) { $('takeErr').textContent = x.message; $('takeErr').hidden = false; b.disabled = false; }
 });
 
 /* ---------- partial fix: paint the part to change ---------- */

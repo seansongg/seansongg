@@ -107,8 +107,21 @@ def prompt(card: dict | None, with_refs: list[dict] | None = None) -> str:
         bits.append("Close-up reference photos of the real parts, copy them exactly: "
                     + "; ".join(f"{r['tag']} = {r['part']}" for r in with_refs) + ".")
     if card.get("avoid"):
-        bits.append("Never show: " + "; ".join(a.rstrip(".") for a in card["avoid"]) + ".")
+        # image models often ignore "never show X"; stating what IS there works better, so say both
+        items = [a.rstrip(".") for a in card["avoid"]]
+        bits.append("Never show: " + "; ".join(items) + ". Before finishing, check the product: it has "
+                    + "; ".join("no " + _strip_article(a) for a in items)
+                    + ", and every surface and edge looks exactly like the facts and reference photos above.")
     return " ".join(bits)
+
+
+def _strip_article(s: str) -> str:
+    s = s.strip()
+    low = s.lower()
+    for a in ("a ", "an ", "the ", "any "):
+        if low.startswith(a):
+            return s[len(a):]
+    return s[:1].lower() + s[1:]
 
 
 # ---------------------------------------------------------------- wording check
