@@ -1569,7 +1569,7 @@ async function openQuality() {
 }
 async function renderQuality() {
   const q = await api('/api/quality'), m = q.summary;
-  S.qCr = q.credits_per_picture;
+  S.qCr = q.credits_per_picture; S.qBal = q.balance;
   const tiles = [['Pictures made', m.pictures], ['Usable on the first try', pct(m.first_try_rate)], ['Usable in the end', pct(m.usable_rate)],
     ['Tries per picture', m.tries_per_picture ?? '–'], ['Fixes per picture', m.fixes_per_picture ?? '–'],
     ['Credits per usable picture', m.credits_per_usable ?? '–']];
@@ -1598,7 +1598,8 @@ function qKeys(runs) {
 function qCost() {
   const k = $('qKeys').querySelectorAll('input:checked').length, per = Number($('qPer').value);
   const c = k * per * 2 * (S.qCr || 7);
-  $('qStart').textContent = `Start · ~${c} cr`; $('qStart').disabled = !k || !$('qRun').value;
+  const low = S.qBal != null && S.qBal < c;
+  $('qStart').textContent = low ? `Not enough credits (${S.qBal} left)` : `Start · ~${c} cr`; $('qStart').disabled = !k || !$('qRun').value || low;
   return c;
 }
 $('qBtn').onclick = openQuality;

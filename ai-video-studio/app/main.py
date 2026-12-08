@@ -955,6 +955,11 @@ async def _import_video(asset_id: str, project_code: str = "") -> dict:
     return store.get_job(job["id"])
 
 
+def runway_balance():
+    from .providers.runway import credit_balance
+    return credit_balance()
+
+
 recipes.bind({
     "generate": lambda prompt, image=None, duration=5, ratio="720:1280", project_code="", board=None, brand=False:
         generate(GenReq(prompt=prompt, image=image, duration=duration, ratio=ratio, project_code=project_code, board=board,
@@ -973,6 +978,7 @@ recipes.bind({
     "upscale": lambda jid: upscale(jid, UpscaleReq()),
     "dub": lambda jid, lang: dub(jid, DubReq(lang=lang)),
     "import_video": _import_video,
+    "credits": lambda: runway_balance(),
     "brand": lambda: (brand(), Path(assets.get(brand()["logo"])["path"]) if brand().get("logo") else None),
 })
 
@@ -1227,7 +1233,8 @@ async def run_report_scene(rid: str, key: str, req: ReportReq):
 @app.get("/api/quality")
 def quality():
     """How often pictures can be used as they come, what a usable one costs, the commonest mistakes."""
-    return {"summary": metrics.summary(), "experiments": metrics.experiments(), "credits_per_picture": recipes.SCENE_CREDITS}
+    return {"summary": metrics.summary(), "experiments": metrics.experiments(), "credits_per_picture": recipes.SCENE_CREDITS,
+            "balance": runway_balance()}
 
 
 class ExperimentReq(BaseModel):

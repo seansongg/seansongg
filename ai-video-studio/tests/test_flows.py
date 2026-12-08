@@ -246,3 +246,17 @@ def test_blind_experiment_hides_the_way_until_judged_and_changes_nothing_in_use(
     assert e["result"]["studio"]["usable"] + e["result"]["plain"]["usable"] == 2
     q = client.get("/api/quality").json()
     assert any(x["id"] == eid for x in q["experiments"])
+
+
+
+def test_a_batch_the_account_cannot_pay_for_is_refused_before_anything_is_sent(client, photos, monkeypatch):
+    """An experiment ran out of Runway credits halfway: one picture failed, the rest were paid for (2026-12-08)."""
+    run = _listing(client, photos)
+    sent = []
+    real = recipes.ACT["images"]
+    monkeypatch.setitem(recipes.ACT, "credits", lambda: 20)
+    monkeypatch.setitem(recipes.ACT, "images", lambda *a, **k: sent.append(1) or real(*a, **k))
+    r = client.post("/api/experiments", json={"rid": run["id"], "keys": ["step0"], "per_arm": 2})   # 28 credits
+    assert r.status_code == 400 and "has 20" in r.json()["detail"] and not sent
+    r = client.post(f"/api/runs/{run['id']}/scenes/step1", json={"count": 4})
+    assert r.status_code == 400 and not sent

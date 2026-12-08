@@ -371,6 +371,8 @@
     [/^Check · ~\$([\d.]+)$/, (m, a) => `검사 · 약 $${a}`],
     [/^Compare the whole set \((\d+) differ\)$/, (m, a) => `세트 전체 비교 (${a}장 다름)`],
     [/^Start · ~(\d+) cr$/, (m, a) => `시작 · 약 ${a}크레딧`],
+    [/^Not enough credits \((\d+) left\)$/, (m, a) => `크레딧 부족 (${a} 남음)`],
+    [/^This needs about (\d+) credits but the Runway account has (\d+)\. Add credits first; nothing was sent\.$/, (m, a, b) => `약 ${a}크레딧이 필요한데 Runway 계정에 ${b}크레딧만 있어요. 먼저 충전하세요. 아무것도 보내지 않았어요.`],
     [/^Make (\d+) pictures for about (\d+) credits\?$/, (m, a, b) => `사진 ${a}장을 만들까요? 약 ${b}크레딧이 들어요.`],
     [/^(\d+) of (\d+) judged$/, (m, a, b) => `${b}장 중 ${a}장 판정`],
     [/^(Check the set|Check again) · ~\$([\d.]+)$/, (m, a, b) => `${KO[a]} · 약 $${b}`],

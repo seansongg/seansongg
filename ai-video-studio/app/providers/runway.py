@@ -97,3 +97,17 @@ class RunwayProvider(Provider):
     async def cancel(self, task_id):
         async with self._client() as c:
             await c.delete(f"/v1/tasks/{task_id}")
+
+
+def credit_balance() -> int | None:
+    """Credits left on the Runway account, or None when there is no account or it can't be read. Free to ask."""
+    if not (RUNWAY["api_key"] or RUNWAY["key_from_proxy"]):
+        return None
+    key = RUNWAY["api_key"] or "key_injected_by_proxy"
+    try:
+        r = httpx.get(RUNWAY["base_url"] + "/v1/organization", timeout=15,
+                      headers={"Authorization": f"Bearer {key}", "X-Runway-Version": RUNWAY["version"]})
+        r.raise_for_status()
+        return int(r.json()["creditBalance"])
+    except Exception:  # noqa: BLE001 - unknown balance never blocks work
+        return None

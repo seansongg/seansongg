@@ -1063,6 +1063,7 @@ async def regenerate_scene(rid: str, key: str, count: int = 1) -> dict:
     if (f.get("_busy") or {}).get(key):
         raise ValueError("This picture is already being made.")
     count = max(1, min(4, int(count)))
+    _check_credits(count * SCENE_CREDITS)
     brand, _ = ACT["brand"]()
     refs = _scene_refs(f)
     jobs = [await ACT["images"](_scene_prompt(key, f, brand), refs=refs, aspect="1:1",
@@ -1121,6 +1122,13 @@ async def _collect_takes(rid: str, key: str, job_ids: list[str]) -> None:
 SCENE_CREDITS = 7
 
 
+def _check_credits(needed: float) -> None:
+    """Refuse a batch the account can't pay for, before anything is sent (a half-made batch wastes credits)."""
+    have = ACT["credits"]() if "credits" in ACT else None
+    if have is not None and have < needed:
+        raise ValueError(f"This needs about {needed:.0f} credits but the Runway account has {have}. Add credits first; nothing was sent.")
+
+
 def _plain_prompt(key: str, f: dict, brand: dict) -> str:
     """What a general tool would be asked: the step, the look and the product photo, nothing the studio learned."""
     name = f["product_name"].strip()
@@ -1143,6 +1151,7 @@ async def start_experiment(rid: str, keys: list[str], per_arm: int) -> dict:
     if not keys:
         raise ValueError("Pick at least one picture to test.")
     per_arm = max(1, min(4, int(per_arm)))
+    _check_credits(len(keys) * 2 * per_arm * SCENE_CREDITS)
     brand, _ = ACT["brand"]()
     jobs = []
     for k in keys:
