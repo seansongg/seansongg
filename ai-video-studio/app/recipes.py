@@ -758,45 +758,118 @@ def _film_job(run: dict) -> dict:
     return j
 
 
-def finish_quote(rid: str, script: str, music: bool) -> dict:
+def _brand_text_font() -> Path:
+    brand, _ = ACT["brand"]()
+    if brand.get("font_text"):
+        try:
+            return Path(assets.get(brand["font_text"])["path"])
+        except Exception:  # noqa: BLE001
+            pass
+    return Path(__file__).parent / "fonts" / "Jost-Regular.ttf"
+
+
+def _versions(script: str, versions: list[dict] | None) -> list[dict]:
+    """The main voiceover first, then each language version: [{key, lang, script}]."""
+    items = []
+    if (script or "").strip():
+        items.append({"key": "main", "lang": voice.lang_of(script), "script": script.strip()})
+    seen = {i["lang"] for i in items}
+    for v in (versions or [])[:5]:
+        lang, text = (v.get("lang") or "").strip(), (v.get("script") or "").strip()
+        if lang not in voice.LANGS:
+            raise ValueError(f"Unsupported language: {lang}.")
+        if text and lang not in seen:
+            items.append({"key": lang, "lang": lang, "script": text})
+            seen.add(lang)
+    return items
+
+
+def finish_quote(rid: str, script: str, music: bool, versions: list[dict] | None = None) -> dict:
     run = get_run(rid)
     film = _film_job(run)
     secs = media.probe(OUTPUTS / film["output_path"]).get("seconds") or 0
     brand, _ = ACT["brand"]()
-    spoken = voice.pronounce(script or "", brand.get("pronunciations"))
-    fit = voice.fit(script, secs) if (script or "").strip() else None
-    cr = ACT["audio_credits"]("tts", {"text": spoken}) if script and "audio_credits" in ACT else 0
-    mc = ACT["audio_credits"]("music", {"duration": max(5, round(secs))}) if music and "audio_credits" in ACT else 0
-    return {"seconds": round(secs, 1), "fit": fit, "spoken": spoken, "credits": round((cr or 0) + (mc or 0), 1)}
+    items = _versions(script, versions)
+    out, credits = [], 0.0
+    for it in items:
+        spoken = voice.pronounce(it["script"], brand.get("pronunciations"))
+        out.append({**it, "spoken": spoken, "fit": voice.fit(it["script"], secs, it["lang"])})
+        credits += (ACT["audio_credits"]("tts", {"text": spoken}) if "audio_credits" in ACT else 0) or 0
+    if music:
+        credits += (ACT["audio_credits"]("music", {"duration": max(5, round(secs))}) if "audio_credits" in ACT else 0) or 0
+    main = next((x for x in out if x["key"] == "main"), None)
+    return {"seconds": round(secs, 1), "fit": main["fit"] if main else None, "spoken": main["spoken"] if main else "",
+            "versions": [x for x in out if x["key"] != "main"], "credits": round(credits, 1)}
 
 
-async def finish_film(rid: str, script: str, voice_name: str, music: bool, captions: bool) -> dict:
-    """Voiceover (brand words said right, speed fitted), music under it, level to -14 LUFS, captions. Credits:
-    the voice and music only; mixing, levelling and captions are local."""
+async def finish_film(rid: str, script: str, voice_name: str, music: bool, captions: bool,
+                      versions: list[dict] | None = None) -> dict:
+    """Voiceover (brand words said right, speed fitted), music under it, level to -14 LUFS, captions, and the
+    same film in other languages. Credits: the voices and music only; mixing, level and captions are local."""
     script = (script or "").strip()
-    if not script and not music:
+    q = finish_quote(rid, script, music, versions)
+    items = [{"key": "main", "lang": voice.lang_of(script), "script": script, "fit": q["fit"]}] if script else []
+    items += [{k: v[k] for k in ("key", "lang", "script", "fit")} for v in q["versions"]]
+    if not items and not music:
         raise ValueError("Write a voiceover script or add music.")
-    q = finish_quote(rid, script, music)
-    if q["fit"] and q["fit"]["level"] == "warn":
-        raise ValueError(q["fit"]["text"])
+    bad = [it for it in items if it["fit"]["level"] == "warn"]
+    if bad:
+        raise ValueError((f"{voice.LANG_NAMES[bad[0]['lang']]}: " if bad[0]["key"] != "main" else "") + bad[0]["fit"]["text"])
     _check_credits(q["credits"])
     run = get_run(rid)
     f = run["fields"]
     jobs = {}
-    if script:
-        jobs["voice"] = (await ACT["audio"]("tts", text=script, voice=voice_name or "Serene",   # make_audio says brand words right
-                                             speed=q["fit"]["speed"], project_code=f.get("project_code", "")))["id"]
+    for it in items:      # make_audio says brand words right
+        jobs["voice:" + it["key"]] = (await ACT["audio"]("tts", text=it["script"], voice=voice_name or "Serene", speed=it["fit"]["speed"],
+                                                          language=it["lang"], project_code=f.get("project_code", "")))["id"]
     if music:
         jobs["music"] = (await ACT["audio"]("music", prompt=FINISH_MUSIC, duration=max(5, round(q["seconds"])), instrumental=True,
                                              project_code=f.get("project_code", "")))["id"]
+    if not items:
+        items = [{"key": "main", "lang": "en", "script": ""}]
     with _run_lock(rid):
         run = get_run(rid)
-        run["fields"]["_finish"] = {"status": "running", "jobs": jobs, "script": script, "captions": captions}
+        run["fields"]["_finish"] = {"status": "running", "jobs": jobs, "script": script, "captions": captions,
+                                    "items": [{k: it[k] for k in ("key", "lang", "script")} for it in items], "out": {}}
         _save(run)
     t = asyncio.create_task(_finish_film(rid))
     _tasks.add(t)
     t.add_done_callback(_tasks.discard)
     return get_run(rid)
+
+
+async def _finish_one(film: dict, it: dict, vjob: dict | None, mjob: dict | None, captions: bool) -> dict:
+    lead = 0.4
+    layers = []
+    if vjob:
+        layers.append({"asset": vjob["inputs"]["result_asset"]["id"], "kind": "voice", "volume": 1.0, "start": lead})
+    if mjob:
+        layers.append({"asset": mjob["inputs"]["result_asset"]["id"], "kind": "music", "volume": 0.35 if vjob else 0.8})
+    mix = await ACT["mix"](film["id"], layers, 0.0)
+    level_out = OUTPUTS / f"{mix['id']}_level.mp4"
+    level = await asyncio.to_thread(voice.normalise, OUTPUTS / mix["output_path"], level_out)
+    final, srt_name, checks = level_out, None, [voice.loudness_check(level)]
+    vsecs = media.probe(Path(assets.get(layers[0]["asset"])["path"])).get("seconds") or 0 if vjob else 0
+    if it["script"] and captions and vjob:
+        meta = media.probe(level_out)
+        cs = voice.cues(it["script"], lead, max(1.0, vsecs), lang=it["lang"])
+        srt_name = f"{mix['id']}.srt"
+        (OUTPUTS / srt_name).write_text(voice.srt(cs), encoding="utf-8")
+        font, note = voice.caption_font(it["script"], _brand_text_font(), it["lang"])
+        if note:
+            checks.append({"level": "info", "text": note})
+        capped = OUTPUTS / f"{mix['id']}_captions.mp4"
+        if font and await asyncio.to_thread(voice.burn, level_out, cs, capped, (meta.get("width") or 720, meta.get("height") or 1280), font):
+            final = capped
+            checks.append({"level": "ok", "text": f"Captions burned in ({len(cs)} lines), kept above the bottom bar; SRT file too."})
+        elif font:
+            checks.append({"level": "info", "text": "This computer's ffmpeg can't draw captions; the SRT file is ready to upload instead."})
+    if it["script"] and vjob:
+        over = lead + vsecs - (media.probe(final).get("seconds") or 0)
+        checks.append({"level": "ok" if over <= 0 else "warn",
+                       "text": f"The voice ends {abs(over):.1f} s before the film does." if over <= 0
+                       else f"The voice runs {over:.1f} s past the end of the film and is cut off: shorten the script."})
+    return {"lang": it["lang"], "mix": mix["id"], "file": final.name, "srt": srt_name, "level": level, "checks": checks}
 
 
 async def _finish_film(rid: str) -> None:
@@ -817,50 +890,17 @@ async def _finish_film(rid: str) -> None:
             waited += POLL
         bad = [k for k, j in js.items() if not j or j["status"] != "succeeded"]
         if bad:
-            return fail(f"The {' and '.join(bad)} didn't come through; nothing was changed.")
+            return fail("The " + " and ".join(k.replace("voice:main", "voice").replace("voice:", "voice in ") for k in bad)
+                        + " didn't come through; nothing was changed.")
         film = _film_job(run)
-        layers = []
-        lead = 0.4
-        if "voice" in js:
-            layers.append({"asset": js["voice"]["inputs"]["result_asset"]["id"], "kind": "voice", "volume": 1.0, "start": lead})
-        if "music" in js:
-            layers.append({"asset": js["music"]["inputs"]["result_asset"]["id"], "kind": "music", "volume": 0.35 if "voice" in js else 0.8})
-        mix = await ACT["mix"](film["id"], layers, 0.0)
-        src = OUTPUTS / mix["output_path"]
-        level_out = OUTPUTS / f"{mix['id']}_level.mp4"
-        level = await asyncio.to_thread(voice.normalise, src, level_out)
-        final, srt_name = level_out, None
-        checks = [voice.loudness_check(level)]
-        if fin["script"] and fin["captions"] and "voice" in js:
-            vsecs = media.probe(Path(assets.get(layers[0]["asset"])["path"])).get("seconds") or 0
-            meta = media.probe(level_out)
-            cs = voice.cues(fin["script"], lead, max(1.0, vsecs))
-            srt_name = f"{mix['id']}.srt"
-            (OUTPUTS / srt_name).write_text(voice.srt(cs), encoding="utf-8")
-            brand, _ = ACT["brand"]()
-            font = None
-            if brand.get("font_text"):
-                try:
-                    font = Path(assets.get(brand["font_text"])["path"])
-                except Exception:  # noqa: BLE001
-                    font = None
-            font = font or Path(__file__).parent / "fonts" / "Jost-Regular.ttf"
-            capped = OUTPUTS / f"{mix['id']}_captions.mp4"
-            if await asyncio.to_thread(voice.burn, level_out, cs, capped, (meta.get("width") or 720, meta.get("height") or 1280), font):
-                final = capped
-                checks.append({"level": "ok", "text": f"Captions burned in ({len(cs)} lines), kept above the bottom bar; SRT file too."})
-            else:
-                checks.append({"level": "info", "text": "This computer's ffmpeg can't draw captions; the SRT file is ready to upload instead."})
-        if fin["script"] and "voice" in js:
-            vsecs = media.probe(Path(assets.get(layers[0]["asset"])["path"])).get("seconds") or 0
-            fsecs = media.probe(final).get("seconds") or 0
-            over = lead + vsecs - fsecs
-            checks.append({"level": "ok" if over <= 0 else "warn",
-                           "text": f"The voice ends {abs(over):.1f} s before the film does." if over <= 0
-                           else f"The voice runs {over:.1f} s past the end of the film and is cut off: shorten the script."})
+        outs = {}
+        for it in fin["items"]:
+            outs[it["key"]] = await _finish_one(film, it, js.get("voice:" + it["key"]), js.get("music"), fin["captions"])
+        main = outs.get("main") or next(iter(outs.values()))
         with _run_lock(rid):
             run = get_run(rid)
-            run["fields"]["_finish"].update(status="done", mix=mix["id"], file=final.name, srt=srt_name, level=level, checks=checks)
+            run["fields"]["_finish"].update(status="done", out=outs, mix=main["mix"], file=main["file"], srt=main["srt"],
+                                            level=main["level"], checks=main["checks"])
             _save(run)
     except Exception as e:  # noqa: BLE001
         traceback.print_exc()
@@ -1492,7 +1532,10 @@ def get_run(rid: str) -> dict:
         if fin:
             d["finished"] = {**{k: fin.get(k) for k in ("status", "error", "checks", "level", "script")},
                              "url": f"/files/outputs/{fin['file']}" if fin.get("file") else None,
-                             "srt": f"/files/outputs/{fin['srt']}" if fin.get("srt") else None}
+                             "srt": f"/files/outputs/{fin['srt']}" if fin.get("srt") else None,
+                             "versions": [{"lang": v["lang"], "url": f"/files/outputs/{v['file']}",
+                                           "srt": f"/files/outputs/{v['srt']}" if v.get("srt") else None, "checks": v["checks"]}
+                                          for k, v in (fin.get("out") or {}).items() if k != "main"]}
         for sh in (d["fields"] or {}).get("_shots") or []:
             sh["key_url"] = assets.get(sh["key"])["url"] if sh.get("key") else None
             sh["take_urls"] = [{"asset": a_, "url": assets.get(a_)["url"], "review": review.get(a_)} for a_ in sh.get("takes", [])]

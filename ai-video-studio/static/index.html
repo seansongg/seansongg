@@ -506,6 +506,8 @@
       <div class="ap-row"><textarea id="sbScript" rows="3" maxlength="2000" placeholder="What the voice says over the film"></textarea>
         <div class="sb-fin-opts"><label>Voice<select id="sbVoice"></select></label><label class="switch"><input type="checkbox" id="sbMusic" checked><span>Music under the voice</span></label><label class="switch"><input type="checkbox" id="sbCaps" checked><span>Captions</span></label></div></div>
       <ul class="notes" id="sbFit"></ul>
+      <div class="sb-langs"><h4>Language versions</h4><ol id="sbVers"></ol>
+        <p class="inline gap"><select id="sbAddLang"></select><button type="button" class="btn ghost" id="sbAddV">Add a language</button><button type="button" class="btn ghost" id="sbTrans" hidden>Translate with Claude · ~$0.02</button></p></div>
       <p class="inline gap"><button type="button" class="btn" id="sbFinish">Finish the film</button><span class="sub" id="sbFinQ"></span></p>
       <div id="sbFinal"></div>
     </section>

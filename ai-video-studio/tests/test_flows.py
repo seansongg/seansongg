@@ -540,12 +540,23 @@ def test_finished_film_gets_voice_said_right_music_level_and_captions(client, ph
         fin = wait_until(lambda: (lambda x: x["finished"] if x.get("finished", {}).get("status") in ("done", "failed") else None)(
             client.get(f"/api/runs/{rid}").json()), 120)
         assert fin["status"] == "done", fin.get("error")
-        tts = store.get_job(recipes.get_run(rid)["fields"]["_finish"]["jobs"]["voice"])
+        tts = store.get_job(recipes.get_run(rid)["fields"]["_finish"]["jobs"]["voice:main"])
         assert tts["params"]["text"] == "Thorn and Vale keeps your key quiet." and tts["params"]["script"] == script
         assert fin["url"] and fin["srt"]
         srt = client.get(fin["srt"]).text
         assert "Thorne & Vale" in srt                                    # captions keep the written name
         assert any("LUFS" in c["text"] for c in fin["checks"])
+        # the same film in Korean: its own voice, captions in a font that has Hangul
+        r = client.post(f"/api/runs/{rid}/finish", json={"script": script, "music": False, "captions": True,
+                                                         "versions": [{"lang": "ko", "script": "차 키를 조용히 지켜요."}]})
+        assert r.status_code == 200, r.text
+        fin = wait_until(lambda: (lambda x: x["finished"] if x.get("finished", {}).get("status") in ("done", "failed") else None)(
+            client.get(f"/api/runs/{rid}").json()), 120)
+        assert fin["status"] == "done", fin.get("error")
+        ko = fin["versions"][0]
+        assert ko["lang"] == "ko" and ko["url"] and "차 키를" in client.get(ko["srt"]).text
+        assert store.get_job(recipes.get_run(rid)["fields"]["_finish"]["jobs"]["voice:ko"])["params"]["language"] == "ko"
+        assert not any("empty boxes" in c["text"] for c in ko["checks"]) or not any("burned" in c["text"] for c in ko["checks"])
     finally:
         if old is None:
             main.BRAND_FILE.unlink(missing_ok=True)

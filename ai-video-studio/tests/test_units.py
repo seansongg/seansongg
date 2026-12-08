@@ -290,3 +290,33 @@ def test_film_sound_is_levelled_to_minus_14_lufs(tmp_path):
     lv = voice.normalise(src, tmp_path / "level.mp4")
     assert lv["before"] < -30 and abs(lv["after"] + 14) <= 1.0 and lv["peak"] <= -0.5
     assert voice.loudness_check(lv)["level"] == "ok"
+
+
+def test_captions_never_draw_empty_boxes_for_korean():
+    """The bundled caption font has no Hangul: Korean captions would have been empty boxes (2026-12-08)."""
+    from app import voice
+    jost = Path(__file__).resolve().parent.parent / "app" / "fonts" / "Jost-Regular.ttf"
+    assert voice.covers(jost, "Your car key") and not voice.covers(jost, "차 키")
+    font, note = voice.caption_font("차 키를 안전하게.", jost)
+    assert font != jost and note                          # a Korean font, or no burn-in and only the SRT
+    if font:
+        assert voice.covers(font, "차 키를 안전하게.")
+    assert voice.caption_font("Your car key.", jost) == (jost, "")
+    ja = voice.cues("車のキーを、安全にオフラインへ。今夜から。", 0.4, 4.0)
+    assert all(len(l) <= 16 for c in ja for l in c[2].split("\n"))
+
+
+def test_translation_keeps_brand_names_and_drops_unasked_languages(monkeypatch):
+    import anthropic
+    from app import voice
+    seen = {}
+
+    class Msgs:
+        def create(self, **kw):
+            seen["prompt"] = kw["messages"][0]["content"]
+            body = {"versions": [{"lang": "ko", "script": "Thorne & Vale이 차 키를 지켜요."}, {"lang": "xx", "script": "?"}]}
+            return types.SimpleNamespace(content=[types.SimpleNamespace(type="text", text=json.dumps(body))], stop_reason="end_turn")
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: types.SimpleNamespace(beta=types.SimpleNamespace(messages=Msgs())))
+    out = voice.translate("Thorne & Vale keeps your key quiet.", ["ko"], 6, ["Thorne & Vale"])
+    assert out == [{"lang": "ko", "script": "Thorne & Vale이 차 키를 지켜요."}]
+    assert "Thorne & Vale" in seen["prompt"] and "Do not add claims" in seen["prompt"]

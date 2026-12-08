@@ -654,3 +654,8 @@ code.adname{font-size:11px;user-select:all}
 .sb-fin{border:1px solid var(--line);border-radius:12px;padding:12px}
 .sb-fin h3{margin:0 0 8px;font-size:14px}
 .sb-fin-opts{display:flex;flex-direction:column;gap:6px;min-width:200px}
+
+.sb-langs h4{margin:8px 0 4px;font-size:13px}
+#sbVers{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+#sbVers li{display:grid;grid-template-columns:90px 1fr;gap:4px 10px;align-items:start}
+#sbVers li .fit,#sbVers li .sb-rmv{grid-column:2}

@@ -1476,11 +1476,42 @@ def voice_fit(text: str, seconds: float):
     return {**voice.fit(text, seconds), "spoken": voice.pronounce(text, b.get("pronunciations"))}
 
 
+class TranslateReq(BaseModel):
+    text: str = Field(min_length=2, max_length=2000)
+    langs: list[str] = Field(min_length=1, max_length=5)
+    seconds: float = Field(15, ge=1, le=600)
+
+
+@app.post("/api/voice/translate")
+async def voice_translate(req: TranslateReq):
+    """Scripts in other languages written to be said in the same time (Claude, about $0.02)."""
+    if not picreview.available():
+        raise HTTPException(400, "Translation needs Claude: run `ant auth login` or set ANTHROPIC_API_KEY, then restart.")
+    keep = [a for a, _ in voice.parse_dict(brand().get("pronunciations"))] + [brand().get("name") or ""]
+    try:
+        out = await asyncio.to_thread(voice.translate, req.text, req.langs, req.seconds, [k for k in keep if k])
+    except (RuntimeError, ValueError) as e:
+        raise HTTPException(400, str(e))
+    return {"versions": [{**v, "fit": voice.fit(v["script"], req.seconds, v["lang"])} for v in out]}
+
+
+class VersionReq(BaseModel):
+    lang: str = Field(max_length=8)
+    script: str = Field("", max_length=2000)
+
+
 class FinishReq(BaseModel):
     script: str = Field("", max_length=2000)
     voice: str = "Serene"
     music: bool = True
     captions: bool = True
+    versions: list[VersionReq] = Field(default_factory=list, max_length=5)
+
+
+class QuoteReq(BaseModel):
+    script: str = Field("", max_length=2000)
+    music: bool = True
+    versions: list[VersionReq] = Field(default_factory=list, max_length=5)
 
 
 @app.get("/api/runs/{rid}/finish/quote")
@@ -1492,11 +1523,20 @@ def finish_quote(rid: str, script: str = "", music: bool = True):
         raise HTTPException(400, str(e))
 
 
+@app.post("/api/runs/{rid}/finish/quote")
+def finish_quote_versions(rid: str, req: QuoteReq):
+    _run_or_404(rid)
+    try:
+        return recipes.finish_quote(rid, req.script, req.music, [v.model_dump() for v in req.versions])
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 @app.post("/api/runs/{rid}/finish")
 async def finish(rid: str, req: FinishReq):
     _run_or_404(rid)
     try:
-        return await recipes.finish_film(rid, req.script, req.voice, req.music, req.captions)
+        return await recipes.finish_film(rid, req.script, req.voice, req.music, req.captions, [v.model_dump() for v in req.versions])
     except ValueError as e:
         raise HTTPException(400, str(e))
 

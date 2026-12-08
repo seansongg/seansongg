@@ -45,6 +45,8 @@ second plus pauses): it fits, needs a slightly faster read (up to 1.15x), or mus
 refused. Brand words are said as the brand kit says (written = said) while captions keep the written name.
 Music dips under the voice; the finished film is set to -14 LUFS / -1 dBTP in two passes and measured;
 captions are timed to the real voice, burned in with the brand text font above the bottom bar, plus SRT.
+Language versions (Korean, Japanese, Chinese, European languages) get their own timing rules, voice, captions
+and level; scripts can be translated by Claude to be said in the same time, brand names kept, no new claims.
 
 ## Ad results
 Batch ads are named for what they are (project, run, picture, headline, format), in ads.csv and as the image
@@ -93,3 +95,4 @@ once every picture is judged. Experiment pictures never go into a listing.
 | 2026-12-08 | First real ad batch: "Three layers of military-grade shielding" was held only for the layer count; "military-grade" itself passed | The claim check knew absolute and ranking words but not grade or test claims | "Military-grade", "lab-tested", "clinically", "Faraday-certified" now need a named standard and a report; the batch holds any ad that fails a check, with the reason |
 | 2026-12-08 | Ad batch without Claude: every ad used the small "photo above the words" layout, and marking the product on the real scenes did not change it | Listing scenes are square with the product filling 60-90% of the frame: no full-frame crop keeps the product whole and the words off it. The batch didn't say why | Products can be marked by hand (free; used before Claude). When a marked scene still can't fill the frame the batch says so and what kind of shot would (wider or taller, calm space above or below the product) |
 | 2026-12-08 | Found on an earlier Gen-4.5 clip ("slow cinematic push-in" on headphones): at 0.8 s the headphones collapse into one cup, at 1.0 s the shot cuts to a close-up. Nobody noticed at the time | Clips were never checked; a person had to watch every second | Motion check on every generated clip finds the jump at 1.0 s on its own and, with the product marked, the shape change at 0.8 s; the launch film notes any shot with a problem; tests cover morph, stretch, flicker and cut, and a clean clip stays quiet |
+| 2026-12-08 | Found before use: Korean captions would have been empty boxes | The bundled caption font (Jost) has no Hangul and nothing checked that the font could draw the script | Captions check the font has every letter; if not, a system font for that script is used (Apple SD Gothic Neo / Hiragino / PingFang on Mac, Noto CJK and others on Linux), or only the SRT is made with a note; test renders Korean and Japanese |

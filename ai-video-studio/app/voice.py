@@ -14,27 +14,59 @@ import re
 import subprocess
 from pathlib import Path
 
-HANGUL = re.compile(r"[가-힣]")
-RATE = {"en": 2.6, "ko": 5.6}          # words per second (English), syllables per second (Korean), calm ad read
+HANGUL = re.compile(r"[\uac00-\ud7a3]")
+KANA = re.compile(r"[぀-ヿ]")
+HAN = re.compile(r"[一-鿿]")
+WORD = re.compile(r"[A-Za-zÀ-ÿ0-9'’&]+")
+# what is counted, and how many per second in a calm ad read
+LANGS = {"en": ("words", 2.6), "ko": ("syllables", 5.6), "ja": ("characters", 7.0), "zh": ("characters", 4.8),
+         "es": ("words", 2.7), "fr": ("words", 2.7), "de": ("words", 2.3), "it": ("words", 2.7), "pt": ("words", 2.6)}
+LANG_NAMES = {"en": "English", "ko": "Korean", "ja": "Japanese", "zh": "Chinese", "es": "Spanish", "fr": "French",
+              "de": "German", "it": "Italian", "pt": "Portuguese"}
+LINE_CHARS = {"ko": 18, "ja": 16, "zh": 16}       # caption line length; Latin scripts 34
+CJK_FONTS = {   # system fonts that carry the script: macOS first, then common Linux ones
+    "ko": ["/System/Library/Fonts/AppleSDGothicNeo.ttc", "/System/Library/Fonts/Supplemental/AppleGothic.ttf",
+           "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
+           "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"],
+    "ja": ["/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc", "/System/Library/Fonts/Hiragino Sans GB.ttc",
+           "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf",
+           "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"],
+    "zh": ["/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/STHeiti Light.ttc",
+           "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"],
+}
 PAUSE = 0.28                           # seconds per sentence or comma break
 TARGET_LUFS, TARGET_TP = -14.0, -1.0
 FF = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y"]
 
 
 def lang_of(text: str) -> str:
-    return "ko" if len(HANGUL.findall(text)) > len(text) * 0.2 else "en"
+    if len(HANGUL.findall(text)) > len(text) * 0.2:
+        return "ko"
+    if KANA.search(text):
+        return "ja"
+    if len(HAN.findall(text)) > len(text) * 0.2:
+        return "zh"
+    return "en"
+
+
+def _units(text: str, lang: str) -> int:
+    kind = LANGS.get(lang, LANGS["en"])[0]
+    if kind == "syllables":
+        return len(HANGUL.findall(text)) + len(WORD.findall(HANGUL.sub(" ", text)))
+    if kind == "characters":
+        return len(KANA.findall(text)) + len(HAN.findall(text)) + len(WORD.findall(text))
+    return len(WORD.findall(text))
 
 
 def spoken_seconds(text: str, lang: str | None = None) -> float:
     lang = lang or lang_of(text)
-    units = len(HANGUL.findall(text)) if lang == "ko" else len(re.findall(r"[A-Za-z0-9'’&]+", text))
-    pauses = len(re.findall(r"[.!?,;:—…]+", text))
-    return round(units / RATE[lang] + pauses * PAUSE, 1)
+    pauses = len(re.findall(r"[.!?,;:—…。、！？，]+", text))
+    return round(_units(text, lang) / LANGS.get(lang, LANGS["en"])[1] + pauses * PAUSE, 1)
 
 
 def fit(text: str, seconds: float, lang: str | None = None, lead: float = 0.4, tail: float = 0.8) -> dict:
     """Does the script fit the film? Leaves a little air before the first word and after the last."""
-    lang = lang or lang_of(text)
+    lang = lang if lang in LANGS else lang_of(text)
     need = spoken_seconds(text, lang)
     room = max(0.5, seconds - lead - tail)
     speed = round(need / room, 2) if room else 9
@@ -45,8 +77,8 @@ def fit(text: str, seconds: float, lang: str | None = None, lead: float = 0.4, t
         out.update(speed=speed, level="check",
                    text=f"About {need:.1f} s to say for {room:.1f} s of room: read at {speed:.2f}x speed to fit, or trim a little.")
     else:
-        unit = "syllables" if lang == "ko" else "words"
-        n = len(HANGUL.findall(text)) if lang == "ko" else len(re.findall(r"[A-Za-z0-9'’&]+", text))
+        unit = LANGS[lang][0]
+        n = _units(text, lang)
         cut = max(1, round(n - n * room / need))
         out.update(level="warn", text=f"About {need:.1f} s to say but only {room:.1f} s of room: cut about {cut} {unit}, "
                                       "or make the film longer. Faster than 1.15x sounds rushed.")
@@ -70,13 +102,21 @@ def pronounce(text: str, lines: str | None) -> str:
     return text
 
 
-def cues(text: str, start: float, dur: float, max_chars: int = 34) -> list[tuple[float, float, str]]:
+def cues(text: str, start: float, dur: float, max_chars: int | None = None, lang: str | None = None) -> list[tuple[float, float, str]]:
     """Two-line caption cues timed across [start, start + dur] by length."""
-    words = text.split()
+    lang = lang or lang_of(text)
+    max_chars = max_chars or LINE_CHARS.get(lang, 34)
+    if lang in ("ja", "zh"):            # no spaces: break after punctuation, else by length
+        parts = [w for w in re.split(r"(?<=[。、！？，,.!?])", text.replace(" ", "")) if w]
+        words = [w[i:i + max_chars] for w in parts for i in range(0, len(w), max_chars)]
+        sep = ""
+    else:
+        words = text.split()
+        sep = " "
     chunks, cur = [], []
     for w in words:
-        trial = " ".join(cur + [w])
-        if cur and (len(trial) > max_chars * 2 or re.search(r"[.!?]$", cur[-1])):
+        trial = sep.join(cur + [w])
+        if cur and (len(trial) > max_chars * 2 or re.search(r"[.!?。！？]$", cur[-1])):
             chunks.append(cur)
             cur = [w]
         else:
@@ -85,10 +125,12 @@ def cues(text: str, start: float, dur: float, max_chars: int = 34) -> list[tuple
         chunks.append(cur)
     lines = []
     for c in chunks:                    # break into two balanced lines
-        s = " ".join(c)
-        if len(s) > max_chars:
-            best = min(range(1, len(c)), key=lambda k: abs(len(" ".join(c[:k])) - len(" ".join(c[k:]))))
-            s = " ".join(c[:best]) + "\n" + " ".join(c[best:])
+        s = sep.join(c)
+        if len(s) > max_chars and len(c) > 1:
+            best = min(range(1, len(c)), key=lambda k: abs(len(sep.join(c[:k])) - len(sep.join(c[k:]))))
+            s = sep.join(c[:best]) + "\n" + sep.join(c[best:])
+        elif len(s) > max_chars:
+            s = s[:len(s) // 2] + "\n" + s[len(s) // 2:]
         lines.append(s)
     total = sum(len(x) for x in lines) or 1
     out, t = [], start
@@ -147,6 +189,45 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         return False
 
 
+def covers(font: Path, text: str) -> bool:
+    """Does the font have a glyph for every letter of the text? (A missing glyph draws as an empty box.)"""
+    from PIL import Image, ImageDraw, ImageFont
+    try:
+        f = ImageFont.truetype(str(font), 40)
+    except Exception:  # noqa: BLE001
+        return False
+
+    def glyph(ch):
+        im = Image.new("L", (64, 64))
+        ImageDraw.Draw(im).text((8, 4), ch, font=f, fill=255)
+        return im.tobytes()
+    blank = glyph("￿")
+    for ch in {c for c in text if not c.isspace() and ord(c) > 0x2000}:
+        g = glyph(ch)
+        if g == blank or not any(g):
+            return False
+    return True
+
+
+def caption_font(text: str, preferred: Path | None, lang: str | None = None) -> tuple[Path | None, str]:
+    """The brand font when it has every letter; otherwise a system font for the script, and why."""
+    if preferred and covers(preferred, text):
+        return preferred, ""
+    lang = lang or lang_of(text)
+    name = LANG_NAMES.get(lang, lang)
+    for p in CJK_FONTS.get(lang, []):
+        if Path(p).exists():
+            return Path(p), f"The brand font has no {name} letters; captions use {Path(p).stem}."
+    if lang in CJK_FONTS:
+        import shutil
+        if shutil.which("fc-match"):
+            r = subprocess.run(["fc-match", "-f", "%{file}", f":lang={lang}"], capture_output=True, text=True)
+            if r.returncode == 0 and Path(r.stdout).exists():
+                return Path(r.stdout), f"The brand font has no {name} letters; captions use {Path(r.stdout).stem}."
+        return None, f"No font with {name} letters on this computer: captions would show empty boxes, so only the SRT file is made."
+    return preferred, ""
+
+
 def _esc(p: Path) -> str:
     return str(p).replace("\\", "/").replace(":", r"\:").replace("'", r"\'")
 
@@ -191,3 +272,43 @@ def loudness_check(level: dict) -> dict:
     return {"level": "ok" if ok else "warn",
             "text": f"Sound level {a} LUFS (target {TARGET_LUFS:.0f}), peak {level.get('peak')} dBTP." if ok
             else f"Sound level came out at {a} LUFS, peak {level.get('peak')} dBTP: platforms will turn it {'down' if (a or 0) > TARGET_LUFS else 'up'}."}
+
+
+TRANSLATE_SCHEMA = {
+    "type": "object",
+    "properties": {"versions": {"type": "array", "items": {
+        "type": "object", "properties": {"lang": {"type": "string"}, "script": {"type": "string"}},
+        "required": ["lang", "script"], "additionalProperties": False}}},
+    "required": ["versions"], "additionalProperties": False,
+}
+USD_PER_TRANSLATE = 0.02
+
+
+def translate(text: str, langs: list[str], seconds: float, keep: list[str] | None = None) -> list[dict]:
+    """Voiceover scripts in other languages (Claude), written to be said in about the same time, brand names kept."""
+    import os
+    import anthropic
+    from . import review
+    langs = [l for l in langs if l in LANGS][:5]
+    if not langs:
+        raise ValueError("Pick a language.")
+    names = ", ".join(f"{LANG_NAMES[l]} ({l})" for l in langs)
+    prompt = (f"Translate this advertising voiceover for a {seconds:.0f}-second film into {names}. Write it to be spoken "
+              "naturally by a native voice actor in about the same time as the original, as a local copywriter would, not "
+              "word for word. Keep brand and product names exactly as written"
+              + (f" ({', '.join(keep)})" if keep else "")
+              + ". Do not add claims, numbers or promises that are not in the original. Original:\n" + text)
+    client = anthropic.Anthropic(base_url=os.getenv("STUDIO_ANTHROPIC_BASE_URL", "https://api.anthropic.com"))
+    try:
+        resp = client.beta.messages.create(
+            model=review.MODEL, max_tokens=4000,
+            betas=["server-side-fallback-2026-07-01"], fallbacks="default",
+            output_config={"effort": "medium", "format": {"type": "json_schema", "schema": TRANSLATE_SCHEMA}},
+            messages=[{"role": "user", "content": prompt}],
+        )
+    except anthropic.APIError as e:
+        raise RuntimeError(f"Translation failed: {e}") from e
+    if resp.stop_reason == "refusal":
+        raise RuntimeError("The translator declined this script.")
+    data = json.loads(next((b.text for b in resp.content if b.type == "text"), "{}"))
+    return [v for v in data.get("versions", []) if v.get("lang") in langs and v.get("script", "").strip()]

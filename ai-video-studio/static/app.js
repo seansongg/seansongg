@@ -1948,6 +1948,8 @@ $('sbDlg').addEventListener('close', () => clearTimeout(sbTimer));
 function renderFinish(r) {
   $('sbFin').hidden = !(r.film && r.film.url);
   if ($('sbFin').hidden) return;
+  if (!$('sbAddLang').options.length) $('sbAddLang').innerHTML = Object.entries(LANG_L).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+  $('sbTrans').hidden = !S.cfg?.review_available;
   if (!$('sbVoice').options.length) {
     const voices = (S.cfg.providers.find(p => p.tasks.includes('tts') && p.available && p.id !== 'mock') || S.cfg.providers.find(p => p.tasks.includes('tts')))?.options?.tts?.voices || ['Serene'];
     $('sbVoice').innerHTML = voices.map(v => `<option ${v === 'Serene' ? 'selected' : ''}>${esc(v)}</option>`).join('');
@@ -1957,7 +1959,8 @@ function renderFinish(r) {
   $('sbFinal').innerHTML = !fin ? '' : fin.status === 'running' ? '<em>Making the voice and music, then mixing…</em>'
     : fin.status === 'failed' ? `<p class="err">${esc(fin.error || 'Failed')}</p>`
     : `<p class="inline gap"><a class="btn" href="${esc(fin.url)}" target="_blank" rel="noopener">Watch the finished film</a>${fin.srt ? `<a class="linkbtn" href="${esc(fin.srt)}" download>Captions (SRT)</a>` : ''}</p>
-       <ul class="notes">${(fin.checks || []).map(c => `<li class="n-${c.level === 'warn' ? 'warn' : c.level === 'ok' ? 'ok' : 'check'}"><b>${esc(LK_LEVEL[c.level] || 'Note')}</b>${esc(c.text)}</li>`).join('')}</ul>`;
+       <ul class="notes">${(fin.checks || []).map(c => `<li class="n-${c.level === 'warn' ? 'warn' : c.level === 'ok' ? 'ok' : 'check'}"><b>${esc(LK_LEVEL[c.level] || 'Note')}</b>${esc(c.text)}</li>`).join('')}</ul>`
+       + (fin.versions || []).map(v => `<p class="inline gap"><b>${esc(LANG_L[v.lang] || v.lang)}</b><a class="btn ghost" href="${esc(v.url)}" target="_blank" rel="noopener">Watch</a>${v.srt ? `<a class="linkbtn" href="${esc(v.srt)}" download>SRT</a>` : ''}<span class="sub">${esc((v.checks || []).filter(c => c.level !== 'ok').map(c => c.text).join(' '))}</span></p>`).join('');
   sbFitNow();
 }
 let sbFitT;
@@ -1967,11 +1970,12 @@ function sbFitNow() {
     if (!S.sb) return;
     const text = $('sbScript').value.trim(), music = $('sbMusic').checked;
     try {
-      const q = await api(`/api/runs/${S.sb.id}/finish/quote?script=${encodeURIComponent(text)}&music=${music}`);
+      const q = await post(`/api/runs/${S.sb.id}/finish/quote`, { script: text, music, versions: sbVersions() });
+      (q.versions || []).forEach(v => { const li = $('sbVers').querySelector(`li[data-lang="${v.lang}"] .fit`); if (li) li.innerHTML = `<b class="n-${v.fit.level}">${esc(LK_LEVEL[v.fit.level] || '')}</b> ${esc(v.fit.text)}`; });
       S.sbFinQ = q;
       $('sbFit').innerHTML = q.fit ? `<li class="n-${q.fit.level === 'warn' ? 'warn' : q.fit.level === 'ok' ? 'ok' : 'check'}"><b>${esc(LK_LEVEL[q.fit.level] || 'Note')}</b>${esc(q.fit.text)}</li>`
         + (q.spoken !== text && text ? `<li class="n-check"><b>Said as</b>${esc(q.spoken)}</li>` : '') : '';
-      $('sbFinish').disabled = (!text && !music) || q.fit?.level === 'warn';
+      $('sbFinish').disabled = (!text && !music) || q.fit?.level === 'warn' || (q.versions || []).some(v => v.fit.level === 'warn');
       $('sbFinQ').textContent = `~${Math.round(q.credits)} cr for the ${[text && 'voice', music && 'music'].filter(Boolean).join(' and ') || 'sound'}; mixing, level and captions are free.`;
     } catch (x) { $('sbFinQ').textContent = x.message; }
   }, 350);
@@ -1980,6 +1984,35 @@ $('sbScript').addEventListener('input', sbFitNow); $('sbMusic').onchange = sbFit
 $('sbFinish').onclick = () => {
   const q = S.sbFinQ;
   if (!confirm(`Make the voice${$('sbMusic').checked ? ' and music' : ''} for about ${Math.round(q?.credits || 0)} credits, then mix, level and caption the film?`)) return;
-  sbPost('/finish', { script: $('sbScript').value.trim(), voice: $('sbVoice').value, music: $('sbMusic').checked, captions: $('sbCaps').checked });
+  sbPost('/finish', { script: $('sbScript').value.trim(), voice: $('sbVoice').value, music: $('sbMusic').checked, captions: $('sbCaps').checked, versions: sbVersions() });
+};
+
+/* ---------- language versions of a finished film ---------- */
+const LANG_L = { ko: 'Korean', en: 'English', ja: 'Japanese', zh: 'Chinese', es: 'Spanish', fr: 'French', de: 'German', it: 'Italian', pt: 'Portuguese' };
+function sbVersions() {
+  return [...$('sbVers').querySelectorAll('li')].map(li => ({ lang: li.dataset.lang, script: li.querySelector('textarea').value.trim() })).filter(v => v.script);
+}
+function sbAddVersion(lang, text = '') {
+  if ($('sbVers').querySelector(`li[data-lang="${lang}"]`)) return;
+  const li = document.createElement('li'); li.dataset.lang = lang;
+  li.innerHTML = `<b>${esc(LANG_L[lang] || lang)}</b><textarea rows="2" maxlength="2000" placeholder="What the voice says in this language"></textarea><span class="fit sub"></span><button type="button" class="linkbtn sb-rmv">Remove</button>`;
+  li.querySelector('textarea').value = text;
+  $('sbVers').appendChild(li);
+}
+$('sbAddV').onclick = () => { sbAddVersion($('sbAddLang').value); sbFitNow(); };
+$('sbVers').addEventListener('input', sbFitNow);
+$('sbVers').addEventListener('click', e => { if (e.target.closest('.sb-rmv')) { e.target.closest('li').remove(); sbFitNow(); } });
+$('sbTrans').onclick = async () => {
+  const text = $('sbScript').value.trim(); if (!text) return;
+  const langs = [...$('sbVers').querySelectorAll('li')].map(li => li.dataset.lang);
+  if (!langs.length) { $('sbErr').textContent = 'Add the languages first.'; $('sbErr').hidden = false; return; }
+  if (!confirm(`Translate the script into ${langs.map(l => LANG_L[l]).join(', ')} with Claude for about $0.02?`)) return;
+  $('sbTrans').disabled = true;
+  try {
+    const r = await post('/api/voice/translate', { text, langs, seconds: S.sbFinQ?.seconds || 15 });
+    for (const v of r.versions) { const li = $('sbVers').querySelector(`li[data-lang="${v.lang}"] textarea`); if (li) li.value = v.script; }
+    sbFitNow();
+  } catch (x) { $('sbErr').textContent = x.message; $('sbErr').hidden = false; }
+  finally { $('sbTrans').disabled = false; }
 };
 }
