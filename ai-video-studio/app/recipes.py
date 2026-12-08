@@ -759,9 +759,10 @@ async def _collect_keyframes(rid: str, i: int, job_ids: list[str]) -> None:
         f = run["fields"]
         f.setdefault("_kbusy", {}).pop(str(i), None)
         sh = f["_shots"][i]
+        # every paid still is kept for the person to judge. Comparing with the shot's old still threw away 3 of 4
+        # good new stills (2026-12-08): shots in the same room differ by only 7-13 grey levels, under the copy limit
         for aid in got:
-            copy = sh.get("key") and await asyncio.to_thread(regions.near_copy, assets.get(aid)["path"], assets.get(sh["key"])["path"])
-            if not copy:
+            if aid not in sh["takes"]:
                 sh["takes"].append(aid)
                 await asyncio.to_thread(auto_mark, aid, f["product_photo"], f["product_name"].strip(), _auto_claude())
         if not got:

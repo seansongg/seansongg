@@ -465,7 +465,7 @@ def test_a_brand_kit_on_the_old_default_name_shows_the_new_product_name(client):
             main.BRAND_FILE.write_text(old)
 
 
-def test_storyboard_spends_video_only_on_approved_stills_and_joins_the_picked_clips(client, photos):
+def test_storyboard_spends_video_only_on_approved_stills_and_joins_the_picked_clips(client, photos, monkeypatch):
     """Keyframes first: an unapproved or failed still is never animated; every clip gets the motion check."""
     from app import review
     with __import__("pytest").raises(ValueError):
@@ -495,14 +495,16 @@ def test_storyboard_spends_video_only_on_approved_stills_and_joins_the_picked_cl
     assert client.get(f"/api/runs/{rid}/animate/quote").json()["shots"] == []   # shot 1 has clips: not again unless asked
     assert client.get(f"/api/runs/{rid}/animate/quote?shot=0").json()["shots"] == [1]
     # shot 2: a new still, approve it, animate, pick
+    before = len(client.get(f"/api/runs/{rid}").json()["fields"]["_shots"][1]["takes"])
+    monkeypatch.setattr(recipes.regions, "near_copy", lambda a, b, limit=15.0: True)   # looks like the old still
     keys = client.post(f"/api/runs/{rid}/shots/1/keyframes", json={"count": 1})
     assert keys.status_code == 200
     takes = wait_until(lambda: (lambda x: x if not (x["fields"].get("_kbusy") or {}).get("1") else None)(client.get(f"/api/runs/{rid}").json()))
+    # a paid still is never dropped, even when it looks like the old one: same-room shots differ little
+    # (3 of 4 real stills were thrown away as "near copies", 2026-12-08)
+    assert len(takes["fields"]["_shots"][1]["takes"]) == before + 1
     new = [t for t in takes["fields"]["_shots"][1]["takes"] if t != shots[1]["key"]]
-    if new:                                                                  # mock may echo the same picture: then it's dropped
-        client.post(f"/api/runs/{rid}/shots/1", json={"pick": new[0]})
-    else:
-        review.mark(shots[1]["key"], True, "ok")
+    client.post(f"/api/runs/{rid}/shots/1", json={"pick": new[-1]})
     assert client.post(f"/api/runs/{rid}/shots/1", json={"approve": True}).status_code == 200
     client.post(f"/api/runs/{rid}/animate", json={"takes": 1})
     run = wait_until(lambda: (lambda x: x if all(v["status"] == "done" for s in x["fields"]["_shots"] for v in s["videos"]) else None)(
