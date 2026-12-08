@@ -87,6 +87,7 @@
     'New picture · ~7 cr': '새 사진 · 약 7크레딧',
     'Making…': '만드는 중…',
     'Fix part': '부분 수정',
+    'A+ page preview (how it reads on Amazon; not for upload)': 'A+ 페이지 미리보기 (아마존에서 보이는 모습, 업로드용 아님)',
     'Amazon A+ content': '아마존 A+ 콘텐츠', '4 Basic modules: header, 3 features, highlights, description': '기본 모듈 4개: 헤더, 특징 3개, 하이라이트, 설명',
     "Clean A+ module images at Amazon's sizes (no text in the pictures, as Amazon asks) and a copy sheet for every text field, checked for character limits, claims Amazon rejects and facts that contradict your product card.":
       '아마존 규격의 A+ 모듈 이미지(아마존 권고대로 이미지 안에 글자 없음)와 모든 텍스트 칸의 문구표를 만들어요. 글자 수 제한, 아마존이 반려하는 표현, 제품 카드와 어긋나는 사실을 검사해요.',

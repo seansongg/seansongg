@@ -134,3 +134,77 @@ def copy_sheet(fields: dict, bullets: list[str], files: dict) -> str:
     lines += ["", "MODULE 4  Standard product description text", f"  Body: {g('aplus_description')}", "",
               "Image alt text: describe what each picture shows in plain words (no claims, no keywords stuffing)."]
     return "\n".join(lines) + "\n"
+
+
+def preview(st: listing.Style, imgs: dict, fields: dict, bullets: list[str], width: int = 970) -> Image.Image:
+    """Roughly how the modules read on Amazon's desktop page, stacked top to bottom, with the words where
+    Amazon shows them (next to or under the pictures). For checking only; never uploaded."""
+    from PIL import ImageDraw
+    g = lambda k: (fields.get(k) or "").strip()
+    pad, ink, muted = 24, (17, 17, 17), (86, 89, 89)
+    tf = st.font("text", 22)
+    hf = st.font("text", 30)
+    bf = st.font("light", 17)
+    probe = ImageDraw.Draw(Image.new("RGB", (10, 10)))
+    blocks = []
+
+    def text_block(lines_spec, w):
+        h = 0
+        for font, txt, _ in lines_spec:
+            if txt:
+                h += len(listing._wrap(probe, txt, font, w)) * int(font.size * 1.35) + 8
+        return h
+
+    # module 1: header image, then its headline and text under it
+    hdr = imgs["header"].resize((width, round(width * 600 / 970)), Image.LANCZOS)
+    spec = [(hf, g("aplus_header_headline"), ink), (tf, g("aplus_header_sub"), muted), (bf, g("aplus_header_body"), muted)]
+    blocks.append(("header", hdr, spec, text_block(spec, width - 2 * pad)))
+    # module 2: three tiles with title and text under each
+    tw = (width - 4 * pad) // 3
+    tiles = [imgs[f"tile{i}"].resize((tw, tw), Image.LANCZOS) for i in (1, 2, 3)]
+    specs = [[(tf, g(f"aplus_tile{i}_title"), ink), (bf, g(f"aplus_tile{i}_body"), muted)] for i in (1, 2, 3)]
+    blocks.append(("tiles", tiles, specs, max(text_block(s, tw) for s in specs) + tw))
+    # module 3: image left, headline, text and highlights right
+    hw = 300
+    spec3 = [(hf, g("aplus_hl_headline"), ink), (bf, g("aplus_hl_body"), muted)] + [(bf, "• " + b, ink) for b in bullets]
+    blocks.append(("highlight", imgs["highlight"].resize((hw, hw), Image.LANCZOS), spec3, max(hw, text_block(spec3, width - hw - 3 * pad))))
+    # module 4: description text
+    spec4 = [(bf, g("aplus_description"), ink)]
+    blocks.append(("desc", None, spec4, text_block(spec4, width - 2 * pad)))
+
+    head_h = 56
+    total = head_h + sum((b[1].height if b[0] == "header" else 0) + b[3] + 2 * pad for b in blocks) + pad
+    c = Image.new("RGB", (width, total), (255, 255, 255))
+    d = ImageDraw.Draw(c)
+    d.rectangle([0, 0, width, head_h - 1], fill=(240, 240, 238))
+    d.text((pad, head_h // 2), "From the brand (A+ preview, desktop; not for upload)", font=st.font("text", 18), fill=muted, anchor="lm")
+
+    def draw_spec(spec, x, y, w):
+        for font, txt, col in spec:
+            if not txt:
+                continue
+            for ln in listing._wrap(d, txt, font, w):
+                d.text((x, y), ln, font=font, fill=col)
+                y += int(font.size * 1.35)
+            y += 8
+        return y
+
+    y = head_h + pad
+    for kind, img, spec, th in blocks:
+        if kind == "header":
+            c.paste(img, (0, y))
+            y = draw_spec(spec, pad, y + img.height + 14, width - 2 * pad) + pad
+        elif kind == "tiles":
+            for i, (t, s) in enumerate(zip(img, spec)):
+                x = pad + i * (tw + pad)
+                c.paste(t, (x, y))
+                draw_spec(s, x, y + tw + 12, tw)
+            y += th + 2 * pad
+        elif kind == "highlight":
+            c.paste(img, (pad, y))
+            draw_spec(spec, pad * 2 + hw, y, width - hw - 3 * pad)
+            y += th + 2 * pad
+        else:
+            y = draw_spec(spec, pad, y, width - 2 * pad) + pad
+        d.line([(pad, y - pad // 2), (width - pad, y - pad // 2)], fill=(230, 230, 228))
+    return c.crop((0, 0, width, min(total, y + pad)))

@@ -154,9 +154,10 @@ def test_aplus_blocks_rejected_claims_and_ships_images_with_a_copy_sheet(client,
     copy = next(o for o in run["outputs"] if o.get("slot") == "copy")
     texts = " ".join(c["text"] for c in copy["checks"])
     assert "Best-selling" in texts and "Free shipping" in texts and "www." in texts and "limit is 100" in texts
-    assert "all show the product photo" in texts
+    assert "same picture appears in feature 1, feature 2, feature 3, highlights" in texts
     assert run["error"]                                            # a run Amazon would reject says so
     z = zipfile.ZipFile(io.BytesIO(client.get(f"/api/runs/{run['id']}/zip").content)).namelist()
     assert z[0] == "01_header.jpg" and z[-1].endswith("_copy.txt") and len(z) == 6
+    assert any(o.get("preview") for o in run["outputs"])          # page preview is made, but not put in the upload ZIP
     header = next(o for o in run["outputs"] if o.get("slot") == "header")
     assert Image.open(assets.get(header["asset"])["path"]).size == (1940, 1200)   # 970 x 600 at 2x

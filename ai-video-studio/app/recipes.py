@@ -509,7 +509,7 @@ def build_aplus(run: dict) -> None:
     }
     labels = {"header": "A+ header 970x600", "tile1": "A+ feature 1 (300x300)", "tile2": "A+ feature 2 (300x300)",
               "tile3": "A+ feature 3 (300x300)", "highlight": "A+ highlights image (300x300)"}
-    files, all_checks = {}, []
+    files, all_checks, made = {}, [], {}
     for n, slot in enumerate(APLUS_ORDER[:-1], 1):
         w, h = aplus.SIZES["header" if slot == "header" else "highlight" if slot == "highlight" else "tile"]
         w, h = w * aplus.SCALE, h * aplus.SCALE
@@ -517,6 +517,7 @@ def build_aplus(run: dict) -> None:
         if src is None and slot == "header":
             raise ValueError("Add a header photo (a wide scene works best).")
         img = aplus.fit(src, w, h) if src else aplus.product_tile(st, product, w, h)
+        made[slot] = img
         fd, tmp = tempfile.mkstemp(suffix=".jpg")
         os.close(fd)
         size = aplus.save_jpeg(img, Path(tmp))
@@ -526,12 +527,17 @@ def build_aplus(run: dict) -> None:
         run["outputs"] = [o for o in run["outputs"] if o.get("slot") != slot] + [
             {"label": labels[slot], "url": a["url"], "job": None, "slot": slot, "asset": a["id"], "checks": checks}]
         all_checks += [c for c in checks if c["level"] != "ok"]
-    used = [f.get(k) for k in ("aplus_header_photo", "aplus_tile1_photo", "aplus_tile2_photo", "aplus_tile3_photo") if f.get(k)]
-    if len(used) != len(set(used)):
-        all_checks.append({"level": "warn", "text": "The same photo is used in more than one module; shoppers see it twice."})
-    empty = [n for n, k in ((1, "aplus_tile1_photo"), (2, "aplus_tile2_photo"), (3, "aplus_tile3_photo")) if not f.get(k)]
-    if len(empty) > 1:
-        all_checks.append({"level": "warn", "text": f"Features {', '.join(map(str, empty))} all show the product photo; add a different photo to each."})
+    # every picture the page will show, with the product photo standing in for empty ones
+    shown = {k: f.get(k) or f["product_photo"] for k in ("aplus_header_photo", "aplus_tile1_photo", "aplus_tile2_photo",
+                                                          "aplus_tile3_photo", "aplus_highlight_photo")}
+    names = {"aplus_header_photo": "header", "aplus_tile1_photo": "feature 1", "aplus_tile2_photo": "feature 2",
+             "aplus_tile3_photo": "feature 3", "aplus_highlight_photo": "highlights"}
+    by = {}
+    for k, aid in shown.items():
+        by.setdefault(aid, []).append(names[k])
+    for aid, where in by.items():
+        if len(where) > 1:
+            all_checks.append({"level": "warn", "text": f"The same picture appears in {', '.join(where)}; shoppers see it twice. Use a different photo."})
     bullets = _lines(f.get("aplus_bullets"))
     copy_checks = aplus.copy_checks(f, bullets, lambda texts: products.fact_checks(texts, products.get(f.get("product_card"))))
     fd, tmp = tempfile.mkstemp(suffix=".txt")
@@ -541,8 +547,15 @@ def build_aplus(run: dict) -> None:
     run["outputs"] = [o for o in run["outputs"] if o.get("slot") != "copy"] + [
         {"label": "A+ copy sheet (paste into A+ Content Manager)", "url": a["url"], "job": None, "slot": "copy",
          "asset": a["id"], "checks": copy_checks + all_checks}]
+    pv = aplus.preview(st, made, f, bullets)
+    fd, tmp = tempfile.mkstemp(suffix=".jpg")
+    os.close(fd)
+    pv.save(tmp, quality=88)
+    a = assets.register(Path(tmp), origin=f"run:{run['id']}")
+    run["outputs"] = [o for o in run["outputs"] if not o.get("preview")] + [
+        {"label": "A+ page preview (how it reads on Amazon; not for upload)", "url": a["url"], "job": None, "preview": True, "asset": a["id"]}]
     rank = {k: i for i, k in enumerate(APLUS_ORDER)}
-    run["outputs"] = sorted(run["outputs"], key=lambda o: rank.get(o.get("slot"), 99))
+    run["outputs"] = sorted(run["outputs"], key=lambda o: -1 if o.get("preview") else rank.get(o.get("slot"), 99))
     _save(run)
 
 
