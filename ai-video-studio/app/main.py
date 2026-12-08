@@ -1525,6 +1525,7 @@ class FinishReq(BaseModel):
     captions: bool = True
     versions: list[VersionReq] = Field(default_factory=list, max_length=5)
     shapes: list[str] = Field(default_factory=lambda: ["1:1", "16:9"], max_length=4)
+    original: float | None = Field(None, ge=0, le=1)   # the video's own sound under the new one; None: decide
 
 
 class QuoteReq(BaseModel):
@@ -1556,9 +1557,37 @@ async def finish(rid: str, req: FinishReq):
     _run_or_404(rid)
     try:
         return await recipes.finish_film(rid, req.script, req.voice, req.music, req.captions, [v.model_dump() for v in req.versions],
-                                         req.shapes)
+                                         req.shapes, "run", req.original)
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+
+# finishing any finished video (a launch film, a social cut, a single clip)
+@app.get("/api/jobs/{jid}/finish")
+def job_finish_get(jid: str):
+    j = store.get_job(jid)
+    if not j:
+        raise HTTPException(404, "No such video.")
+    return {"job": jid, "url": f"/files/outputs/{j['output_path']}" if j.get("output_path") else None,
+            "finished": recipes.finished_view((j["inputs"] or {}).get("finish"))}
+
+
+@app.post("/api/jobs/{jid}/finish/quote")
+def job_finish_quote(jid: str, req: QuoteReq):
+    try:
+        return recipes.finish_quote(jid, req.script, req.music, [v.model_dump() for v in req.versions], "job")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/jobs/{jid}/finish")
+async def job_finish(jid: str, req: FinishReq):
+    try:
+        await recipes.finish_film(jid, req.script, req.voice, req.music, req.captions, [v.model_dump() for v in req.versions],
+                                  req.shapes, "job", req.original)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return job_finish_get(jid)
 
 
 # ---------- storyboard film ----------

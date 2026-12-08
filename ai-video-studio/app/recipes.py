@@ -827,25 +827,8 @@ def _versions(script: str, versions: list[dict] | None) -> list[dict]:
     return items
 
 
-def finish_quote(rid: str, script: str, music: bool, versions: list[dict] | None = None) -> dict:
-    run = get_run(rid)
-    film = _film_job(run)
-    secs = media.probe(OUTPUTS / film["output_path"]).get("seconds") or 0
-    brand, _ = ACT["brand"]()
-    items = _versions(script, versions)
-    out, credits = [], 0.0
-    for it in items:
-        spoken = voice.pronounce(it["script"], brand.get("pronunciations"))
-        out.append({**it, "spoken": spoken, "fit": voice.fit(it["script"], secs, it["lang"])})
-        credits += (ACT["audio_credits"]("tts", {"text": spoken}) if "audio_credits" in ACT else 0) or 0
-    if music:
-        credits += (ACT["audio_credits"]("music", {"duration": max(5, round(secs))}) if "audio_credits" in ACT else 0) or 0
-    main = next((x for x in out if x["key"] == "main"), None)
-    return {"seconds": round(secs, 1), "fit": main["fit"] if main else None, "spoken": main["spoken"] if main else "",
-            "versions": [x for x in out if x["key"] != "main"], "credits": round(credits, 1)}
-
-
 SHAPES = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080), "16:9": (1920, 1080)}
+_job_lock = threading.Lock()
 
 
 def _film_path(run: dict) -> list | None:
@@ -860,12 +843,95 @@ def _film_path(run: dict) -> list | None:
     return reframe.film_path(clips, 0.3)
 
 
+def _job_path(j: dict, depth: int = 0) -> list | None:
+    """The product's path through any video: a clip's own track, an edit's clips joined, or a mix's picture."""
+    if not j or depth > 4:
+        return None
+    if j["task_type"] in ("image_to_video", "text_to_video"):
+        tr = (j["inputs"].get("vcheck") or {}).get("track") or []
+        return [(x["t"], x["box"], x.get("prev")) for x in tr if x.get("box")] or None
+    if j["task_type"] == "sequence":
+        clips = []
+        for cid in j["params"].get("clips") or []:
+            c = store.get_job(cid)
+            if not c:
+                return None
+            clips.append({"seconds": media.probe(OUTPUTS / c["output_path"]).get("seconds") or 0,
+                          "track": (c["inputs"].get("vcheck") or {}).get("track")})
+        return reframe.film_path(clips, float(j["params"].get("crossfade") or 0))
+    if j["task_type"] == "mix":
+        return _job_path(store.get_job(j["params"].get("base")), depth + 1)
+    return None
+
+
+def _has_voice(j: dict, depth: int = 0) -> bool:
+    """Does this video already carry a voiceover (a mix with a voice layer, or a talking-head dub)?"""
+    if not j or depth > 4:
+        return False
+    if j["task_type"] == "mix":
+        return any(l.get("kind") == "voice" for l in j["params"].get("layers") or []) or _has_voice(store.get_job(j["params"].get("base")), depth + 1)
+    return j["task_type"] in ("dub", "performance")
+
+
+# A finishing target is a storyboard run ("run", id) or any finished video ("job", id).
+def _target_film(kind: str, tid: str) -> dict:
+    if kind == "run":
+        return _film_job(get_run(tid))
+    j = store.get_job(tid)
+    if not j or j["status"] != "succeeded" or not j.get("output_path") or not str(j["output_path"]).endswith(".mp4"):
+        raise ValueError("Pick a finished video.")
+    return j
+
+
+def _target_state(kind: str, tid: str) -> dict | None:
+    if kind == "run":
+        return (get_run(tid)["fields"] or {}).get("_finish")
+    return (store.get_job(tid)["inputs"] or {}).get("finish")
+
+
+def _set_target_state(kind: str, tid: str, fn) -> None:
+    if kind == "run":
+        with _run_lock(tid):
+            run = get_run(tid)
+            fn(run["fields"])
+            _save(run)
+        return
+    with _job_lock:
+        j = store.get_job(tid)
+        inp = dict(j["inputs"] or {})
+        fn(inp)
+        store.update_job(tid, inputs=json.dumps(inp))
+
+
+def finish_quote(rid: str, script: str, music: bool, versions: list[dict] | None = None, kind: str = "run") -> dict:
+    film = _target_film(kind, rid)
+    secs = media.probe(OUTPUTS / film["output_path"]).get("seconds") or 0
+    brand, _ = ACT["brand"]()
+    items = _versions(script, versions)
+    out, credits = [], 0.0
+    for it in items:
+        spoken = voice.pronounce(it["script"], brand.get("pronunciations"))
+        out.append({**it, "spoken": spoken, "fit": voice.fit(it["script"], secs, it["lang"])})
+        credits += (ACT["audio_credits"]("tts", {"text": spoken}) if "audio_credits" in ACT else 0) or 0
+    if music:
+        credits += (ACT["audio_credits"]("music", {"duration": max(5, round(secs))}) if "audio_credits" in ACT else 0) or 0
+    main = next((x for x in out if x["key"] == "main"), None)
+    has_voice = _has_voice(film)
+    has_sound = bool(media.probe(OUTPUTS / film["output_path"]).get("has_audio"))
+    return {"seconds": round(secs, 1), "fit": main["fit"] if main else None, "spoken": main["spoken"] if main else "",
+            "versions": [x for x in out if x["key"] != "main"], "credits": round(credits, 1),
+            "has_sound": has_sound, "has_voice": has_voice,
+            "sound_note": ("This video already has a voiceover: remove its sound so two voices don't talk at once." if has_voice
+                           else "")}
+
+
 async def finish_film(rid: str, script: str, voice_name: str, music: bool, captions: bool,
-                      versions: list[dict] | None = None, shapes: list[str] | None = None) -> dict:
-    """Voiceover (brand words said right, speed fitted), music under it, level to -14 LUFS, captions, and the
-    same film in other languages. Credits: the voices and music only; mixing, level and captions are local."""
+                      versions: list[dict] | None = None, shapes: list[str] | None = None, kind: str = "run",
+                      original: float | None = None) -> dict:
+    """Voiceover (brand words said right, speed fitted), music under it, level to -14 LUFS, captions, the same
+    film in other languages and other shapes. Credits: the voices and music only; the rest is local."""
     script = (script or "").strip()
-    q = finish_quote(rid, script, music, versions)
+    q = finish_quote(rid, script, music, versions, kind)
     items = [{"key": "main", "lang": voice.lang_of(script), "script": script, "fit": q["fit"]}] if script else []
     items += [{k: v[k] for k in ("key", "lang", "script", "fit")} for v in q["versions"]]
     if not items and not music:
@@ -873,39 +939,42 @@ async def finish_film(rid: str, script: str, voice_name: str, music: bool, capti
     bad = [it for it in items if it["fit"]["level"] == "warn"]
     if bad:
         raise ValueError((f"{voice.LANG_NAMES[bad[0]['lang']]}: " if bad[0]["key"] != "main" else "") + bad[0]["fit"]["text"])
+    if original is None:
+        original = 0.0 if kind == "run" or q["has_voice"] else 0.3
+    if items and q["has_voice"] and original > 0:
+        raise ValueError(q["sound_note"])
     _check_credits(q["credits"])
-    run = get_run(rid)
-    f = run["fields"]
+    film = _target_film(kind, rid)
+    code = film.get("project_code") or ""
     jobs = {}
     for it in items:      # make_audio says brand words right
         jobs["voice:" + it["key"]] = (await ACT["audio"]("tts", text=it["script"], voice=voice_name or "Serene", speed=it["fit"]["speed"],
-                                                          language=it["lang"], project_code=f.get("project_code", "")))["id"]
+                                                          language=it["lang"], project_code=code))["id"]
     if music:
         jobs["music"] = (await ACT["audio"]("music", prompt=FINISH_MUSIC, duration=max(5, round(q["seconds"])), instrumental=True,
-                                             project_code=f.get("project_code", "")))["id"]
+                                             project_code=code))["id"]
     if not items:
         items = [{"key": "main", "lang": "en", "script": ""}]
-    with _run_lock(rid):
-        run = get_run(rid)
-        run["fields"]["_finish"] = {"status": "running", "jobs": jobs, "script": script, "captions": captions,
-                                    "shapes": [x for x in (shapes or []) if x in SHAPES],
-                                    "items": [{k: it[k] for k in ("key", "lang", "script")} for it in items], "out": {}}
-        _save(run)
-    t = asyncio.create_task(_finish_film(rid))
+    state = {"status": "running", "jobs": jobs, "script": script, "captions": captions, "original": original,
+             "shapes": [x for x in (shapes or []) if x in SHAPES],
+             "items": [{k: it[k] for k in ("key", "lang", "script")} for it in items], "out": {}}
+    key = "_finish" if kind == "run" else "finish"
+    _set_target_state(kind, rid, lambda d: d.__setitem__(key, state))
+    t = asyncio.create_task(_finish_film(rid, kind))
     _tasks.add(t)
     t.add_done_callback(_tasks.discard)
-    return get_run(rid)
+    return get_run(rid) if kind == "run" else store.get_job(rid)
 
 
 async def _finish_one(film: dict, it: dict, vjob: dict | None, mjob: dict | None, captions: bool,
-                      shapes: list[str] | None = None, path: list | None = None) -> dict:
+                      shapes: list[str] | None = None, path: list | None = None, original: float = 0.0) -> dict:
     lead = 0.4
     layers = []
     if vjob:
         layers.append({"asset": vjob["inputs"]["result_asset"]["id"], "kind": "voice", "volume": 1.0, "start": lead})
     if mjob:
         layers.append({"asset": mjob["inputs"]["result_asset"]["id"], "kind": "music", "volume": 0.35 if vjob else 0.8})
-    mix = await ACT["mix"](film["id"], layers, 0.0)
+    mix = await ACT["mix"](film["id"], layers, original)
     level_out = OUTPUTS / f"{mix['id']}_level.mp4"
     level = await asyncio.to_thread(voice.normalise, OUTPUTS / mix["output_path"], level_out)
     final, srt_name, checks = level_out, None, [voice.loudness_check(level)]
@@ -949,15 +1018,13 @@ async def _finish_one(film: dict, it: dict, vjob: dict | None, mjob: dict | None
             "shapes": made}
 
 
-async def _finish_film(rid: str) -> None:
+async def _finish_film(rid: str, kind: str = "run") -> None:
+    key = "_finish" if kind == "run" else "finish"
+
     def fail(msg):
-        with _run_lock(rid):
-            run = get_run(rid)
-            run["fields"]["_finish"].update(status="failed", error=msg[:300])
-            _save(run)
+        _set_target_state(kind, rid, lambda d: d[key].update(status="failed", error=msg[:300]))
     try:
-        run = get_run(rid)
-        fin = run["fields"]["_finish"]
+        fin = _target_state(kind, rid)
         waited = 0
         while waited < 1800:
             js = {k: store.get_job(v) for k, v in fin["jobs"].items()}
@@ -969,21 +1036,33 @@ async def _finish_film(rid: str) -> None:
         if bad:
             return fail("The " + " and ".join(k.replace("voice:main", "voice").replace("voice:", "voice in ") for k in bad)
                         + " didn't come through; nothing was changed.")
-        film = _film_job(run)
-        path = await asyncio.to_thread(_film_path, run) if fin.get("shapes") else None
+        film = _target_film(kind, rid)
+        path = None
+        if fin.get("shapes"):
+            path = await asyncio.to_thread(_film_path, get_run(rid)) if kind == "run" else await asyncio.to_thread(_job_path, film)
         outs = {}
         for it in fin["items"]:
             outs[it["key"]] = await _finish_one(film, it, js.get("voice:" + it["key"]), js.get("music"), fin["captions"],
-                                                fin.get("shapes"), path)
+                                                fin.get("shapes"), path, fin.get("original", 0.0))
         main = outs.get("main") or next(iter(outs.values()))
-        with _run_lock(rid):
-            run = get_run(rid)
-            run["fields"]["_finish"].update(status="done", out=outs, mix=main["mix"], file=main["file"], srt=main["srt"],
-                                            level=main["level"], checks=main["checks"])
-            _save(run)
+        _set_target_state(kind, rid, lambda d: d[key].update(status="done", out=outs, mix=main["mix"], file=main["file"],
+                                                             srt=main["srt"], level=main["level"], checks=main["checks"]))
     except Exception as e:  # noqa: BLE001
         traceback.print_exc()
         fail(str(e))
+
+
+def finished_view(fin: dict | None) -> dict | None:
+    """What a person sees of a finish: the film, its captions, shapes and language versions."""
+    if not fin:
+        return None
+    u = lambda f: f"/files/outputs/{f}" if f else None
+    return {**{k: fin.get(k) for k in ("status", "error", "checks", "level", "script")},
+            "url": u(fin.get("file")), "srt": u(fin.get("srt")),
+            "shapes": {k: {**v, "url": u(v["file"])} for k, v in ((fin.get("out") or {}).get("main") or {}).get("shapes", {}).items()},
+            "versions": [{"lang": v["lang"], "url": u(v["file"]), "srt": u(v.get("srt")), "checks": v["checks"],
+                          "shapes": {k: {**x, "url": u(x["file"])} for k, x in v.get("shapes", {}).items()}}
+                         for k, v in (fin.get("out") or {}).items() if k != "main"]}
 
 
 # ---------------------------------------------------------------- ad batch
@@ -1612,15 +1691,7 @@ def get_run(rid: str) -> dict:
                      if fj else None)
         fin = (d["fields"] or {}).get("_finish")
         if fin:
-            d["finished"] = {**{k: fin.get(k) for k in ("status", "error", "checks", "level", "script")},
-                             "url": f"/files/outputs/{fin['file']}" if fin.get("file") else None,
-                             "srt": f"/files/outputs/{fin['srt']}" if fin.get("srt") else None,
-                             "shapes": {k: {**v, "url": f"/files/outputs/{v['file']}"} for k, v in
-                                        ((fin.get("out") or {}).get("main") or {}).get("shapes", {}).items()},
-                             "versions": [{"lang": v["lang"], "url": f"/files/outputs/{v['file']}",
-                                           "shapes": {k: {**x, "url": f"/files/outputs/{x['file']}"} for k, x in v.get("shapes", {}).items()},
-                                           "srt": f"/files/outputs/{v['srt']}" if v.get("srt") else None, "checks": v["checks"]}
-                                          for k, v in (fin.get("out") or {}).items() if k != "main"]}
+            d["finished"] = finished_view(fin)
         try:
             model = ACT["video_model"]() if "video_model" in ACT else ""
             table = motion_stats.stats()

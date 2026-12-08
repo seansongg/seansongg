@@ -647,3 +647,32 @@ def test_stills_get_the_product_found_by_claude_when_the_local_match_isnt_sure(c
     client.post(f"/api/assets/{sh['key']}/box", json={"box": [0.1, 0.1, 0.4, 0.4]})
     recipes.auto_mark(sh["key"], photos["product"]["id"], "grey key box", True)
     assert review.marked_box(sh["key"]) == (0.1, 0.1, 0.4, 0.4) and review.box_source(sh["key"]) == "person"
+
+
+def test_any_video_can_be_finished_and_two_voices_never_stack(client, photos):
+    """Finishing reaches every template's video, not just the storyboard; a video that already speaks gets its
+    sound removed under a new voice instead of two voices at once."""
+    r = client.post("/api/generate", json={"prompt": "Slow push-in on the box", "image": photos["product"]["id"], "duration": 5})
+    clip = (r.json()[0] if isinstance(r.json(), list) else r.json())["id"]
+    wait_until(lambda: (lambda x: x if x["status"] == "succeeded" else None)(client.get(f"/api/jobs/{clip}").json()), 120)
+    tts = client.post("/api/audio", json={"kind": "tts", "text": "An old line.", "voice": "Serene"}).json()
+    tts = (tts[0] if isinstance(tts, list) else tts)["id"]
+    t = wait_until(lambda: (lambda x: x if x["status"] == "succeeded" else None)(client.get(f"/api/jobs/{tts}").json()), 120)
+    mix = client.post(f"/api/jobs/{clip}/mix", json={"layers": [{"asset": t["inputs"]["result_asset"]["id"], "kind": "voice"}]}).json()
+    mid = mix["id"]
+    q = client.post(f"/api/jobs/{mid}/finish/quote", json={"script": "Keep your key quiet."}).json()
+    assert q["has_voice"] and "already has a voiceover" in q["sound_note"]
+    bad = client.post(f"/api/jobs/{mid}/finish", json={"script": "Keep your key quiet.", "original": 0.3})
+    assert bad.status_code == 400 and "already has a voiceover" in bad.json()["detail"]
+    ok = client.post(f"/api/jobs/{mid}/finish", json={"script": "Keep your key quiet.", "music": True, "shapes": ["1:1"]})
+    assert ok.status_code == 200, ok.text
+    fin = wait_until(lambda: (lambda x: x["finished"] if (x.get("finished") or {}).get("status") in ("done", "failed") else None)(
+        client.get(f"/api/jobs/{mid}/finish").json()), 120)
+    assert fin["status"] == "done", fin.get("error")
+    assert store.get_job(mid)["inputs"]["finish"]["original"] == 0.0 and fin["url"] and "1:1" in fin["shapes"]
+    # a plain clip: music only, its own sound kept quietly under
+    ok = client.post(f"/api/jobs/{clip}/finish", json={"script": "", "music": True, "shapes": []})
+    assert ok.status_code == 200, ok.text
+    fin = wait_until(lambda: (lambda x: x["finished"] if (x.get("finished") or {}).get("status") in ("done", "failed") else None)(
+        client.get(f"/api/jobs/{clip}/finish").json()), 120)
+    assert fin["status"] == "done" and store.get_job(clip)["inputs"]["finish"]["original"] == 0.3

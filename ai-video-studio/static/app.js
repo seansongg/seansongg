@@ -2038,4 +2038,78 @@ function shapeLinks(shapes, inline) {
   const items = e.map(([k, v]) => `<a class="linkbtn" href="${esc(v.url)}" target="_blank" rel="noopener" title="${esc(v.why)}">${esc(k)}</a>${inline ? '' : ` <small class="sub">${esc(v.mode === 'follow' ? 'follows the product' : v.mode === 'fill' ? 'whole picture on a blurred fill' : 'as made')}</small>`}`);
   return inline ? items.join(' ') : `<ul class="notes">${e.map(([k, v], n) => `<li class="n-${v.mode === 'fill' ? 'check' : 'ok'}"><b>${esc(k)}</b>${items[n]} · ${esc(v.why)}</li>`).join('')}</ul>`;
 }
+
+/* ---------- finish any video: voice, captions, languages, shapes ---------- */
+let finTimer, finFitT;
+$('finOpen').onclick = () => { const j = S.jobs.find(x => x.id === S.sel); if (j) openFinish(j.id); };
+async function openFinish(jid) {
+  S.fin = await api(`/api/jobs/${jid}/finish`);
+  $('finErr').hidden = true; $('finVid').src = S.fin.url || '';
+  if (!$('finVoice').options.length) {
+    const voices = (S.cfg.providers.find(p => p.tasks.includes('tts') && p.available && p.id !== 'mock') || S.cfg.providers.find(p => p.tasks.includes('tts')))?.options?.tts?.voices || ['Serene'];
+    $('finVoice').innerHTML = voices.map(v => `<option ${v === 'Serene' ? 'selected' : ''}>${esc(v)}</option>`).join('');
+    $('finAddLang').innerHTML = Object.entries(LANG_L).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+  }
+  $('finTrans').hidden = !S.cfg?.review_available;
+  $('finVers').innerHTML = ''; $('finScript').value = S.fin.finished?.script || '';
+  renderFinOut(); finFit(); $('finDlg').showModal();
+}
+const finVersions = () => [...$('finVers').querySelectorAll('li')].map(li => ({ lang: li.dataset.lang, script: li.querySelector('textarea').value.trim() })).filter(v => v.script);
+function finFit() {
+  clearTimeout(finFitT);
+  finFitT = setTimeout(async () => {
+    const text = $('finScript').value.trim(), music = $('finMusic').checked;
+    try {
+      const q = await post(`/api/jobs/${S.fin.job}/finish/quote`, { script: text, music, versions: finVersions() });
+      S.finQ = q;
+      const line = (lv, t) => `<li class="n-${lv === 'warn' ? 'warn' : lv === 'ok' ? 'ok' : 'check'}"><b>${esc(LK_LEVEL[lv] || 'Note')}</b>${esc(t)}</li>`;
+      $('finFit').innerHTML = (q.fit ? line(q.fit.level, q.fit.text) : '') + (q.spoken && q.spoken !== text ? line('check', 'Said as: ' + q.spoken) : '')
+        + (q.sound_note ? line('warn', q.sound_note) : '');
+      (q.versions || []).forEach(v => { const f = $('finVers').querySelector(`li[data-lang="${v.lang}"] .fit`); if (f) f.textContent = v.fit.text; });
+      $('finGo').disabled = (!text && !music) || q.fit?.level === 'warn' || (q.versions || []).some(v => v.fit.level === 'warn');
+      $('finQ').textContent = `~${Math.round(q.credits)} cr for the ${[text && 'voice', music && 'music'].filter(Boolean).join(' and ') || 'sound'}; mixing, level and captions are free.`;
+    } catch (x) { $('finQ').textContent = x.message; }
+  }, 350);
+}
+function renderFinOut() {
+  const fin = S.fin.finished;
+  const line = c => `<li class="n-${c.level === 'warn' ? 'warn' : c.level === 'ok' ? 'ok' : 'check'}"><b>${esc(LK_LEVEL[c.level] || 'Note')}</b>${esc(c.text)}</li>`;
+  $('finOut').innerHTML = !fin ? '' : fin.status === 'running' ? '<em>Making the voice and music, then mixing…</em>'
+    : fin.status === 'failed' ? `<p class="err">${esc(fin.error || 'Failed')}</p>`
+    : `<p class="inline gap"><a class="btn" href="${esc(fin.url)}" target="_blank" rel="noopener">Watch the finished video</a>${fin.srt ? `<a class="linkbtn" href="${esc(fin.srt)}" download>Captions (SRT)</a>` : ''}</p>
+       ${shapeLinks(fin.shapes)}<ul class="notes">${(fin.checks || []).map(line).join('')}</ul>`
+       + (fin.versions || []).map(v => `<p class="inline gap"><b>${esc(LANG_L[v.lang] || v.lang)}</b><a class="btn ghost" href="${esc(v.url)}" target="_blank" rel="noopener">Watch</a>${v.srt ? `<a class="linkbtn" href="${esc(v.srt)}" download>SRT</a>` : ''}${shapeLinks(v.shapes, true)}</p>`).join('');
+  clearTimeout(finTimer);
+  if (fin?.status === 'running' && $('finDlg').open !== false) finTimer = setTimeout(async () => { try { S.fin = await api(`/api/jobs/${S.fin.job}/finish`); renderFinOut(); } catch {} }, 3000);
+}
+$('finScript').addEventListener('input', finFit); $('finMusic').onchange = finFit;
+$('finVers').addEventListener('input', finFit);
+$('finVers').addEventListener('click', e => { if (e.target.closest('.sb-rmv')) { e.target.closest('li').remove(); finFit(); } });
+$('finAddV').onclick = () => {
+  const lang = $('finAddLang').value; if ($('finVers').querySelector(`li[data-lang="${lang}"]`)) return;
+  const li = document.createElement('li'); li.dataset.lang = lang;
+  li.innerHTML = `<b>${esc(LANG_L[lang] || lang)}</b><textarea rows="2" maxlength="2000" placeholder="What the voice says in this language"></textarea><span class="fit sub"></span><button type="button" class="linkbtn sb-rmv">Remove</button>`;
+  $('finVers').appendChild(li); finFit();
+};
+$('finTrans').onclick = async () => {
+  const text = $('finScript').value.trim(); const langs = [...$('finVers').querySelectorAll('li')].map(li => li.dataset.lang);
+  if (!text || !langs.length) { $('finErr').textContent = 'Add the languages first.'; $('finErr').hidden = false; return; }
+  if (!confirm(`Translate the script into ${langs.map(l => LANG_L[l]).join(', ')} with Claude for about $0.02?`)) return;
+  try { const r = await post('/api/voice/translate', { text, langs, seconds: S.finQ?.seconds || 15 });
+    for (const v of r.versions) { const t = $('finVers').querySelector(`li[data-lang="${v.lang}"] textarea`); if (t) t.value = v.script; } finFit();
+  } catch (x) { $('finErr').textContent = x.message; $('finErr').hidden = false; }
+};
+$('finGo').onclick = async () => {
+  const q = S.finQ;
+  if (!confirm(`Make the voice${$('finMusic').checked ? ' and music' : ''} for about ${Math.round(q?.credits || 0)} credits, then mix, level and caption the film?`)) return;
+  $('finErr').hidden = true;
+  const orig = $('finOrig').value;
+  try {
+    S.fin = await post(`/api/jobs/${S.fin.job}/finish`, { script: $('finScript').value.trim(), voice: $('finVoice').value, music: $('finMusic').checked,
+      captions: $('finCaps').checked, versions: finVersions(), shapes: [...document.querySelectorAll('.fin-shapes input:checked')].map(x => x.value),
+      original: orig === '' ? null : Number(orig) });
+    renderFinOut();
+  } catch (x) { $('finErr').textContent = x.message; $('finErr').hidden = false; }
+};
+$('finDlg').addEventListener('close', () => clearTimeout(finTimer));
 }

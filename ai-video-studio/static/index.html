@@ -299,6 +299,7 @@
       <button type="button" class="btn ghost" data-panel="soundPanel">Sound</button>
       <button type="button" class="btn ghost" data-panel="upPanel">Upscale</button>
       <button type="button" class="btn ghost" data-panel="deliverPanel">Deliver</button>
+      <button type="button" class="btn" id="finOpen">Finish: voice, captions, languages, shapes</button>
       <button type="button" class="btn ghost" id="addToEdit">Add to edit</button>
       <button type="button" class="btn ghost addBoard">Add to board</button>
       <a class="btn ghost" id="dlLink" download>Download</a>
@@ -495,6 +496,25 @@
   <h3>Reported</h3><ul class="les-list" id="lesReported"></ul>
   <h3>Built in</h3><ul class="les-list" id="lesBuiltin"></ul>
   <form method="dialog" class="inline gap"><button class="btn ghost">Close</button></form>
+</dialog>
+
+<dialog id="finDlg" class="full take-dlg" aria-labelledby="finTitle">
+  <div class="q-wrap">
+    <header class="inline gap"><div><h2 id="finTitle">Finish the video</h2><p class="sub">Voiceover with brand words said right, music under it, the sound set to the level platforms play at, captions, other languages and other shapes. Only the voices and music cost credits.</p></div><form method="dialog"><button class="btn ghost">Close</button></form></header>
+    <p class="err" id="finErr" hidden></p>
+    <div class="ap-row"><video id="finVid" muted controls playsinline style="max-height:240px;border-radius:8px"></video>
+      <textarea id="finScript" rows="4" maxlength="2000" placeholder="What the voice says over the video (leave empty for music only)"></textarea>
+      <div class="sb-fin-opts"><label>Voice<select id="finVoice"></select></label>
+        <label>The video's own sound<select id="finOrig"><option value="">Decide for me</option><option value="0">Remove it</option><option value="0.3">Keep it quietly under</option><option value="1">Keep it as it is</option></select></label>
+        <label class="switch"><input type="checkbox" id="finMusic" checked><span>Music under the voice</span></label>
+        <label class="switch"><input type="checkbox" id="finCaps" checked><span>Captions</span></label>
+        <span class="sb-shapes fin-shapes">Also as <label><input type="checkbox" value="1:1" checked> 1:1</label><label><input type="checkbox" value="4:5"> 4:5</label><label><input type="checkbox" value="16:9" checked> 16:9</label><label><input type="checkbox" value="9:16"> 9:16</label></span></div></div>
+    <ul class="notes" id="finFit"></ul>
+    <div class="sb-langs"><h4>Language versions</h4><ol id="finVers" class="vers"></ol>
+      <p class="inline gap"><select id="finAddLang"></select><button type="button" class="btn ghost" id="finAddV">Add a language</button><button type="button" class="btn ghost" id="finTrans" hidden>Translate with Claude · ~$0.02</button></p></div>
+    <p class="inline gap"><button type="button" class="btn" id="finGo">Finish the video</button><span class="sub" id="finQ"></span></p>
+    <div id="finOut"></div>
+  </div>
 </dialog>
 
 <dialog id="sbDlg" class="full take-dlg" aria-labelledby="sbTitle">

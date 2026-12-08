@@ -64,6 +64,9 @@ second plus pauses): it fits, needs a slightly faster read (up to 1.15x), or mus
 refused. Brand words are said as the brand kit says (written = said) while captions keep the written name.
 Music dips under the voice; the finished film is set to -14 LUFS / -1 dBTP in two passes and measured;
 captions are timed to the real voice, burned in with the brand text font above the bottom bar, plus SRT.
+Any finished video (a launch film, a social cut, a single clip, a storyboard film) can be finished this way.
+A video that already has a voiceover has its own sound removed under a new voice (two voices at once is
+refused); otherwise its sound can stay quietly under.
 Language versions (Korean, Japanese, Chinese, European languages) get their own timing rules, voice, captions
 and level; scripts can be translated by Claude to be said in the same time, brand names kept, no new claims.
 
