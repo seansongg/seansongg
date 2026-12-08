@@ -573,7 +573,7 @@ def layers(st: Style, headline: str, sub: str, items: list[dict], footer: str = 
 
 # ---------------------------------------------------------------- listing video from the image set
 
-VIDEO_FORMATS = {"16:9": (1920, 1080), "1:1": (1080, 1080)}
+VIDEO_FORMATS = {"16:9": (1920, 1080), "1:1": (1080, 1080), "9:16": (1080, 1920)}
 
 
 def _still_clip(img: Path, out: Path, size: tuple[int, int], paper: tuple, seconds: float, zoom_in: bool,

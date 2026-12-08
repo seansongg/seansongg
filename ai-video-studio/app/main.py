@@ -1007,6 +1007,12 @@ def _quote(rid: str, f: dict) -> dict:
             if n:
                 lines.append((f"{n} scenes", n * est("image_gen", {"refs": [{}]}).credits))
         lines.append(("Layouts and checks (local)", 0))
+    elif rid == "social_ads":
+        if f.get("generate_scene") and not f.get("scene_photo"):
+            lines.append(("1 scene", est("image_gen", {"refs": [{}]}).credits))
+        if f.get("make_reel") and f.get("reel_music"):
+            lines.append(("Reel music", est("music", {"duration": 12}).credits))
+        lines.append(("Layouts, checks and reel (local)", 0))
     elif rid == "lookbook":
         n = len([x for x in (f.get("scene1"), f.get("scene2"), f.get("scene3"), f.get("scene4")) if x and x.strip()]) or 4
         lines.append((f"{n} images", n * est("image_gen", {"refs": [{}]}).credits))

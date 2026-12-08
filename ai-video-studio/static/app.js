@@ -794,6 +794,7 @@ async function refreshRuns() {
     <ol class="steps">${r.steps.map(s => `<li class="s-${esc(s.status)}"><i></i>${esc(s.title)}${s.note ? noteHtml(s.note) : ''}${s.jobs.length ? ` ${s.jobs.map(j => `<button type="button" class="linkbtn openjob" data-id="${esc(j)}">view</button>`).join(' ')}` : ''}</li>`).join('')}</ol>
     ${r.error ? `<p class="err">${esc(r.error)}</p>` : ''}
     ${r.recipe === 'amazon_listing' && r.outputs.some(o => o.slot) ? `<button type="button" class="btn lk-open" data-id="${esc(r.id)}">Review listing</button>` : ''}
+    ${r.recipe === 'social_ads' && r.outputs.some(o => o.slot) ? `<a class="btn ghost" href="/api/runs/${esc(r.id)}/zip" download>Download all (ZIP)</a>` : ''}
     ${r.outputs.length ? `<div class="files">${r.outputs.map(o => /\.(jpe?g|png|webp)$/i.test(o.url)
       ? `<a class="outimg" href="${esc(o.url)}" target="_blank" rel="noopener"><img src="${esc(o.url)}" alt="" loading="lazy"><span>${esc(o.label)}</span></a>`
       : `<a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.label)}</a>`).join('')}</div>` : ''}</li>`).join('');

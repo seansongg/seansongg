@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 import tempfile
 from pathlib import Path
 
-from . import assets, lessons, listing, products, review, store
+from . import assets, lessons, listing, products, review, social, store
 from .providers.audio import DUB_LANGS
 
 ACT: dict = {}            # name -> async callable, filled by bind()
@@ -257,6 +257,105 @@ async def run_dance(ctx: Ctx, f: dict) -> None:
     if full["inputs"].get("compare"):
         ctx.output("Side-by-side with the reference", f"/files/outputs/{full['inputs']['compare']}", full["id"])
     await _deliver(ctx, full, ["9:16"], "Dance")
+
+
+SOCIAL_MUSIC = ("Short upbeat-but-refined instrumental for a premium product ad: clean pulse, warm synth, light "
+                "percussion, 100 BPM, no vocals")
+
+
+def _social_prompt(f: dict, brand: dict) -> str:
+    name = f["product_name"].strip()
+    people = listing.people_prompt(brand) if not f.get("people") else f["people"].strip().rstrip(".") + "."
+    brief = (f.get("scene_brief") or "where it would really be used at home").strip().rstrip(".")
+    card = products.get(f.get("product_card"))
+    text = (f"Vertical photograph for a social media ad: {name}, {brief}. The product is seen whole and sharp in the "
+            "upper-middle of the frame; the lower third is calm and uncluttered (it will carry text). "
+            f"{(f.get('look') or brand.get('scene_look') or LISTING_LOOK).strip().rstrip('.')}. {people} "
+            "The product exactly as in the reference image: same shape, colour, materials and hardware. "
+            "No text, no logos, no watermarks.")
+    guards = lessons.guards(f.get("product_card"))
+    if guards:
+        text += " " + guards
+    if card:
+        text += " " + products.prompt(card, products.refs(card))
+    return text
+
+
+def _store_social(run: dict, slot: str, label: str, img, checks: list[dict]) -> dict:
+    fd, tmp = tempfile.mkstemp(suffix=".jpg")
+    os.close(fd)
+    img.save(tmp, quality=93, subsampling=0)
+    a = assets.register(Path(tmp), origin=f"run:{run['id']}")
+    entry = {"label": label, "url": a["url"], "job": None, "slot": slot, "asset": a["id"], "checks": checks}
+    run["outputs"] = [o for o in run["outputs"] if o.get("slot") != slot] + [entry]
+    _save(run)
+    return entry
+
+
+async def run_social_ads(ctx: Ctx, f: dict) -> None:
+    brand, logo = ctx.act["brand"]()
+    st = _style(brand, logo)
+    pid = f.get("product_card")
+    texts = [f.get("ad_headline", ""), f.get("ad_sub", ""), f.get("ad_offer", "")]
+    s = ctx.step("Check the wording")
+    words = _checks(texts, f)
+    if len((f.get("ad_headline") or "").split()) > 9:
+        words.append({"level": "warn", "text": "The headline is long for an ad; 3 to 7 words read at a glance."})
+    ctx.done(s, _report(words) if words else "No risky claims found.")
+
+    product = Path(assets.get(f["product_photo"])["path"])
+    scene = Path(assets.get(f["scene_photo"])["path"]) if f.get("scene_photo") else None
+    if not scene and f.get("generate_scene"):
+        s = ctx.step("Scene with the product as reference")
+        j = ctx.add_job(s, await ctx.act["images"](_social_prompt(f, brand), refs=_scene_refs(f), aspect="9:16",
+                                                    project_code=f.get("project_code", ""), board=f.get("board") or None))
+        (j,) = await ctx.wait([j["id"]])
+        aid = j["inputs"]["result_asset"]["id"]
+        if brand.get("auto_review") and review.available():
+            try:
+                r = await asyncio.to_thread(review.review, aid, f["product_photo"], products.get(pid), pid,
+                                            f"a social ad scene: {f.get('scene_brief') or 'the product in use'}")
+            except RuntimeError as e:
+                r = {"verdict": None, "summary": str(e)}
+            if r.get("verdict") == "fail":
+                ctx.output("Generated scene (failed its check, not used)", _url(j), j["id"])
+                ctx.done(s, f"Failed check: {r.get('summary', '')}")
+                raise ValueError("The generated scene failed its check, so no ads were made from it. "
+                                 "Run again, or add your own scene photo.")
+        scene = Path(assets.get(aid)["path"])
+        f["_scene"] = aid
+        ctx.done(s)
+
+    for slot, spec in social.FORMATS.items():
+        s = ctx.step(spec["label"])
+        img, checks = await asyncio.to_thread(social.compose, slot, scene, product, st, f["ad_headline"].strip(),
+                                              (f.get("ad_sub") or "").strip(), f.get("ad_cta") or "Shop now",
+                                              (f.get("ad_offer") or "").strip())
+        checks = checks + [c for c in words if c.get("level") != "ok"]
+        _store_social(ctx.run, slot, spec["label"], img, checks)
+        ctx.done(s, _report(checks))
+
+    if f.get("make_reel"):
+        s = ctx.step("9:16 reel")
+        music = None
+        if f.get("reel_music"):
+            mj = ctx.add_job(s, await ctx.act["audio"]("music", prompt=SOCIAL_MUSIC, duration=12, instrumental=True,
+                                                       project_code=f.get("project_code", "")))
+            try:
+                (mj,) = await ctx.wait([mj["id"]])
+                music = Path(assets.get(mj["inputs"]["result_asset"]["id"])["path"])
+            except Exception:  # noqa: BLE001 - a silent reel is still useful
+                music = None
+        story = Path(assets.get(next(o["asset"] for o in ctx.run["outputs"] if o.get("slot") == "story_9x16"))["path"])
+        fd, tmp = tempfile.mkstemp(suffix=".mp4")
+        os.close(fd)
+        work = Path(tempfile.mkdtemp())
+        secs = await asyncio.to_thread(listing.slideshow, [story], st, "9:16", Path(tmp), music, work, [3.4], 0.6,
+                                       f.get("ad_cta") or "", scene, (f["ad_headline"].strip(), (f.get("ad_sub") or "").strip()))
+        shutil.rmtree(work, ignore_errors=True)
+        a = assets.register(Path(tmp), origin=f"run:{ctx.run['id']}")
+        ctx.output(f"Reel 9:16 · {secs:.1f} s", a["url"])
+        ctx.done(s, f"{secs:.1f} s" + ("" if music or not f.get("reel_music") else " (music didn't come through; silent)"))
 
 
 async def run_lookbook(ctx: Ctx, f: dict) -> None:
@@ -947,6 +1046,37 @@ RECIPES = {
             {"id": "end", "type": "number", "label": "End (s)"},
         ],
         "run": run_dance,
+    },
+    "social_ads": {
+        "title": "Social ad set", "length": "3 images (1:1, 4:5, 9:16) + optional 9:16 reel",
+        "what": "One product photo becomes a feed square, a feed portrait and a story ad in your brand fonts, with a call to action, safe areas for Stories, and claim, contrast and size checks. Optional short reel.",
+        "fields": [
+            {"id": "product_photo", "type": "image", "label": "Product photo (real photo, plain background)", "required": True},
+            {"id": "product_name", "type": "text", "label": "What the product is", "placeholder": "a grey suede signal-blocking key box", "required": True},
+            {"id": "product_card", "type": "product", "label": "Product card (real parts, facts, what never to show)"},
+            {"id": "ad_headline", "type": "text", "label": "Headline (short: 3 to 7 words)", "placeholder": "Your car key, safely offline.", "required": True},
+            {"id": "ad_sub", "type": "text", "label": "Line under the headline (optional)", "placeholder": "Two layers of shielding. Tested with the latch closed."},
+            {"id": "ad_cta", "type": "select", "label": "Button", "options": ["Shop now", "Learn more", "Get yours", "See how it works", "Order now"]},
+            {"id": "ad_offer", "type": "text", "label": "Offer badge (optional)", "placeholder": "Free delivery"},
+            {"id": "scene_photo", "type": "image", "label": "Scene photo (optional; otherwise generated, or the product on your brand colour)"},
+            {"id": "scene_brief", "type": "text", "label": "Scene to generate (optional)", "placeholder": "on a hallway console by the front door, morning light"},
+            {"id": "generate_scene", "type": "checkbox", "label": "Generate the scene when there is no scene photo (about 7 credits)"},
+            {"id": "people", "type": "people", "label": "People in the scene"},
+            {"id": "look", "type": "textarea", "label": "Look for the generated scene (optional)", "placeholder": "Premium and clean: spotless surfaces, soft natural light"},
+            {"id": "make_reel", "type": "checkbox", "label": "Also make a short 9:16 reel (local, free)"},
+            {"id": "reel_music", "type": "checkbox", "label": "Add a music bed to the reel (about 6 credits)"},
+        ],
+        "sections": [
+            {"id": "product", "title": "Product", "hint": "The real photo is the reference for everything generated.",
+             "fields": ["product_photo", "product_name", "product_card"]},
+            {"id": "words", "title": "Words", "hint": "Short reads best: the headline is read in about a second.",
+             "fields": ["ad_headline", "ad_sub", "ad_cta", "ad_offer"]},
+            {"id": "scene", "title": "Picture", "hint": "Your own scene photo, a generated one, or the product on your brand colour.",
+             "fields": ["scene_photo", "scene_brief", "generate_scene", "people", "look"]},
+            {"id": "reel", "title": "Reel", "hint": "The story ad as a short vertical video ending on your logo.",
+             "fields": ["make_reel", "reel_music"]},
+        ],
+        "run": run_social_ads,
     },
     "lookbook": {
         "title": "Lookbook stills", "length": "4 images",
