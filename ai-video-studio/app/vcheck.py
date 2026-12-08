@@ -26,6 +26,9 @@ FLICKER = 10.0            # brightness off its local median by this much
 START_DIFF = 32.0         # first frame this far from the start picture: not the same picture
 MORPH = 0.55              # product similarity to the moment before, below this: it changed shape
 DRIFT = 0.35              # similarity to the first frame, below this: it looks quite different
+HANDLE_MIN = 0.08         # share of the product's box in skin tones that reads as a hand on it
+HANDLE_OVER = 0.06        # ...and this much above the clip's own lowest share
+SKIN_LO, SKIN_HI = (40, 138, 80), (240, 175, 125)     # YCrCb
 
 
 def _frames(path: Path) -> tuple[list[tuple[float, np.ndarray, np.ndarray]], float]:
@@ -91,6 +94,41 @@ def _track(frames, box) -> list[dict]:
                     "box": [bx0 / Wd, by0 / H, (bx0 + w) / Wd, (by0 + h) / H]})
         prev = crop
     return out
+
+
+def _handling(frames, track) -> list[tuple[float, float]]:
+    """Spans of time when a hand is on or over the product. A car key stuck to the fingers and a latch that slid
+    as one block (2026-12-08) both passed the glitch checks; such moments always need a person to watch them.
+    Change against the first frame doesn't work (the arm reaches outside the box, "static" AI cameras drift), but
+    skin inside the product's box does: a hand gives 10-30% of it, the bare product 1-3%. The box is the followed
+    one, so background sliding in doesn't count, and the clip's own lowest share is the baseline, so a skin-toned
+    product or table doesn't either. When the follower slides onto the hand, the share only goes up."""
+    by_t = {round(x["t"], 2): x["box"] for x in track}
+    H, Wd = frames[0][1].shape
+    share = []
+    for t, _, col in frames:
+        b = by_t.get(round(t, 2))
+        if b is None:
+            continue
+        x0, y0, x1, y1 = int(b[0] * Wd), int(b[1] * H), int(b[2] * Wd), int(b[3] * H)
+        if x1 - x0 < 8 or y1 - y0 < 8:
+            continue
+        ycc = cv2.cvtColor(col[y0:y1, x0:x1], cv2.COLOR_BGR2YCrCb)
+        share.append((t, float((cv2.inRange(ycc, SKIN_LO, SKIN_HI) > 0).mean())))
+    if not share:
+        return []
+    base = min(s for _, s in share)
+    hits = [(t, s > HANDLE_MIN and s > base + HANDLE_OVER) for t, s in share]
+    spans, start = [], None
+    for t, h in hits:
+        if h and start is None:
+            start = t
+        if not h and start is not None:
+            spans.append((round(start, 1), round(t, 1)))
+            start = None
+    if start is not None:
+        spans.append((round(start, 1), round(hits[-1][0], 1)))
+    return spans
 
 
 def _sheet(frames, flagged: set[int], track: list[dict], out: Path) -> None:
@@ -164,6 +202,11 @@ def check(video: Path, start_image: Path | None = None, box: tuple | None = None
         out.append({"level": "info", "text": "The clip barely moves."})
 
     track = _track(frames, box) if box else []
+    handled = _handling(frames, track) if track else []
+    for a, b in handled[:2]:
+        out.append({"level": "check", "t": a, "text": f"A hand is on or over the product from {a:.1f} to {b:.1f} s. "
+                    "This check can't tell whether the action is physically right (a held object sticking to the fingers "
+                    "or floating, hands appearing or vanishing, hardware moving the wrong way): watch this part yourself."})
     if box and track:
         morph = [x for x in track[1:] if x["prev"] < MORPH]
         for x in morph[:3]:
@@ -175,7 +218,7 @@ def check(video: Path, start_image: Path | None = None, box: tuple | None = None
         if drift and not morph:
             out.append({"level": "check", "t": drift["t"], "text": f"By {drift['t']:.1f} s the product looks quite different from the start. "
                         "A camera move can do this; check the shape and hardware."})
-        if not morph and not drift:
+        if not morph and not drift and not handled:     # with a hand over it the follower can slide onto the hand
             out.append({"level": "ok", "text": "The product keeps its look all the way through."})
         edge = next((x for x in track if x["box"][0] < 0.01 or x["box"][2] > 0.99 or x["box"][1] < 0.01 or x["box"][3] > 0.99), None)
         if edge and edge["t"] > 0:

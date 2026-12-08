@@ -207,6 +207,8 @@ def _clip(path, kind, secs=4, fps=24):
         f[120:120 + p.shape[0], x:x + p.shape[1]] = p
         if kind == "flicker" and abs(t - 1.5) < 0.09:
             f = np.clip(f.astype(int) + 60, 0, 255).astype(np.uint8)
+        if kind == "hand" and 1.0 <= t < 2.5:       # a skin-toned hand rests over the product, then leaves
+            f[110:200, x + 20:x + 120] = (95, 135, 195)
         if kind == "cut" and t >= 2.0:
             f = cv2.resize(np.random.default_rng(3).integers(60, 200, (18, 32, 3)).astype(np.uint8), (640, 360), interpolation=cv2.INTER_CUBIC)
         out.write(f)
@@ -232,6 +234,36 @@ def test_motion_check_finds_morphs_jumps_and_flicker_at_the_right_time(tmp_path)
     assert any("Sudden jump" in c["text"] and abs(c["t"] - 2.0) < 0.3 for c in warn("cut"))
     assert (tmp_path / "morph.jpg").exists()
     assert any("Starts on your picture" in c["text"] for c in res["ok"]["checks"])
+
+
+def test_a_hand_on_the_product_is_never_called_fine(tmp_path):
+    """A car key stuck to the fingers and a latch that slid as one block both came out 'ok' from the motion check
+    and were reported as passed (2026-12-08). A clip with a hand on the product must ask a person to watch it."""
+    from app import vcheck
+    box = (200 / 640, 120 / 360, 340 / 640, 220 / 360)
+    r = vcheck.check(_clip(tmp_path / "hand.mp4", "hand"), None, box)
+    hand = [c for c in r["checks"] if "hand is on or over the product" in c["text"]]
+    assert r["verdict"] == "check" and hand and abs(hand[0]["t"] - 1.0) < 0.3
+    assert not any("keeps its look" in c["text"] for c in r["checks"])
+    clean = vcheck.check(_clip(tmp_path / "ok.mp4", "ok"), None, box)
+    assert not any("hand is on" in c["text"] for c in clean["checks"])
+
+
+def test_hand_actions_get_physics_and_the_parts_facts_in_the_video_prompt(monkeypatch):
+    """The video model got only the shot sentence: no physics, nothing about the latch's two halves (2026-12-08)."""
+    from app import recipes
+    card = {"facts": ["Latch: two flat chrome halves, upper clasp on the lid, lower plate on the base",
+                      "Lining: soft warm grey"]}
+    monkeypatch.setattr(recipes.products, "get", lambda cid: card)
+    f = {"product_name": "Key box", "product_card": "pc_x"}
+    p = recipes._video_prompt({"text": "A man's hand rests on the fastened latch", "camera": "Static"}, f)
+    assert "Real-world physics" in p and "two flat chrome halves" in p and "warm grey" not in p
+    q = recipes._video_prompt({"text": "The closed box on a console", "camera": "Static"}, f)
+    assert "Real-world physics" not in q and "chrome halves" not in q
+    w = " ".join(recipes.shot_warnings("a man's hand drops a car key into the open box"))
+    assert "stick to the fingers" in w
+    assert "can't work small mechanisms" in " ".join(recipes.shot_warnings("the hand presses the silver latch flat"))
+    assert not recipes.shot_warnings("The grey key box on a console, the lid is shut and the silver latch is fastened flat")
 
 
 def test_ad_report_parsing_reads_meta_and_korean_exports():

@@ -113,6 +113,12 @@ def checks(product: str | None, card: dict | None = None, person_ref: bool = Fal
                        "question": "Across the moments in time order, does the product keep exactly the same shape, parts and "
                                    "details (nothing melting, stretching, merging, appearing or disappearing), and is there no "
                                    "sudden cut where the brief asked for one continuous move?"})
+        out.insert(1, {"id": "physics", "title": "Actions that couldn't happen",
+                       "question": "Does everything a hand does look physically real: a held object stays in the fingers until "
+                                   "it is set down and never hangs under them, floats or sticks to the hand; hands and arms "
+                                   "enter and leave from the frame edge instead of appearing or vanishing; and any hardware "
+                                   "that moves (latch, clasp, lid) moves the way the product facts say, part by part, not as "
+                                   "one sliding block?"})
     if person_ref:
         out.append({"id": "same-person", "title": "Same person and setting as the set",
                     "question": "Do the hands and arms belong to the same person as in the PERSON REFERENCE (skin, build, same "

@@ -1831,7 +1831,7 @@ function renderMotion(j) {
   const v = j.inputs?.vcheck, gen = j.task_type === 'image_to_video' || j.task_type === 'text_to_video';
   $('monMotion').hidden = !(gen && j.status === 'succeeded' && v);
   if ($('monMotion').hidden) return;
-  $('mmVerdict').textContent = v.verdict === 'warn' ? '· something to look at' : v.verdict === 'check' ? '· worth a look' : v.verdict === 'ok' ? '· looks steady' : '';
+  $('mmVerdict').textContent = v.verdict === 'warn' ? '· something to look at' : v.verdict === 'check' ? '· worth a look' : v.verdict === 'ok' ? '· no glitches found; watch the action yourself' : '';
   $('mmList').innerHTML = v.checks.map(c => `<li class="n-${c.level === 'warn' ? 'warn' : c.level === 'ok' ? 'ok' : 'check'}"><b>${esc(MM_LEVEL[c.level] || 'Note')}</b>${c.t != null && c.level !== 'ok' ? `<button type="button" class="linkbtn mm-seek" data-t="${c.t}">${Number(c.t).toFixed(1)} s</button> ` : ''}${esc(c.text)}</li>`).join('');
   $('mmSheet').hidden = !j.inputs.vcheck_sheet;
   if (j.inputs.vcheck_sheet) $('mmSheet').href = `/files/outputs/${j.inputs.vcheck_sheet}?v=${encodeURIComponent(String((v.track || []).length) + v.verdict)}`;
@@ -1931,7 +1931,7 @@ async function renderStoryboard() {
         </div>
         <div class="sb-vids">${vids.map((v, n) => v.status === 'done'
           ? `<figure class="${v.job === sh.video ? 'on' : ''}"><video src="${esc(v.url)}" muted loop playsinline preload="metadata" onmouseenter="this.play()" onmouseleave="this.pause()"></video>
-              <span class="rv ${v.vcheck?.verdict === 'warn' ? 'fail' : v.vcheck?.verdict === 'check' ? 'diff' : 'pass'}">${v.vcheck?.verdict === 'warn' ? 'Motion problem' : v.vcheck?.verdict === 'check' ? 'Worth a look' : 'Steady'}</span>
+              <span class="rv ${v.vcheck?.verdict === 'warn' ? 'fail' : v.vcheck?.verdict === 'check' ? 'diff' : 'pass'}">${v.vcheck?.verdict === 'warn' ? 'Motion problem' : v.vcheck?.verdict === 'check' ? 'Worth a look' : 'No glitches'}</span>
               <small>${esc((v.vcheck?.checks || []).filter(c => c.level === 'warn' || c.level === 'check').map(c => c.text).join(' ') || '')}</small>
               <button type="button" class="btn ${v.job === sh.video ? '' : 'ghost'} sb-vid" data-i="${i}" data-j="${esc(v.job)}">${v.job === sh.video ? 'Picked' : 'Use this clip'}</button>${v.sheet ? ` <a class="linkbtn" href="${esc(v.sheet)}" target="_blank" rel="noopener">Frames</a>` : ''}</figure>`
           : `<figure><span class="ph">${v.status === 'failed' ? 'Failed' : 'Animating…'}</span></figure>`).join('')}</div>

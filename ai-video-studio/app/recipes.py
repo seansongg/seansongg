@@ -516,10 +516,41 @@ SHOT_RULES = [
      "happens and let the open-product photo show the hardware."),
     (r"\bclos\w*\b.{0,40}\b(fasten\w*|lock\w*|latch\w*|clasp\w*)\b",
      "One still can't both close and fasten: it shows a half-closed lid with the latch done up. Make the still the "
-     "closed lid with the hand on the latch (the clip can show the press)."),
+     "closed lid, the latch already fastened, the hand resting on it (a clip can't animate the press either)."),
     (r"\b(then|after that|and then|before)\b",
      "A still shows one moment. Split a sequence of actions into separate shots."),
+    (r"\b(press\w*|push\w*|snap\w*|click\w*|turn\w*|twist\w*|clip\w*|unclip\w*|fasten\w*|unfasten\w*|flip\w*)\b.{0,40}"
+     r"\b(latch\w*|clasp\w*|buckle\w*|zip\w*|button\w*|lock|hinge\w*|switch\w*)\b",
+     "AI video can't work small mechanisms: a hand 'pressing the latch' slid the whole latch as one block "
+     "(2026-12-08). Let the hand rest still on the fastened latch, or cut from open to closed; don't ask the clip "
+     "to move the hardware."),
+    (r"\b(drop\w*|toss\w*|throw\w*|lets? go|falls?|tips?)\b",
+     "Dropped or tossed small objects stick to the fingers or float in AI video: a car key hung under the fingers "
+     "(2026-12-08). Start with the object already in place, or have the hand lower it all the way down and set it "
+     "down before letting go."),
 ]
+# shot words that put a hand at work in the clip: the motion check can't judge physics, so a person must watch it
+HAND_ACTION = re.compile(r"\b(hands?|fingers?|arms?|man|woman|person|someone)\b", re.I)
+VIDEO_PHYSICS = ("Real-world physics: anything held stays in the fingers until it is set down on a surface; nothing "
+                 "floats, hovers or sticks to a hand. Hands and arms enter and leave from the edge of the frame and "
+                 "never appear, vanish or multiply. The product's hardware stays exactly as in the first frame unless "
+                 "the shot says it moves.")
+CARD_PARTS = ("latch", "clasp", "lid", "lining", "hinge", "zip", "strap", "handle", "button", "buckle", "cap", "drawer")
+
+
+def _video_prompt(sh: dict, f: dict) -> str:
+    """What the video model gets for one shot: the action, the camera, shape and physics rules, and the card's facts
+    about the parts the shot names (the latch's two halves were never sent to the video model, 2026-12-08)."""
+    name = f["product_name"].strip()
+    card = products.get(f.get("product_card"))
+    said = sh["text"].lower()
+    facts = [x.rstrip(".") for x in (card or {}).get("facts") or [] if any(p in said and p in x.lower() for p in CARD_PARTS)]
+    bits = [f"{sh['text']} The {name}.", CAMERA[sh["camera"]], HOLD_STILL]
+    if HAND_ACTION.search(sh["text"]):
+        bits.append(VIDEO_PHYSICS)
+    if facts:
+        bits.append("The real product: " + "; ".join(facts) + ".")
+    return " ".join(bits)
 
 
 OPEN_RX = re.compile(r"\b(open\w*|inside|into the|drops?|puts?|places?|takes? out|lid (stands|is) up)\b", re.I)
@@ -833,6 +864,7 @@ def animate_quote(rid: str, takes: int = 1, only: list[int] | None = None) -> di
     table = motion_stats.stats()
     shots = run["fields"].get("_shots") or []
     warnings = [{"shot": i + 1, **a} for i in todo if (a := motion_stats.advice(model, shots[i]["camera"], table))]
+    warnings += [{"shot": i + 1, "text": w} for i in todo for w in shot_warnings(shots[i]["text"])]   # spent credits on these once
     return {"shots": [i + 1 for i in todo], "takes": takes, "seconds": secs, "credits": round(per * len(todo) * takes, 1),
             "model": model, "warnings": warnings}
 
@@ -852,7 +884,7 @@ async def animate(rid: str, takes: int = 1, only: list[int] | None = None) -> di
     made = {}
     for i in todo:
         sh = f["_shots"][i]
-        prompt = f"{sh['text']} The {name}. {CAMERA[sh['camera']]} {HOLD_STILL}"
+        prompt = _video_prompt(sh, f)
         made[i] = []
         for _ in range(takes):
             j = await ACT["generate"](prompt, image=sh["key"], duration=q["seconds"], ratio=ratio,
