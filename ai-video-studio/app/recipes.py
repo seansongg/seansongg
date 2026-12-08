@@ -1075,8 +1075,33 @@ def _film_path(run: dict) -> list | None:
         if not j:
             return None
         secs = media.probe(OUTPUTS / j["output_path"]).get("seconds") or 0
-        clips.append({"seconds": secs, "track": (j["inputs"].get("vcheck") or {}).get("track")})
+        clips.append({"seconds": secs, "track": _clip_track(j)})
     return reframe.film_path(clips, FILM_CUT)
+
+
+def _clip_track(j: dict) -> list | None:
+    """A clip's product path: exact for a camera move made here, else the motion check's tracking."""
+    if j.get("provider") == "still":
+        from .providers import still
+        try:
+            return still.job_track(j) or None
+        except Exception:  # noqa: BLE001
+            pass
+    return (j["inputs"].get("vcheck") or {}).get("track")
+
+
+def _film_segments(run: dict) -> list[tuple[float, float, str]] | None:
+    """Each shot's time in the joined film and its size (wide, close, detail...), so each shape version can treat
+    shots one by one: one macro shot used to send the whole film to a blurred fill (2026-12-08)."""
+    out, t = [], 0.0
+    for sh in run["fields"].get("_shots") or []:
+        j = store.get_job(sh.get("video")) if sh.get("video") else None
+        if not j:
+            return None
+        secs = media.probe(OUTPUTS / j["output_path"]).get("seconds") or 0
+        out.append((t, t + secs, direction.shot_size(sh["text"]) or "medium"))
+        t += max(0.0, secs - FILM_CUT)
+    return out
 
 
 def _job_path(j: dict, depth: int = 0) -> list | None:
@@ -1084,7 +1109,7 @@ def _job_path(j: dict, depth: int = 0) -> list | None:
     if not j or depth > 4:
         return None
     if j["task_type"] in ("image_to_video", "text_to_video"):
-        tr = (j["inputs"].get("vcheck") or {}).get("track") or []
+        tr = _clip_track(j) or []
         return [(x["t"], x["box"], x.get("prev")) for x in tr if x.get("box")] or None
     if j["task_type"] == "sequence":
         clips = []
@@ -1093,7 +1118,7 @@ def _job_path(j: dict, depth: int = 0) -> list | None:
             if not c:
                 return None
             clips.append({"seconds": media.probe(OUTPUTS / c["output_path"]).get("seconds") or 0,
-                          "track": (c["inputs"].get("vcheck") or {}).get("track")})
+                          "track": _clip_track(c)})
         return reframe.film_path(clips, float(j["params"].get("crossfade") or 0))
     if j["task_type"] == "mix":
         return _job_path(store.get_job(j["params"].get("base")), depth + 1)
@@ -1203,7 +1228,8 @@ async def finish_film(rid: str, script: str, voice_name: str, music: bool, capti
 
 
 async def _finish_one(film: dict, it: dict, vjob: dict | None, mjob: dict | None, captions: bool,
-                      shapes: list[str] | None = None, path: list | None = None, original: float = 0.0) -> dict:
+                      shapes: list[str] | None = None, path: list | None = None, original: float = 0.0,
+                      segments: list | None = None) -> dict:
     lead = 0.4
     layers = []
     if vjob:
@@ -1235,7 +1261,7 @@ async def _finish_one(film: dict, it: dict, vjob: dict | None, mjob: dict | None
         size = SHAPES[shp]
         tag = shp.replace(":", "x")
         shaped = OUTPUTS / f"{mix['id']}_{tag}.mp4"
-        p = await asyncio.to_thread(reframe.render, level_out, shaped, size, path)
+        p = await asyncio.to_thread(reframe.render, level_out, shaped, size, path, segments)
         if p["mode"] == "same":
             made[shp] = {"file": final.name, "mode": "same", "why": p["why"]}
             continue
@@ -1273,13 +1299,15 @@ async def _finish_film(rid: str, kind: str = "run") -> None:
             return fail("The " + " and ".join(k.replace("voice:main", "voice").replace("voice:", "voice in ") for k in bad)
                         + " didn't come through; nothing was changed.")
         film = _target_film(kind, rid)
-        path = None
+        path, segments = None, None
         if fin.get("shapes"):
             path = await asyncio.to_thread(_film_path, get_run(rid)) if kind == "run" else await asyncio.to_thread(_job_path, film)
+            if kind == "run" and get_run(rid)["recipe"] == "storyboard_film":
+                segments = await asyncio.to_thread(_film_segments, get_run(rid))
         outs = {}
         for it in fin["items"]:
             outs[it["key"]] = await _finish_one(film, it, js.get("voice:" + it["key"]), js.get("music"), fin["captions"],
-                                                fin.get("shapes"), path, fin.get("original", 0.0))
+                                                fin.get("shapes"), path, fin.get("original", 0.0), segments)
         main = outs.get("main") or next(iter(outs.values()))
         _set_target_state(kind, rid, lambda d: d[key].update(status="done", out=outs, mix=main["mix"], file=main["file"],
                                                              srt=main["srt"], level=main["level"], checks=main["checks"]))

@@ -594,3 +594,56 @@ def test_direction_catches_the_slideshow_storyboard_and_passes_a_preset():
     run_f = {"product_name": "box", "product_photo": None, "_shots": [{"text": "Macro detail: the latch", "camera": "Static"}]}
     assert "Macro framing" in recipes._keyframe_prompt(0, run_f, {})
     assert recipes.FILM_CUT == 0
+
+
+def test_a_two_line_caption_breaks_without_a_stray_backslash(tmp_path):
+    """The first finished film showed "Two layers of shielding, and\\" : the line break was written as two
+    backslashes and N (2026-12-08)."""
+    import subprocess
+    from app import voice
+    assert voice.ass_text("Two layers, and\na latch") == "Two layers, and\\Na latch"
+    clip = tmp_path / "c.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=320x568:d=1", "-pix_fmt", "yuv420p",
+                    str(clip)], check=True)
+    voice.burn(clip, [(0.0, 1.0, "Two layers, and\na latch")], tmp_path / "o.mp4", (320, 568), None)
+    ass = (tmp_path / "o.ass").read_text()
+    assert "and\\Na latch" in ass and "and\\\\N" not in ass
+
+
+def test_shape_versions_are_decided_shot_by_shot():
+    """One macro shot sent the whole square version to a blurred fill (2026-12-08), and the shot after a boundary
+    was judged by the next shot's first moment."""
+    from app import reframe
+    pts = lambda t0, t1, box: [(t0 + k * 0.25, box, 1.0) for k in range(int((t1 - t0) / 0.25))]
+    path = pts(0, 5, [0.3, 0.45, 0.7, 0.6]) + pts(5, 10, [0.12, 0.4, 0.93, 0.7]) + pts(10, 15, [0.0, 0.2, 1.0, 0.9]) \
+        + pts(15, 20, [0.05, 0.45, 0.94, 0.71])
+    segs = [(0, 5, "wide"), (5, 10, "medium"), (10, 15, "detail"), (15, 20, "hero")]
+    modes = [s["mode"] for s in reframe.plan_shots(1080, 1920, (1080, 1080), path, segs)]
+    assert modes == ["follow", "follow", "detail", "follow"]
+    assert reframe.plan(1080, 1920, (1080, 1080), path, 20)["mode"] == "fill"      # the whole film at once: fill
+    big = [s["mode"] for s in reframe.plan_shots(1080, 1920, (1080, 1080), path, [(0, 5, "wide"), (10, 15, "close")])]
+    assert big == ["follow", "fill"]                                                 # a close-up is never cut
+
+
+def test_a_camera_move_clip_knows_exactly_where_the_product_is():
+    from app.providers import still
+    tr = still.track(768, 1376, "720:1280", 4, "Push in", [0.196, 0.524, 0.75, 0.676])
+    assert tr and all(0 <= v <= 1 for x in tr for v in x["box"])
+    w0, w1 = tr[0]["box"][2] - tr[0]["box"][0], tr[-1]["box"][2] - tr[-1]["box"][0]
+    assert w1 > w0 * 1.1                                                             # pushing in: it grows
+
+
+def test_music_under_a_short_voiceover_runs_to_the_end_of_the_film(tmp_path):
+    """The music was cut where the voice ended: a 20 s film had 13.2 s of sound (2026-12-08)."""
+    import subprocess
+    from app import finishing, media
+    run = lambda *a: subprocess.run(["ffmpeg", "-v", "error", "-y", *a], check=True)
+    run("-f", "lavfi", "-i", "color=c=gray:s=320x568:d=6", "-pix_fmt", "yuv420p", str(tmp_path / "v.mp4"))
+    run("-f", "lavfi", "-i", "sine=frequency=330:duration=6", str(tmp_path / "m.wav"))
+    run("-f", "lavfi", "-i", "sine=frequency=220:duration=2", str(tmp_path / "s.wav"))
+    finishing.mix(tmp_path / "v.mp4", tmp_path / "o.mp4", 0.0,
+                  [{"path": tmp_path / "s.wav", "kind": "voice", "volume": 1, "start": 0.4},
+                   {"path": tmp_path / "m.wav", "kind": "music", "volume": 0.35}], True)
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=duration", "-of", "csv=p=0",
+                          str(tmp_path / "o.mp4")], capture_output=True, text=True).stdout
+    assert float(out.strip()) > 5.8

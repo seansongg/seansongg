@@ -114,6 +114,37 @@ def plan(img_w: int, img_h: int, out_w: int, out_h: int, camera: str, n: int, bo
     return out, note
 
 
+def track(img_w: int, img_h: int, ratio: str, seconds: float, camera: str, box) -> list[dict]:
+    """Where the product is in the clip, exactly (the move is computed, not guessed): [{t, box, prev}] with the box
+    as fractions of the output frame, a few times a second."""
+    if not box:
+        return []
+    ow, oh = _size(ratio)
+    n = max(2, round(seconds * FPS))
+    frames, _ = plan(img_w, img_h, ow, oh, camera, n, box)
+    bx0, by0, bx1, by1 = box[0] * img_w, box[1] * img_h, box[2] * img_w, box[3] * img_h
+    out = []
+    for i in range(0, n, 4):
+        cx, cy, ww = frames[i]
+        wh = ww * oh / ow
+        x0, y0 = cx - ww / 2, cy - wh / 2
+        out.append({"t": round(i / FPS, 3), "prev": 1.0,
+                    "box": [max(0.0, (bx0 - x0) / ww), max(0.0, (by0 - y0) / wh), min(1.0, (bx1 - x0) / ww), min(1.0, (by1 - y0) / wh)]})
+    return out
+
+
+def job_track(job: dict) -> list[dict]:
+    """The exact product path of a finished clip made here, from its own settings."""
+    from .. import review
+    inp, p = job["inputs"], job["params"]
+    box = inp.get("vcheck_box") or review.marked_box(inp.get("asset"))
+    img = cv2.imread(str(inp["image"]), cv2.IMREAD_COLOR) if box else None
+    if img is None:
+        return []
+    return track(img.shape[1], img.shape[0], p.get("ratio") or "720:1280", float(p.get("duration") or 5),
+                 p.get("camera") or "Static", box)
+
+
 def render(image: Path, out: Path, ratio: str, seconds: float, camera: str, box=None) -> str:
     """Write the clip; returns a note when the move had to change to keep the product whole."""
     img = cv2.imread(str(image), cv2.IMREAD_COLOR)

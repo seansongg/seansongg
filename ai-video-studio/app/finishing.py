@@ -256,6 +256,10 @@ def mix(video: Path, out: Path, original: float, layers: list[dict], duck: bool)
         fc.append(chain + f"[l{i}]")
         mixes.append(f"[l{i}]")
     if voice_label:  # music ducks under the voice
+        # the compressor stops when its key stops: without padding the voice to the film's length, the music was
+        # cut off where the voice ended, leaving the last 6.6 s of a 20 s film silent (2026-12-08)
+        fc.append(f"[{voice_label}]apad=whole_dur={dur:.3f}[{voice_label}p]")
+        voice_label += "p"
         for n, m in enumerate(mixes):
             idx = int(m[2:-1]) if m.startswith("[l") else None
             if idx and layers[idx - 1]["kind"] == "music":

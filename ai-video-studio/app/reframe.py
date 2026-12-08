@@ -84,12 +84,60 @@ def _centres(path, n, fps, src_w, src_h, cw, ch) -> list[tuple[float, float]]:
     return out
 
 
-def render(src: Path, out: Path, size: tuple[int, int], path: list[tuple[float, list]] | None) -> dict:
-    """Make one shape of the film. Returns the plan used (mode and why)."""
+def _crop_dims(src_w: int, src_h: int, size: tuple[int, int]) -> tuple[float, float, float]:
+    a = size[0] / size[1]
+    cw, ch = (src_h * a, src_h) if src_w / src_h > a else (src_w, src_w / a)
+    return cw, ch, (cw / src_w if cw < src_w else ch / src_h)
+
+
+def _blur_fill(fr: np.ndarray, w: int, h: int) -> np.ndarray:
+    """The whole picture on a blurred, slightly darker copy of itself."""
+    sh, sw = fr.shape[:2]
+    cover = max(w / sw, h / sh)
+    bg = cv2.resize(fr, (max(w, round(sw * cover)), max(h, round(sh * cover))), interpolation=cv2.INTER_AREA)
+    y0, x0 = (bg.shape[0] - h) // 2, (bg.shape[1] - w) // 2
+    bg = bg[y0:y0 + h, x0:x0 + w]
+    small = cv2.GaussianBlur(cv2.resize(bg, (max(1, w // 8), max(1, h // 8)), interpolation=cv2.INTER_AREA), (0, 0), 4)
+    bg = (cv2.resize(small, (w, h), interpolation=cv2.INTER_LINEAR) * 0.9).astype(np.uint8)
+    fit = min(w / sw, h / sh)
+    fw, fh = round(sw * fit), round(sh * fit)
+    fg = cv2.resize(fr, (fw, fh), interpolation=cv2.INTER_AREA)
+    bg[(h - fh) // 2:(h - fh) // 2 + fh, (w - fw) // 2:(w - fw) // 2 + fw] = fg
+    return bg
+
+
+def plan_shots(src_w: int, src_h: int, size: tuple[int, int], path: list[tuple] | None,
+               segments: list[tuple[float, float, str]]) -> list[dict]:
+    """Decide each shot on its own: follow the product where it fits, crop a detail shot around its centre (cutting
+    into a macro is how a detail reads), and use the blurred fill only for shots that need it."""
+    cw, ch, keep = _crop_dims(src_w, src_h, size)
+    out = []
+    for t0, t1, kind in segments:
+        # the end is exclusive: the next shot's first moment sits exactly on it
+        sub = [(t - t0, b, *rest) for t, b, *rest in (path or []) if t0 - 1e-6 <= t < t1 - 1e-6]
+        p = plan(src_w, src_h, size, sub, t1 - t0)
+        if p["mode"] == "follow":
+            out.append({"t0": t0, "t1": t1, "mode": "follow", "path": sub, "crop": p["crop"]})
+        elif kind == "detail" and keep >= MIN_KEEP:
+            b = _interp(sub, (t1 - t0) / 2) if sub else [0.25, 0.25, 0.75, 0.75]
+            cx = min(max((b[0] + b[2]) / 2 * src_w, cw / 2), src_w - cw / 2)
+            cy = min(max((b[1] + b[3]) / 2 * src_h, ch / 2), src_h - ch / 2)
+            out.append({"t0": t0, "t1": t1, "mode": "detail", "centre": (cx, cy), "crop": (cw, ch)})
+        else:
+            out.append({"t0": t0, "t1": t1, "mode": "fill", "why": p["why"]})
+    return out
+
+
+def render(src: Path, out: Path, size: tuple[int, int], path: list[tuple[float, list]] | None,
+           segments: list[tuple[float, float, str]] | None = None) -> dict:
+    """Make one shape of the film. Returns the plan used (mode and why). With the film's shots (start, end, size),
+    each shot is decided on its own instead of the whole film at once."""
     meta = media.probe(src)
     src_w, src_h, dur = meta.get("width"), meta.get("height"), meta.get("seconds") or 0
     p = plan(src_w, src_h, size, path, dur)
     w, h = size
+    if p["mode"] == "fill" and segments and len(segments) > 1 and _crop_dims(src_w, src_h, size)[2] >= MIN_KEEP:
+        return _render_shots(src, out, size, path, segments, src_w, src_h, dur)
     audio = ["-i", str(src), "-map", "0:v", "-map", "1:a?", "-c:a", "aac", "-b:a", "192k", "-shortest"]
     if p["mode"] in ("same", "fill"):
         fit = "crop" if p["mode"] == "same" else "blur"
@@ -124,6 +172,61 @@ def render(src: Path, out: Path, size: tuple[int, int], path: list[tuple[float, 
     if enc.returncode:
         raise RuntimeError(f"{w}x{h} version failed: {err[-300:]}")
     return p
+
+
+def _render_shots(src: Path, out: Path, size, path, segments, src_w, src_h, dur) -> dict:
+    w, h = size
+    shots = plan_shots(src_w, src_h, size, path, segments)
+    cap = cv2.VideoCapture(str(src))
+    fps = cap.get(cv2.CAP_PROP_FPS) or 24.0
+    for s in shots:
+        if s["mode"] == "follow":
+            n = max(1, round((s["t1"] - s["t0"]) * fps) + 1)
+            s["centres"] = _centres(s["path"], n, fps, src_w, src_h, *s["crop"])
+    audio = ["-i", str(src), "-map", "0:v", "-map", "1:a?", "-c:a", "aac", "-b:a", "192k", "-shortest"]
+    enc = subprocess.Popen(finishing.FF + ["-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}", "-r", f"{fps:.3f}", "-i", "-"]
+                           + audio + ["-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out)],
+                           stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    i = 0
+    try:
+        while True:
+            ok, fr = cap.read()
+            if not ok:
+                break
+            t = i / fps
+            s = next((x for x in shots if x["t0"] - 1e-6 <= t < x["t1"]), shots[-1])
+            if s["mode"] == "fill":
+                img = _blur_fill(fr, w, h)
+            else:
+                cw, ch = s["crop"]
+                if s["mode"] == "follow":
+                    cx, cy = s["centres"][min(max(0, round((t - s["t0"]) * fps)), len(s["centres"]) - 1)]
+                else:
+                    cx, cy = s["centre"]
+                x0, y0 = int(round(cx - cw / 2)), int(round(cy - ch / 2))
+                img = cv2.resize(fr[y0:y0 + int(round(ch)), x0:x0 + int(round(cw))], (w, h), interpolation=cv2.INTER_LANCZOS4)
+            try:
+                enc.stdin.write(img.tobytes())
+            except BrokenPipeError:       # the encoder stopped: its own message says why
+                break
+            i += 1
+    finally:
+        cap.release()
+        try:
+            enc.stdin.close()
+        except BrokenPipeError:
+            pass
+        err = enc.stderr.read().decode(errors="replace")
+        enc.wait()
+    if enc.returncode:
+        raise RuntimeError(f"{w}x{h} version failed: {err[-300:]}")
+    n = {m: sum(s["mode"] == m for s in shots) for m in ("follow", "detail", "fill")}
+    bits = [f"{n['follow']} shot(s) follow the product"] if n["follow"] else []
+    if n["detail"]:
+        bits.append(f"{n['detail']} detail shot(s) cropped around the detail")
+    if n["fill"]:
+        bits.append(f"{n['fill']} shot(s) shown whole on a blurred fill so the product isn't cut")
+    return {"mode": "shots", "why": "Shot by shot: " + "; ".join(bits) + ".", "shots": [s["mode"] for s in shots]}
 
 
 def film_path(clips: list[dict], crossfade: float) -> list[tuple[float, list]] | None:

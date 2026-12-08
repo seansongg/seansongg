@@ -156,6 +156,12 @@ def _ass_colour(hex_: str) -> str:
     return f"&H00{h[4:6]}{h[2:4]}{h[0:2]}".upper()
 
 
+def ass_text(t: str) -> str:
+    """A caption line for the subtitle file: a line break is one backslash and N. A raw string doubled the
+    backslash and burned "and\\" into the film (2026-12-08)."""
+    return t.replace("\n", "\\N")
+
+
 def burn(video: Path, cs: list, out: Path, size: tuple[int, int], font: Path | None, ink: str = "#ffffff",
          box: str = "#000000") -> bool:
     """Burn captions in with the brand font, above the bottom 20% where apps put their own bar. False when
@@ -166,7 +172,7 @@ def burn(video: Path, cs: list, out: Path, size: tuple[int, int], font: Path | N
     name = "Caption"
     ass = out.with_suffix(".ass")
     family = _family(font) if font else "Arial"
-    events = "\n".join(f"Dialogue: 0,{_ts(a, '.')[1:-1]},{_ts(b, '.')[1:-1]},{name},,0,0,0,,{t.replace(chr(10), r'\\N')}" for a, b, t in cs)
+    events = "\n".join(f"Dialogue: 0,{_ts(a, '.')[1:-1]},{_ts(b, '.')[1:-1]},{name},,0,0,0,,{ass_text(t)}" for a, b, t in cs)
     ass.write_text(f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {w}
