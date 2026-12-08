@@ -67,6 +67,7 @@ class FixReq(BaseModel):
     mask: str
     refs: list[str] = Field(default_factory=list, max_length=3)
     quote_only: bool = False
+    is_product: bool = True        # False when the painted part is not the product (a watch, a sleeve, a prop)
 
 
 class GenReq(BaseModel):
@@ -1133,7 +1134,7 @@ async def run_fix_scene(rid: str, key: str, req: FixReq):
     if (run["fields"].get("_busy") or {}).get(key):
         raise HTTPException(409, "This picture is already being changed.")
     # the product card's part photos and facts go along unless the user gave a photo of the part
-    card = products.get(run["fields"].get("product_card"))
+    card = products.get(run["fields"].get("product_card")) if req.is_product else None
     refs = req.refs or [r["asset"] for r in products.refs(card)]
     instruction = req.instruction.strip().rstrip(".") + (". " + products.prompt(card) if card else "")
     j = photo_edit_job(scene, instruction, req.mask, refs, quote_only=req.quote_only)

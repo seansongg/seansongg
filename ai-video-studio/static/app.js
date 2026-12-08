@@ -990,6 +990,7 @@ const FX = { key: null, ref: null, quote: null, erase: false, drawing: false, la
 function openFix(key) {
   Object.assign(FX, { key, ref: null, quote: null, painted: false });
   $('fixText').value = ''; $('fixRef').value = ''; $('fixQuote').textContent = ''; fixErr('');
+  $('fixIsProduct').checked = true;
   const card = S.products.find(p => p.id === S.lk.fields.product_card);
   $('fixRefNote').textContent = card ? `From the product card "${card.name}": its close-ups and facts go along automatically, unless you add a photo here.`
     : 'A close-up of the real part (a latch, a logo, a stitch) helps the AI copy its exact shape.';
@@ -1029,6 +1030,7 @@ for (const ev of ['pointerup', 'pointercancel']) $('fixCanvas').addEventListener
 $('fixErase').onclick = () => { FX.erase = !FX.erase; $('fixErase').setAttribute('aria-pressed', FX.erase); };
 $('fixClear').onclick = () => { const c = $('fixCanvas'); c.getContext('2d').clearRect(0, 0, c.width, c.height); FX.painted = false; resetFixQuote(); };
 $('fixText').addEventListener('input', resetFixQuote);
+$('fixIsProduct').addEventListener('change', resetFixQuote);
 $('fixCancel').onclick = () => $('fixDlg').close();
 $('fixRef').addEventListener('change', async e => {
   const f = e.target.files[0]; FX.ref = null; resetFixQuote(); if (!f) return;
@@ -1040,7 +1042,7 @@ $('fixGo').onclick = async () => {
   const text = $('fixText').value.trim(); fixErr('');
   if (!FX.painted) return fixErr('Paint over the part to change first.');
   if (text.length < 3) return fixErr('Say what should change in the painted part.');
-  const body = { instruction: text, mask: $('fixCanvas').toDataURL('image/png'), refs: FX.ref ? [FX.ref] : [] };
+  const body = { instruction: text, mask: $('fixCanvas').toDataURL('image/png'), refs: FX.ref ? [FX.ref] : [], is_product: $('fixIsProduct').checked };
   $('fixGo').disabled = true;
   try {
     if (!FX.quote) {   // first press shows the cost; the second press spends it

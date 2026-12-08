@@ -87,6 +87,7 @@
     'New picture · ~7 cr': '새 사진 · 약 7크레딧',
     'Making…': '만드는 중…',
     'Fix part': '부분 수정',
+    'The painted part is the product (use its product card)': '칠한 부분이 제품이에요 (제품 카드 사용)',
     'Social ad set': '소셜 광고 세트', '3 images (1:1, 4:5, 9:16) + optional 9:16 reel': '이미지 3장 (1:1, 4:5, 9:16) + 선택: 9:16 릴스',
     'One product photo becomes a feed square, a feed portrait and a story ad in your brand fonts, with a call to action, safe areas for Stories, and claim, contrast and size checks. Optional short reel.':
       '제품 사진 한 장으로 피드 정사각형, 피드 세로형, 스토리 광고를 브랜드 폰트로 만들어요. 행동 유도 버튼, 스토리 안전 영역, 광고 문구·대비·글자 크기 검사가 들어가요. 짧은 릴스도 선택할 수 있어요.',
