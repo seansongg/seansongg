@@ -37,6 +37,12 @@ BUILTIN = [
               "with no hinge column, ledge or block added at a side the photo doesn't show?",
      "from": "A latch seen at an angle grew a hinge column on one side and stood out like a block; the only close-up "
              "was straight on (2026-12-09)."},
+    {"id": "metal-finish", "title": "Polished metal drawn matte or painted",
+     "guard": "Polished metal is a mirror: it keeps its real finish, shows the light as crisp highlights and never turns matte or painted, even in a dark scene.",
+     "check": "Does polished metal (chrome, steel, brass) keep the real part's finish and reflect the scene's light "
+              "consistently (bright where it faces a light, crisp highlights), never looking matte, painted or plastic?",
+     "from": "In a low-key black studio, two shots drew the chrome latch as dull dark grey with soft shading, like black "
+             "plastic, while the suede beside it was brightly lit from the front (2026-12-09)."},
     {"id": "open-state", "title": "Hardware drawn wrong when the product is open",
      "guard": "Open, the hardware still looks like the real part: nothing stands up like a handle.",
      "check": "When the product is shown open, does its hardware still look like the real part (no loop or tab standing up like a handle, no invented pieces)?",

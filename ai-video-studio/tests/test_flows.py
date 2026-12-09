@@ -769,6 +769,8 @@ def test_a_close_up_of_closed_hardware_keeps_the_lessons_that_apply_for_any_prod
         assert "bag open, flap up" not in p and "buckle, closed" in p     # only the photos that are sent
         assert "outer leather #553322" in p
         assert "five fingers" not in recipes._keyframe_prompt(1, {**f, "product_card": None}, {})   # room, still no hands
+        # chrome drawn dull dark grey beside brightly lit suede in a black studio (2026-12-09)
+        assert "Polished metal is a mirror" in recipes._keyframe_prompt(1, {**f, "product_card": None}, {})
         assert "five fingers" in recipes._keyframe_prompt(1, {**f, "product_card": None, "_shots": [f["_shots"][0], {
             "text": "Close-up: a hand rests on the buckle", "camera": "Static", "key": None}]}, {})
         warn = recipes.shot_warnings("Close-up of the latch from a low three-quarter angle")

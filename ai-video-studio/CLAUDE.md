@@ -20,7 +20,9 @@ change the user did not ask for):
   floating objects, hands. Use closed-state reference photos for closed-state scenes.
   Judge hardware from a full-resolution crop beside the real part photo, never from a thumbnail, and go through it
   part by part: outline and bottom edge, thickness (how far it stands out), left-right symmetry, number and place of
-  knuckles or hinges, and any screw, plate or band the real part doesn't show in that state. "Same two-panel latch"
+  knuckles or hinges, any screw, plate or band the real part doesn't show in that state, and the finish against the
+  light (polished metal mirrors the light the rest of the picture shows; dull dark grey beside brightly lit suede is
+  paint, not chrome). "Same two-panel latch"
   passed a latch with a hinge column, a block-thick body and two screws under it (2026-12-09).
 - A product box you estimate by eye is not a person's mark: snap it to the product (`depth.refine_box`) and save
   it as automatic. Eye-estimated boxes marked "person" missed a lid corner and took in a strip of table (2026-12-09).
