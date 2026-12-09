@@ -873,16 +873,16 @@ def test_a_sequence_uses_only_the_lengths_asked_for(tmp_path):
     assert abs(secs - 4.5) < 0.05 and abs(m["seconds"] - 4.5) < 0.15
 
 
-def test_sound_effects_follow_the_cuts_and_only_real_actions():
-    """'key box' in a product name put a key sound on every shot (2026-12-09): a sound needs an action, or a detail
-    shot of the part, and a whoosh lands just before each cut."""
+def test_sound_effects_only_for_what_is_seen():
+    """'key box' in a product name put a key sound on every shot, and a click on a still latch close-up and whooshes
+    on calm cuts sounded random to the user (2026-12-09): a sound needs something seen to make it."""
     from app import sfx
-    shots = [{"text": "Wide shot: the grey suede key box on a console"}, {"text": "Medium shot: the key box, raking light"},
-             {"text": "Macro detail: extreme close-up of the latch"}, {"text": "A hand drops the car key into the open box"}]
-    cues = sfx.plan(shots, [4.6, 4.4, 4.4, 4.4])
-    whoosh = [c["t"] for c in cues if "whoosh" in c["prompt"]]
-    assert whoosh == [round(4.6 - 0.35, 3), round(9.0 - 0.35, 3), round(13.4 - 0.35, 3)]
-    others = [(c["t"], c["prompt"]) for c in cues if "whoosh" not in c["prompt"]]
-    assert len(others) == 2 and "latch" in others[0][1] and "key fob" in others[1][1]
-    assert sfx.credits(cues) == 3                                       # each distinct sound once: 1 + 1 + 1
-    assert not [c for c in sfx.plan([{"text": "Medium shot: the latch and the box"}], [5]) if "latch" in c["prompt"]]
+    calm = [{"text": "Wide shot: the grey suede key box on a console", "camera": "Push in"},
+            {"text": "Macro detail: extreme close-up of the latch", "camera": "Static"},
+            {"text": "Hero shot: the key box", "camera": "Pull back"}]
+    assert sfx.plan(calm, [4.6, 4.4, 4.4]) == []                         # nothing happens, no fast move: quiet
+    busy = [{"text": "A hand drops the car key into the open box", "camera": "Handheld"},
+            {"text": "Close-up: the hand presses the latch shut", "camera": "Static"}]
+    cues = sfx.plan(busy, [4.0, 4.0])
+    assert [c["prompt"].split(",")[0] for c in cues] == ["A car key fob set down softly", "A soft", "A small metal latch clicking shut"]
+    assert sfx.credits(cues) == 3

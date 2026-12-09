@@ -14,8 +14,10 @@ WHOOSH = {"prompt": "A soft, airy whoosh for a film transition, subtle and clean
 # what a shot's words show -> its sound (first match wins); placed in the middle of the shot. A sound needs an action
 # or a detail shot of the part: "key box" in a product's name put a key sound on every shot (2026-12-09)
 ACTIONS = [
-    (r"\b(latch|clasp|buckle)\w*\b", "A small metal latch clicking shut, close microphone, clean, no music, no voice.", 0.8, 0.5,
-     ("close", "detail")),
+    # a sound needs something seen to make it: a click on a still latch close-up and a whoosh on a calm cut sounded
+    # random to the user (2026-12-09)
+    (r"\b(press\w*|snap\w*|fasten\w*|click\w*|clos(es|ing))\b.{0,30}\b(latch|clasp|buckle)\w*\b",
+     "A small metal latch clicking shut, close microphone, clean, no music, no voice.", 0.8, 0.5, None),
     (r"\blid\b.{0,30}\b(clos|shut)(es|ing)\b", "A soft padded lid closing with a gentle thud, close, no music, no voice.", 0.8, 0.5, None),
     (r"\b(drop|set|place|put|lay|toss)\w*\b.{0,30}\b(car )?keys?\b(?! box)", "A car key fob set down softly, close, no music, no voice.",
      0.8, 0.4, None),
@@ -24,11 +26,15 @@ ACTIONS = [
 ]
 
 
+FAST = {"Handheld", "Orbit left", "Orbit right", "Whip pan"}     # moves quick enough for air to rush on the cut
+
+
 def plan(shots: list[dict], lengths: list[float]) -> list[dict]:
-    """Where each sound goes: [{t, prompt, seconds, volume}], from the shots' words and their lengths."""
+    """Where each sound goes: [{t, prompt, seconds, volume}], from the shots' words and their lengths. A whoosh only
+    where a fast move meets the cut; calm cuts stay quiet."""
     cues, start = [], 0.0
     for i, (sh, ln) in enumerate(zip(shots, lengths)):
-        if i:                                                       # a whoosh just before each cut lands
+        if i and (sh.get("camera") in FAST or shots[i - 1].get("camera") in FAST):
             cues.append({"t": round(max(0.0, start - WHOOSH["lead"]), 3), "prompt": WHOOSH["prompt"],
                          "seconds": WHOOSH["seconds"], "volume": WHOOSH["volume"]})
         size = direction.shot_size(sh.get("text") or "")

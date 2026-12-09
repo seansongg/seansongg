@@ -130,10 +130,10 @@ second, never stretching a shot and keeping each at least 2.5 s; the shots are j
 that. Music without a steady pulse leaves the cuts alone and says so. Free.
 
 ## Sound effects
-"Sound effects on cuts and actions" (storyboard finish) adds a soft whoosh just before each cut and the sound of
-what a shot shows: a latch click on its close-up or detail shot, a lid closing, a key set down, a zip, water
-poured. A sound needs an action or a detail shot of the part (the words "key box" alone put a key sound on every
-shot). Each distinct sound is made once (1 credit a second) and placed wherever it's needed, after the cuts have
+"Sound effects on cuts and actions" (storyboard finish) adds the sound of what a shot shows happening (a latch
+pressed shut, a lid closing, a key set down, a zip, water poured) and a soft whoosh only where a fast move meets a
+cut. A sound needs something seen to make it: the words "key box" alone put a key sound on every shot, and a click
+on a still latch close-up and whooshes on calm cuts sounded random. Each distinct sound is made once (1 credit a second) and placed wherever it's needed, after the cuts have
 moved onto the beat.
 
 ## Measuring it
@@ -202,3 +202,4 @@ once every picture is judged. Experiment pictures never go into a listing.
 | 2026-12-09 | At 0:04 the user saw the vase behind the box bend just above the lid | The product was held still with a soft margin around it, so a vase standing in that margin moved at its top and not at its foot, and sheared | The product is now its own layer (the marked box, plus what sits at its depth in a small margin), composited over the room; the room behind it is filled in and slides behind it as one piece, as with a real camera; test with a stem standing behind the box stays straight to the lid, and catches 9 px of shear on the old code |
 | 2026-12-09 | The user then saw three more: the console's front edge broke at 0:02, the far corner of the lid smeared at 0:06, and a notch in the lid's top-left corner at 0:19 | The product layer took a strip of table by depth, and its straight edge broke the table line where the rest of the table moved; the product boxes were estimated by the assistant by eye, saved as a person's marks, and missed lid corners; depth read a lid's far edge as far, and a brightly lit lid as wall | The layer is the product's own outline (GrabCut from the mark with room around it, filled to its convex hull), plus what sits at its depth above its lowest edge in each column (never the table under it); the table moves with the room; eye-estimated boxes are snapped to the outline and saved as automatic, with a CLAUDE.md rule; test: a mark that misses the lid and a straight table edge, which fails on the old code |
 | 2026-12-09 | Three broken depth clips in a row were found only by the user's eye, and each fix only covered the spot reported | Nothing checked a depth clip after it was made; the assistant compared frames by hand, spot by spot | Each depth clip is checked automatically (product drift by optical flow, stretch of the shift) and remade as a plain camera move if it fails; the pivot moved to the table under the product (it slid 3.7 px before); a seam metric was tried and dropped because it couldn't tell a broken edge from a box on a table; test renders a correct clip and two broken ones |
+| 2026-12-09 | Sound effects (2 credits): the user found the latch click and the cut whooshes out of place (quiet enough not to matter) | The assistant put a click on a still latch close-up \"for emphasis\" and a whoosh on every cut; with nothing moving and calm cuts, the sounds had nothing on screen to come from | Sounds come only from an action the shot shows; a whoosh only where a fast move (handheld, orbit, whip) meets a cut; a calm film gets none and the quote says so; test |

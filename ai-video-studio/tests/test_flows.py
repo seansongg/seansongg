@@ -854,7 +854,7 @@ def test_a_still_that_copies_its_place_reference_cannot_be_approved(client, phot
 
 def test_a_finished_storyboard_gets_sound_effects_on_its_cuts_and_details(client, photos):
     f = {"product_photo": photos["product"]["id"], "product_name": "grey key box", "project_code": "TEST",
-         "shots": "Wide shot: the box on a console // Static\nMacro detail: extreme close-up of the latch // Static", "shot_seconds": "3"}
+         "shots": "Wide shot: the box on a console // Handheld\nClose-up: a hand presses the latch shut // Static", "shot_seconds": "3"}
     rid = wait_run(client, client.post("/api/templates/storyboard_film/run", json={"fields": f}).json()["id"])["id"]
     for i, sh in enumerate(client.get(f"/api/runs/{rid}").json()["fields"]["_shots"]):
         recipes.review.mark(sh["key"], True, "ok")        # the mock draws the same picture for every shot
