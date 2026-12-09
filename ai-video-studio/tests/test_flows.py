@@ -476,10 +476,12 @@ def test_storyboard_spends_video_only_on_approved_stills_and_joins_the_picked_cl
     from app import review
     with __import__("pytest").raises(ValueError):
         recipes.parse_shots("A shot // Zoom wildly")
-    f = {"product_photo": photos["product"]["id"], "product_name": "grey key box", "project_code": "TEST",
+    f = {"product_photo": photos["product"]["id"], "product_name": "A grey key box", "project_code": "TEST",
          "shots": "The closed box on a console // Push in\nA hand drops the key inside // Static", "shot_seconds": "4"}
     run = wait_run(client, client.post("/api/templates/storyboard_film/run", json={"fields": f}).json()["id"])
     assert run["status"] == "done", run.get("error")
+    assert run["fields"]["product_name"] == "grey key box"     # typed with its article: "the A grey key box" before
+    assert "The grey key box." in recipes._video_prompt(run["fields"]["_shots"][0], {**run["fields"], "product_name": "a grey key box"})
     rid = run["id"]
     shots = run["fields"]["_shots"]
     assert len(shots) == 2 and all(s["key"] for s in shots) and shots[1]["camera"] == "Static"
@@ -487,6 +489,7 @@ def test_storyboard_spends_video_only_on_approved_stills_and_joins_the_picked_cl
     assert "person reference" not in recipes._keyframe_prompt(0, run["fields"], recipes.ACT["brand"]()[0])
     assert "person reference" in recipes._keyframe_prompt(1, run["fields"], recipes.ACT["brand"]()[0])
     assert client.post(f"/api/runs/{rid}/animate", json={"takes": 1}).status_code == 400   # nothing approved
+    assert client.get(f"/api/runs/{rid}/animate/quote").json()["note"] == recipes.QUOTE_NONE_APPROVED
     review.mark(shots[1]["key"], False, "Three hands")
     assert client.post(f"/api/runs/{rid}/shots/1", json={"approve": True}).status_code == 400   # failed still
     client.post(f"/api/runs/{rid}/shots/0", json={"approve": True})
@@ -498,7 +501,8 @@ def test_storyboard_spends_video_only_on_approved_stills_and_joins_the_picked_cl
         client.get(f"/api/runs/{rid}").json()), 120)["fields"]["_shots"][0]["videos"]
     assert all(v["vcheck"] and v["vcheck"]["verdict"] for v in vids)
     assert client.post(f"/api/runs/{rid}/assemble").status_code == 400          # shot 2 has no clip yet
-    assert client.get(f"/api/runs/{rid}/animate/quote").json()["shots"] == []   # shot 1 has clips: not again unless asked
+    q = client.get(f"/api/runs/{rid}/animate/quote").json()
+    assert q["shots"] == [] and q["note"] == recipes.QUOTE_ALL_DONE   # shot 1 has clips: not again unless asked, and says so
     assert client.get(f"/api/runs/{rid}/animate/quote?shot=0").json()["shots"] == [1]
     # shot 2: a new still, approve it, animate, pick
     before = len(client.get(f"/api/runs/{rid}").json()["fields"]["_shots"][1]["takes"])
@@ -818,6 +822,7 @@ def test_a_closed_shot_is_drawn_from_closed_photos_not_the_open_main_photo(clien
         assert refs[0]["asset"] == photos["step0"]["id"] and refs[-1]["tag"] == "product_other_state"
         p = recipes._keyframe_prompt(1, f, recipes.ACT["brand"]()[0])
         assert "do not copy its open state" in p and "nothing of the inside" in p
+        assert "latch is fastened" not in p and "lid sits flush" not in p   # in words true of any product that closes
         card = products.save({**card, "photos": card["photos"] + [{"asset": photos["step1"]["id"], "part": "box closed, front"}],
                               "colours": ["lining = #89817b"]})
         f["product_card"] = card["id"]
@@ -1159,3 +1164,144 @@ def test_copying_an_ads_structure_fills_a_storyboard(client, tmp_path):
     r = client.post("/api/structure", json={"video": a["id"], "start": 1.5, "end": 5.5})   # only the ad's own part
     assert r.status_code == 200 and r.json()["storyboard"]["lengths"] == [2.0, 2.0], r.text
     assert client.post("/api/structure", json={"video": a["id"], "start": 2.0, "end": 2.5}).status_code == 400
+
+
+KO_RUNNER = """
+const { chromium } = require('playwright');
+(async () => { const [src, texts] = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+  const b = await chromium.launch(); const p = await b.newPage();
+  await p.setContent('<body></body>'); await p.addScriptTag({ content: src });
+  console.log(JSON.stringify(await p.evaluate(ts => { window.studioLang.set('ko'); return ts.map(t => window.studioLang.t(t)); }, texts)));
+  await b.close(); })();
+"""
+
+
+def _korean(texts):
+    """The page's own Korean switch (static/i18n.js) run in a browser over these English strings."""
+    import json, pathlib, shutil, subprocess
+    if not shutil.which("node"):
+        import pytest; pytest.skip("node not installed")
+    src = (pathlib.Path(__file__).resolve().parents[1] / "static" / "i18n.js").read_text()
+    out = subprocess.run(["node", "-e", KO_RUNNER], input=json.dumps([src, texts]), capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def test_library_cards_say_kind_and_status_in_korean():
+    """A library card read "Image · Generating" in the Korean page: the pair had no pattern and 3 words no Korean."""
+    import pathlib, re
+    js = (pathlib.Path(__file__).resolve().parents[1] / "static" / "app.js").read_text()
+    kinds = re.findall(r":\s*'([^']+)'", re.search(r"const KIND = \{(.*?)\};", js).group(1)) + ["3 s test"]
+    states = re.findall(r":\s*'([^']+)'", re.search(r"const label = s => \(\{(.*?)\}", js).group(1))
+    pairs = [f"{k} · {s}" for k in kinds for s in states if s != "Done"]
+    left = [(e, k) for e, k in zip(pairs, _korean(pairs)) if re.search(r"[A-Za-z]{3,}", k)]
+    assert not left, left
+
+
+def test_the_still_needed_list_translates_labels_that_hold_a_comma(client):
+    """'Shots, one per line: …' stayed English in '아직 필요': the list was joined and split on ', '."""
+    import json, pathlib, re, shutil, subprocess
+    if not shutil.which("node"):
+        import pytest; pytest.skip("node not installed")
+    root = pathlib.Path(__file__).resolve().parents[1] / "static"
+    sep = re.search(r"Still needed: \$\{miss\.map\(esc\)\.join\('(.+?)'\)", (root / "app.js").read_text()).group(1)
+    cat = client.get("/api/templates").json()
+    labels = sorted({f["label"] for t in cat for f in t.get("fields", []) if f.get("required")})
+    short = lambda x: re.sub(r"\s*\(.*\)$", "", x)              # as the form shows a group: "A or B", short labels
+    labels += [" or ".join(short({f["id"]: f["label"] for f in t["fields"]}[i]) for i in g) for t in cat for g in t["one_of"]]
+    assert any(", " in x for x in labels)
+    script = """
+const { chromium } = require('playwright');
+(async () => { const [src, text] = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+  const b = await chromium.launch(); const p = await b.newPage();
+  await p.addInitScript(() => { try { localStorage.setItem('studio-lang', 'ko'); } catch (e) {} });
+  await p.setContent('<body></body>'); await p.addScriptTag({ content: src });
+  console.log(await p.evaluate(t => { window.studioLang.set('ko'); return window.studioLang.t(t); }, text)); await b.close(); })();
+"""
+    out = subprocess.run(["node", "-e", script], input=json.dumps([(root / "i18n.js").read_text(), "Still needed: " + sep.join(labels)]),
+                         capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr
+    left = [x for x in labels if x in out.stdout]
+    assert out.stdout.startswith("아직 필요") and not left, (left, out.stdout)
+
+
+def test_storyboard_status_lines_read_in_korean():
+    """The storyboard's step summary, its copy warning, a card's cost and the product-found notes stayed English."""
+    import re
+    texts = ["Review the keyframes: pick, remake or approve each one, then animate the approved shots.",
+             "Review the keyframes: pick, remake or approve each one, then animate the approved shots. Shot 2, 3 came "
+             "back as a copy of the first still: make another still for it.",
+             "accepted", "Found it: the photo can fill the frame.", "Not found: the whole photo is shown, never cropped into.",
+             "mock / mock-1 · est. $0.00", "mock / mock-1 · est. $0.00 · take 2", "Take 1/2", "Take 3",
+             "Demo only: a stand-in made on this computer, no credits.", recipes.QUOTE_ALL_DONE, recipes.QUOTE_NONE_APPROVED,
+             # the cost lines' text between their bold prices, as the screens write them
+             "· 5 s on Runway Gen-4.5 · 50 credits", "· 4.0 s on Runway Aleph 2 (video edit)", "· 7.0 s on Runway Act-Two",
+             "for a 3 s test on Offline demo (no key), then", "for the full 7.0 s.", "for 4 images on Offline demo (no key)"]
+    left = [(e, k) for e, k in zip(texts, _korean(texts)) if k == e or re.search(r"\b(?:the|shot|still|est|take|Take|Demo|credits|test|full|images?)\b", k)]
+    assert not left, left
+
+
+def test_an_ad_batch_needs_a_scene_or_the_plain_product_before_it_starts(client, photos):
+    """An ad batch with neither started and then failed; now it is refused up front and the form says what's missing."""
+    f = {"product_photo": photos["product"]["id"], "product_name": "teal mug", "hooks": "Coffee tastes better slow"}
+    r = client.post("/api/templates/ad_batch/run", json={"fields": f})
+    assert r.status_code == 400 and "Scenes to use" in r.json()["detail"] and " or " in r.json()["detail"]
+    assert recipes.missing("ad_batch", {**f, "include_plain": True}) == []
+    cat = {t["id"]: t for t in client.get("/api/templates").json()}
+    assert cat["ad_batch"]["one_of"] == [["scenes", "include_plain"]]
+
+
+def test_template_examples_name_no_client_product(client):
+    """A white-label studio's examples must not be one client's copy (they were the key box's)."""
+    import re
+    words = re.compile(r"signal|car key|suede|latch|faraday|key box|relay", re.I)
+    leaks = [(t["id"], f["id"], f["placeholder"]) for t in client.get("/api/templates").json() for f in t["fields"]
+             if words.search(f.get("placeholder") or "")]
+    assert not leaks, leaks
+
+
+def test_every_cost_popup_asks_in_korean():
+    """The credit confirmations (voice and music, another clip, another still, Claude checks) were English popups in
+    the Korean page: only two of them went through the translator."""
+    import json, pathlib, re, shutil, subprocess
+    if not shutil.which("node"):
+        import pytest; pytest.skip("node not installed")
+    msgs = ["Make the voice and music for about 8 credits, then mix, level and caption the film?",
+            "Make the voice for about 2 credits, then mix, level and caption the film?",
+            "Make another clip of shot 3 for about 12 credits?", "Make another still for this shot for about 7 credits?",
+            "Make 4 new pictures for about 28 credits?", "Make 6 pictures for about 42 credits?",
+            "Make a tall 9:16 ad version of this picture for about 7 credits?",
+            "Check the whole set with Claude for about $0.12?", "Have Claude check the frames for about $0.08?",
+            "Find the product in this still with Claude for about $0.02?", "Delete this product card?",
+            "Translate the script into Spanish, German with Claude for about $0.02?", "What is wrong? (optional)",
+            "Shot 1 → gen4_turbo (~25 cr)\n\nAnimate shot 1, 2 (1 clip(s) each) for about 50 credits?"]
+    run = """
+const { chromium } = require('playwright');
+(async () => { const [src, msgs] = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+  const b = await chromium.launch(); const p = await b.newPage(); const seen = [];
+  p.on('dialog', d => { seen.push(d.message()); d.accept(); });
+  await p.setContent('<body></body>'); await p.addScriptTag({ content: src });
+  await p.evaluate(ms => { window.studioLang.set('ko'); for (const m of ms) confirm(m); }, msgs);
+  console.log(JSON.stringify(seen)); await b.close(); })();
+"""
+    src = (pathlib.Path(__file__).resolve().parents[1] / "static" / "i18n.js").read_text()
+    out = subprocess.run(["node", "-e", run], input=json.dumps([src, msgs]), capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr
+    seen = json.loads(out.stdout)
+    assert len(seen) == len(msgs)
+    left = [s for s in seen if re.search(r"\b(?:Make|about|credits|Claude for|Delete|Translate|Animate)\b", s)]
+    assert not left, left
+
+
+def test_a_listing_with_only_the_product_says_which_sections_it_didnt_make(client, photos):
+    """With only a photo and a name, the benefits image said "Fix: Add at least one benefit." while the lifestyle,
+    steps, size and inside-view images were skipped without a word."""
+    r = client.post("/api/templates/amazon_listing/run",
+                    json={"fields": {"product_photo": photos["product"]["id"], "product_name": "teal mug"}})
+    run = wait_run(client, r.json()["id"])
+    assert run["status"] == "done", run.get("error")
+    notes = [s.get("summary") or s.get("note") or "" for s in run["steps"]]
+    assert not [n for n in notes if n.startswith("Fix:")], notes
+    last = run["steps"][-1]
+    assert "Not made" in last.get("title", last.get("name", "")) and "Benefits image" in str(last)
+    assert {o["slot"] for o in run["outputs"] if o.get("slot")} == {"main"}

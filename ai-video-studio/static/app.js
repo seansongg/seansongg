@@ -705,7 +705,7 @@ function pickTpl(id) {
     if (f.type === 'people') return `<div class="people"><p class="sub"><b>${esc(f.label)}</b> <span class="ppl-sum">…</span> <button type="button" class="linkbtn ppl-edit">Change in brand kit</button></p>
       <textarea rows="2" data-id="${f.id}" placeholder="Only for this run, e.g. a man in his 30s, refined, neutral styling"></textarea></div>`;
     if (f.type === 'direction') return `<div class="direction"><p class="sub"><b>${esc(f.label)}</b> <span class="dir-what"></span></p>
-      <span class="inline gap"><select class="dir-preset"></select><input class="dir-place" placeholder="Where (optional), e.g. a hallway console"><button type="button" class="btn ghost dir-fill">Fill the shots and look</button></span>
+      <span class="inline gap"><select class="dir-preset"></select><input class="dir-place" placeholder="Where (optional), e.g. a kitchen counter"><button type="button" class="btn ghost dir-fill">Fill the shots and look</button></span>
       <span class="inline gap"><label class="btn ghost dir-ad-btn">Copy the structure of an ad you like · free<input type="file" class="dir-ad" accept="video/*" hidden></label><small class="sub dir-ad-note"></small></span>
       <span class="inline gap"><small class="sub">Screen recording? The ad runs from</small><input class="dir-ad-start num" type="number" min="0" step="0.1" placeholder="0" title="Seconds">–<input class="dir-ad-end num" type="number" min="0" step="0.1" placeholder="end" title="Seconds"><small class="sub">s (leave out the player and other screens)</small></span>
       <ul class="notes dir-notes"></ul></div>`;
@@ -842,7 +842,7 @@ function tplQuote() {
       const miss = tplMissing();
       const tr = window.studioLang?.t || (x => x);       // each line on its own, so it can be said in Korean
       $('tplQuote').innerHTML = `<b>about $${q.usd.toFixed(2)}</b> <span>${q.lines.map(l => `${esc(tr(l.label))} ${esc(tr(`${Math.round(l.credits)} cr`))}`).join(' · ')}</span>`
-        + (miss.length ? `<span class="miss">Still needed: ${miss.map(esc).join(', ')}</span>` : '<span class="ready">Ready to run</span>');
+        + (miss.length ? `<span class="miss">Still needed: ${miss.map(esc).join(' · ')}</span>` : '<span class="ready">Ready to run</span>');
       $('tplGo').disabled = miss.length > 0;
     } catch (x) { $('tplQuote').textContent = x.message; }
   }, 300);
@@ -855,7 +855,10 @@ $('tplFields').addEventListener('change', e => {
 function tplMissing() {
   if (!S.tpl) return [];
   const v = tplValues();
-  return S.tpl.fields.filter(f => f.required && !v[f.id]).map(f => f.label.replace(/\s*\(.*\)$/, ''));
+  const short = f => f.label.replace(/\s*\(.*\)$/, '');
+  const byId = Object.fromEntries(S.tpl.fields.map(f => [f.id, f]));
+  return S.tpl.fields.filter(f => f.required && !v[f.id]).map(short)          // and a group where any one will do
+    .concat((S.tpl.one_of || []).filter(g => !g.some(id => v[id])).map(g => g.map(id => short(byId[id])).join(' or ')));
 }
 $('tplFields').addEventListener('change', async e => {
   const drop = e.target.closest('.tf');
@@ -1742,12 +1745,12 @@ async function renderQuality() {
     ['Tries per picture', m.tries_per_picture ?? '–'], ['Fixes per picture', m.fixes_per_picture ?? '–'],
     ['Credits per usable picture', m.credits_per_usable ?? '–']];
   $('qTiles').innerHTML = tiles.map(([l, v]) => `<div class="q-tile"><b>${esc(String(v))}</b><span>${esc(l)}</span></div>`).join('');
-  $('qMistakes').innerHTML = m.mistakes.length ? m.mistakes.map(x => `<li>${esc(x.title)} · ${x.count}</li>`).join('') : '<li class="sub">None recorded yet.</li>';
+  $('qMistakes').innerHTML = m.mistakes.length ? m.mistakes.map(x => `<li>${esc(x.title)} · ${x.count}</li>`).join('') : '<li class="sub empty-item">None recorded yet.</li>';
   const cams = q.cameras || [];
   $('qCams').innerHTML = cams.length ? `<table class="perf"><thead><tr><th>Model</th><th>Camera move</th><th>Clips</th><th>Motion problems</th><th>Shape change</th><th>Jump</th><th>Picked</th><th></th></tr></thead><tbody>${cams.map(r => `<tr class="c-${r.call === 'risky' ? 'behind' : r.call === 'ok' ? 'winner' : 'x'}"><td>${esc(r.model)}</td><td>${esc(r.camera)}</td><td>${r.clips}</td><td>${r.problems} (${Math.round(r.rate * 100)}%)</td><td>${r.morph}</td><td>${r.jump}</td><td>${r.picked}</td><td><b>${esc(CAM_CALL[r.call])}</b></td></tr>`).join('')}</tbody></table>`
     : '<p class="sub">No checked clips yet.</p>';
   $('qLessons').innerHTML = m.lesson_effect.length ? m.lesson_effect.map(x => `<li>${esc(x.title)}: ${x.checked ? `${x.failed} of ${x.checked} checked pictures still had it` : 'no checked pictures since'}</li>`).join('')
-    : '<li class="sub">No reported lessons yet.</li>';
+    : '<li class="sub empty-item">No reported lessons yet.</li>';
   const runs = (await api('/api/runs')).filter(r => r.recipe === 'amazon_listing' && r.status === 'done');
   const cur = $('qRun').value;
   $('qRun').innerHTML = runs.map(r => `<option value="${esc(r.id)}">${esc((r.fields?.product_name || r.id).slice(0, 40))} · ${when(r.created_at)}</option>`).join('');
@@ -1755,7 +1758,7 @@ async function renderQuality() {
   qKeys(runs);
   $('qExps').innerHTML = q.experiments.length ? q.experiments.map(e => `<li><button type="button" class="linkbtn q-open" data-id="${esc(e.id)}">${esc(e.keys.map(keyLabel).join(', '))} · ${e.per_arm} each way</button> · ${when(e.created * 1000)} · ${e.revealed
       ? `studio ${pct(e.result.studio.rate)} <i class="q-bar" style="width:${Math.round((e.result.studio.rate || 0) * 60)}px"></i> plain ${pct(e.result.plain.rate)} <i class="q-bar" style="width:${Math.round((e.result.plain.rate || 0) * 60)}px;opacity:.5"></i>`
-      : `${e.judged} of ${e.ready} judged${e.ready < e.items.length ? ' · making…' : ''}`}</li>`).join('') : '<li class="sub">No experiments yet.</li>';
+      : `${e.judged} of ${e.ready} judged${e.ready < e.items.length ? ' · making…' : ''}`}</li>`).join('') : '<li class="sub empty-item">No experiments yet.</li>';
   S.qRuns = runs;
   $('qNew').hidden = !runs.length; $('qNone').hidden = !!runs.length;
   qCost();
@@ -2049,7 +2052,7 @@ async function renderStoryboard() {
     const notes = [v.note, ...(v.vcheck?.checks || []).filter(c => c.level === 'warn' || c.level === 'check').map(c => c.text)].filter(Boolean).join(' ');
     const said = v.person_verdict ? (v.person_verdict.ok ? 'You said it looks right' : 'You said: something is wrong') : '';
     return `<figure class="${v.job === sh.video ? 'on' : ''}"><video src="${esc(v.url)}" muted loop playsinline preload="metadata" onmouseenter="this.play()" onmouseleave="this.pause()" title="${esc(v.model || '')}"></video>
-      <span class="rv ${verdict[0]}" ${notes ? `title="${esc(notes)}"` : ''}>${verdict[1]}</span>${said ? `<small class="${v.person_verdict.ok ? 'n-ok' : 'n-warn'}">${said}</small>` : ''}
+      <span class="rv ${verdict[0]}" title="${esc(notes || (verdict[0] === 'pass' ? 'The check found no jumps or flicker; watch it yourself for anything physically wrong.' : ''))}">${verdict[1]}</span>${said ? `<small class="${v.person_verdict.ok ? 'n-ok' : 'n-warn'}">${said}</small>` : ''}
       <span class="sb-clip-acts"><button type="button" class="btn ${v.job === sh.video ? '' : 'ghost'} sb-vid" data-i="${i}" data-j="${esc(v.job)}">${v.job === sh.video ? 'Picked' : 'Use'}</button>
       <button type="button" class="iconbtn sb-judge" data-j="${esc(v.job)}" data-ok="1" title="Looks right" aria-label="Looks right">👍</button><button type="button" class="iconbtn sb-judge" data-j="${esc(v.job)}" data-ok="0" title="Something's wrong" aria-label="Something's wrong">👎</button>${v.sheet ? `<a class="iconbtn" href="${esc(v.sheet)}" target="_blank" rel="noopener" title="Frames" aria-label="Frames">▦</a>` : ''}</span></figure>`;
   }
@@ -2086,7 +2089,7 @@ async function renderStoryboard() {
     const q = await api(`/api/runs/${r.id}/animate/quote?takes=${$('sbTakes').value}&compare=${$('sbCompare').checked}&priority=${$('sbPriority').value}`); S.sbQ = q;
     $('sbPlan').innerHTML = (q.plan || []).map(p => `<li class="n-check"><b>Shot ${p.shot} · ${esc(p.model)} · ~${Math.round(p.credits)} cr${p.compare ? ` · + ${esc(p.compare)}` : ''}</b>${whyList(p.why_parts)}</li>`).join('');
     $('sbAnimate').disabled = !q.shots.length;
-    $('sbQuote').textContent = q.shots.length ? `Shot ${q.shots.join(', ')} · ${q.seconds} s each · ~${Math.round(q.credits)} cr` : 'Approve stills to animate them.'; } catch {}
+    $('sbQuote').textContent = q.shots.length ? `Shot ${q.shots.join(', ')} · ${q.seconds} s each · ~${Math.round(q.credits)} cr` : (q.note || ''); } catch {}
   $('sbJoin').disabled = !shots.length || shots.some(s => !s.video);
   renderFinish(r);
   renderTune(r);

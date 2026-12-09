@@ -265,7 +265,7 @@ def sample_colour(path, box) -> str:
     x0, y0, x1, y1 = box
     crop = im.crop((int(W * min(x0, x1)), int(H * min(y0, y1)), max(int(W * max(x0, x1)), int(W * min(x0, x1)) + 1),
                     max(int(H * max(y0, y1)), int(H * min(y0, y1)) + 1)))
-    px = list(crop.getdata())
+    px = list(crop.get_flattened_data() if hasattr(crop, "get_flattened_data") else crop.getdata())   # getdata goes in Pillow 14
     r, g, b = (sum(p[i] for p in px) / len(px) for i in range(3))
     return "#" + "".join(f"{round(v):02x}" for v in (r, g, b))
 

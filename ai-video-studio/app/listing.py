@@ -150,6 +150,22 @@ def _header(c, d, st, headline, sub, top=110):
 
 # ---------------------------------------------------------------- cut-out + main image
 
+PART_OF_MAIN = 0.02     # a separate piece kept as part of the product: at least this share of the largest piece
+SPECK = 0.0015          # and at least this share of the frame (dust, a crumb, noise in the backdrop are smaller)
+
+
+def _parts(stats: np.ndarray, h: int, w: int) -> list[int]:
+    """The pieces that make up the product, from rows of (x, y, width, height, area): the largest, and every other
+    piece of real size that stays clear of the frame's edge. "At least 1% of the frame" dropped a mug's handle, drawn
+    apart from its body, at 0.97% (2026-12-09); a cap beside a bottle or a pair of earrings is the same case."""
+    if not len(stats):
+        return []
+    big = int(np.argmax(stats[:, 4]))
+    edge = lambda r: r[0] <= 1 or r[1] <= 1 or r[0] + r[2] >= w - 1 or r[1] + r[3] >= h - 1
+    return [i for i, r in enumerate(stats)
+            if i == big or (r[4] >= max(SPECK * h * w, PART_OF_MAIN * stats[big, 4]) and not edge(r))]
+
+
 def cutout(photo: Path) -> tuple[Image.Image, np.ndarray, dict]:
     """Separate the product from a plain backdrop. Returns (RGB image, 0-255 mask, notes).
 
@@ -174,7 +190,8 @@ def cutout(photo: Path) -> tuple[Image.Image, np.ndarray, dict]:
     n, lab, stats, _ = cv2.connectedComponentsWithStats(fg)
     if n <= 1:
         raise ValueError("Could not find the product: is it on a plain background?")
-    keep = [i for i in range(1, n) if stats[i, cv2.CC_STAT_AREA] > 0.01 * h * w] or [1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))]
+    keep = _parts(stats[1:], h, w)
+    keep = [1 + i for i in keep]
     rough = np.isin(lab, keep).astype(np.uint8)
     gc = np.where(rough > 0, cv2.GC_PR_FGD, cv2.GC_PR_BGD).astype(np.uint8)
     gc[cv2.erode(rough, np.ones((25, 25), np.uint8)) > 0] = cv2.GC_FGD
@@ -188,7 +205,9 @@ def cutout(photo: Path) -> tuple[Image.Image, np.ndarray, dict]:
     # fill holes inside the product (dark velvet, shadows inside a lid) and soften the edge a little
     cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     mask = np.zeros_like(mask)
-    cv2.drawContours(mask, [c for c in cnts if cv2.contourArea(c) > 0.01 * h * w] or cnts, -1, 255, -1)
+    if cnts:
+        st = np.array([[*cv2.boundingRect(c), cv2.contourArea(c)] for c in cnts])
+        cv2.drawContours(mask, [cnts[i] for i in _parts(st, h, w)], -1, 255, -1)
     mask = cv2.GaussianBlur(mask, (5, 5), 0)
     if sc < 1:
         mask = cv2.resize(mask, im.size, interpolation=cv2.INTER_LINEAR)

@@ -30,7 +30,7 @@
     'From one real product photo: main image on pure white, benefits, lifestyle, how-to steps and size images in your brand fonts and logo, with a rules and wording check.':
       '실제 제품 사진 한 장으로 순백 배경 메인 이미지, 혜택, 라이프스타일, 사용법, 사이즈 이미지를 브랜드 폰트와 로고로 만들고, 규정과 문구를 검사해요.',
     'Listing images': '리스팅 이미지', 'Headline font': '헤드라인 폰트', 'Text font': '본문 폰트', 'Use built-in': '기본 폰트 쓰기',
-    'Cormorant Garamond (built in)': 'Cormorant Garamond (기본)', 'Jost (built in)': 'Jost (기본)', 'Background': '배경색', 'Text colour': '글자색',
+    'Cormorant Garamond (built in)': 'Cormorant Garamond (기본)', 'Jost (built in)': 'Jost (기본)', 'Text colour': '글자색',
     'Fonts and colours for Amazon listing images. Empty font slots use Cormorant Garamond (headlines) and Jost (text).': '아마존 리스팅 이미지의 폰트와 색이에요. 폰트를 비워두면 Cormorant Garamond(헤드라인)와 Jost(본문)를 써요.',
     'People in the scenes': '장면 속 인물', 'Who': '누구', 'Age': '나이', 'Anyone': '상관없음', 'Men': '남성', 'Women': '여성', 'Men and women': '남녀 모두', 'Any': '상관없음',
     '30s to 40s': '30~40대', '50 and over': '50대 이상', 'Not set': '설정 안 함', 'Refined, well groomed': '세련되고 깔끔하게', 'Relaxed casual': '편안한 캐주얼',
@@ -59,7 +59,6 @@
     '(required)': '(필수)',
     'Layouts and checks (local)': '레이아웃과 검사 (로컬)',
     'Editing, mixing and formats are free (done on this machine).': '편집, 믹스, 포맷 변환은 무료예요 (이 컴퓨터에서 처리).',
-    'Product': '제품',
     'The real photo becomes the main image on pure white.': '실제 사진으로 순백 배경 메인 이미지를 만들어요.',
     'Benefits image': '혜택 이미지',
     'Your photo with up to four numbered benefits.': '제품 사진과 번호 붙은 혜택 최대 4개.',
@@ -80,12 +79,9 @@
     'Download all (ZIP)': '전체 다운로드 (ZIP)',
     'Checks': '검사',
     'Text': '문구',
-    'Pictures': '사진',
     'Update this image · free': '이 이미지 다시 만들기 · 무료',
-    'Updating…': '만드는 중…',
     'Download this image': '이 이미지 다운로드',
     'New picture · ~7 cr': '새 사진 · 약 7크레딧',
-    'Making…': '만드는 중…',
     'Fix part': '부분 수정', "Some steps show the product closed, but the card has no photo of the whole product closed: add one (label it 'box closed'), or pictures copy the open photo and show the inside where it should be hidden.": "닫힌 장면이 있는데 카드에 제품 전체가 닫힌 사진이 없어요. 한 장 추가하세요('box closed'로 표시). 없으면 열린 사진을 따라 그려서 가려져야 할 안쪽이 보여요.", 'Pick a colour': '색 뽑기', 'Colours measured from the photos, one per line': '사진에서 측정한 색, 한 줄에 하나', '(part = #hex; use Pick a colour on a photo)': '(부위 = #색상코드, 사진의 "색 뽑기" 사용)', 'What happens in this shot': '이 샷에서 일어나는 일', 'Check the shot wording': '샷 문장 점검',
     'Describing loose or hanging hardware makes the model invent it (a hanging U-shaped loop, 2026-12-08). Say what happens and let the open-product photo show the hardware.': '풀리거나 매달린 부품을 문장으로 묘사하면 AI가 지어내요(매달린 U자 고리, 2026-12-08). 일어나는 일만 쓰고 부품 모양은 열린 제품 사진에 맡기세요.',
     "One still can't both close and fasten: it shows a half-closed lid with the latch done up. Make the still the closed lid with the hand on the latch (the clip can show the press).": '정지 이미지 한 장에 닫기와 잠그기를 같이 담을 수 없어요. 뚜껑이 덜 닫힌 채 래치가 잠긴 그림이 나와요. 뚜껑이 닫힌 상태에서 손이 래치에 있는 장면으로 하세요(누르는 동작은 영상으로).',
@@ -100,37 +96,33 @@
     "The product's place in the film isn't known (mark it on each shot), so the whole picture is shown on a blurred fill rather than risk cutting it.": '영상 속 제품 위치를 몰라서(샷마다 제품 위치를 표시하세요), 제품이 잘리지 않도록 흐린 배경 위에 전체 화면을 보여줘요.',
     "The product couldn't be followed reliably through the whole film, so the whole picture is shown on a blurred fill rather than risk cutting it.": '영상 내내 제품을 확실하게 따라가지 못해서, 제품이 잘리지 않도록 흐린 배경 위에 전체 화면을 보여줘요.',
     "The product's place is known for only part of the film, so the whole picture is shown on a blurred fill.": '영상 일부에서만 제품 위치를 알아서, 흐린 배경 위에 전체 화면을 보여줘요.',
-    "The product is bigger than this shape's frame at some point, so the whole picture is shown on a blurred fill instead of cutting it.": '어느 순간 제품이 이 비율의 화면보다 커서, 자르지 않고 흐린 배경 위에 전체 화면을 보여줘요.', 'Check clips made before the motion check · free': '움직임 검사 이전에 만든 클립도 검사 · 무료', 'Camera moves by model': '모델별 카메라 무빙', 'Model': '모델', 'Camera move': '카메라 무빙', 'Clips': '클립', 'Motion problems': '움직임 문제', 'Shape change': '형태 변화', 'Jump': '튐',
+    "The product is bigger than this shape's frame at some point, so the whole picture is shown on a blurred fill instead of cutting it.": '어느 순간 제품이 이 비율의 화면보다 커서, 자르지 않고 흐린 배경 위에 전체 화면을 보여줘요.', 'Check clips made before the motion check · free': '움직임 검사 이전에 만든 클립도 검사 · 무료', 'Camera moves by model': '모델별 카메라 무빙', 'Camera move': '카메라 무빙', 'Clips': '클립', 'Motion problems': '움직임 문제', 'Shape change': '형태 변화', 'Jump': '튐',
     'Avoid': '피하기', 'Fine': '괜찮음', 'Too few clips': '클립 부족', 'No checked clips yet.': '검사된 클립이 아직 없어요.', 'Unstated': '명시 안 됨', 'Orbit': '오빗', 'Tilt / crane': '틸트·크레인', 'Slide / track': '슬라이드·트래킹', 'Macro': '매크로', 'Top-down': '탑다운',
-    'From the motion check on every clip. A move is called "Avoid" only with at least 5 clips and a clearly high problem rate.': '모든 클립의 움직임 검사 결과로 계산해요. 클립이 5개 이상이고 문제 비율이 확실히 높을 때만 "피하기"로 표시해요.', 'Language versions': '언어 버전', 'Add a language': '언어 추가', 'Translate with Claude · ~$0.02': 'Claude로 번역 · 약 $0.02', 'Remove': '삭제', 'Watch': '보기',
-    'What the voice says in this language': '이 언어로 나올 내레이션', 'Add the languages first.': '먼저 언어를 추가하세요.', 'Korean': '한국어', 'English': '영어', 'Japanese': '일본어', 'Chinese': '중국어',
-    'Spanish': '스페인어', 'French': '프랑스어', 'German': '독일어', 'Italian': '이탈리아어', 'Portuguese': '포르투갈어', 'Voiceover, music and captions': '보이스오버·음악·자막', 'What the voice says over the film': '영상 위에 나올 내레이션', 'Voice': '목소리',
-    'Music under the voice': '내레이션 아래 음악', 'Captions': '자막', 'Finish the film': '영상 마무리', 'Watch the finished film': '완성본 보기', 'Captions (SRT)': '자막 파일 (SRT)', 'Said as': '실제 발음',
+    'From the motion check on every clip. A move is called "Avoid" only with at least 5 clips and a clearly high problem rate.': '모든 클립의 움직임 검사 결과로 계산해요. 클립이 5개 이상이고 문제 비율이 확실히 높을 때만 "피하기"로 표시해요.', 'Language versions': '언어 버전', 'Add a language': '언어 추가', 'Translate with Claude · ~$0.02': 'Claude로 번역 · 약 $0.02', 'Watch': '보기',
+    'What the voice says in this language': '이 언어로 나올 내레이션', 'Add the languages first.': '먼저 언어를 추가하세요.', 'Voiceover, music and captions': '보이스오버·음악·자막', 'What the voice says over the film': '영상 위에 나올 내레이션', 'Music under the voice': '내레이션 아래 음악', 'Captions': '자막', 'Finish the film': '영상 마무리', 'Watch the finished film': '완성본 보기', 'Captions (SRT)': '자막 파일 (SRT)', 'Said as': '실제 발음',
     'Making the voice and music, then mixing…': '목소리와 음악을 만든 뒤 믹싱하는 중…', 'How the voice says brand words': '브랜드 단어 발음', '(one per line: written = said)': '(한 줄에 하나: 표기 = 발음)',
     'Write a voiceover script or add music.': '내레이션을 쓰거나 음악을 추가하세요.', 'Join the clips into a film first.': '먼저 클립을 이어 영상을 만드세요.',
     "This computer's ffmpeg can't draw captions; the SRT file is ready to upload instead.": '이 컴퓨터의 ffmpeg는 자막을 입힐 수 없어요. 대신 SRT 파일을 올리세요.', 'Another clip': '클립 하나 더', "That shot isn't approved, or its clips are still being made.": '승인되지 않은 샷이거나 클립을 아직 만드는 중이에요.', 'Approve at least one keyframe first.': '먼저 키프레임을 하나 이상 승인하세요.', 'Storyboard film': '스토리보드 영상', '2 to 8 shots, keyframes first': '2~8샷, 키프레임 먼저', 'Open storyboard': '스토리보드 열기', 'Storyboard': '스토리보드',
     'Check every still first. Only approved stills are turned into motion.': '먼저 정지 이미지를 하나씩 확인하세요. 승인한 이미지만 영상으로 만들어요.',
-    'Clips per shot': '샷당 클립 수', 'Animate approved shots': '승인한 샷 영상화', 'Join the picked clips': '고른 클립 이어붙이기', 'Watch the film': '완성 영상 보기', 'Joining…': '잇는 중…',
-    'Approve this still': '이 이미지 승인', 'Approved · undo': '승인됨 · 취소', 'Another still · ~7 cr': '이미지 하나 더 · 약 7크레딧', 'Mark the product': '제품 위치 표시',
-    'Auto (picks the model for the shot)': '자동 (샷에 맞는 모델 선택)', 'Model choice': '모델 선택 기준', 'Best value': '가성비', 'Safest': '안전 우선', 'Cheapest': '최저가', 'Compare with the next-best model': '2순위 모델로도 만들어 비교', 'Also make one take on the next-best model, to compare': '2순위 모델로도 1개 만들어 비교', 'A calm shot: the cheapest model that does it well.': '움직임이 적은 샷이라, 잘 만들면서 가장 싼 모델을 골랐어요.', 'The only model set up that can make this shot.': '이 샷을 만들 수 있는 모델이 이것뿐이에요.',
+    'Clips per shot': '샷당 클립 수', 'Animate approved shots': '승인한 샷 영상화', 'Every approved shot has a clip. For another, use Another clip on that shot.': '승인한 샷은 모두 클립이 있어요. 더 만들려면 그 샷의 "클립 하나 더"를 누르세요.', 'Join the picked clips': '고른 클립 이어붙이기', 'Watch the film': '완성 영상 보기', 'Joining…': '잇는 중…',
+    'Approve this still': '이 이미지 승인', 'Approved · undo': '승인됨 · 취소', 'Another still · ~7 cr': '이미지 하나 더 · 약 7크레딧', 'Auto (picks the model for the shot)': '자동 (샷에 맞는 모델 선택)', 'Model choice': '모델 선택 기준', 'Best value': '가성비', 'Safest': '안전 우선', 'Cheapest': '최저가', 'Compare with the next-best model': '2순위 모델로도 만들어 비교', 'Also make one take on the next-best model, to compare': '2순위 모델로도 1개 만들어 비교', 'A calm shot: the cheapest model that does it well.': '움직임이 적은 샷이라, 잘 만들면서 가장 싼 모델을 골랐어요.', 'The only model set up that can make this shot.': '이 샷을 만들 수 있는 모델이 이것뿐이에요.',
     'Looks right': '제대로 나옴', "Something's wrong": '뭔가 이상함', 'You said it looks right': '확인 결과: 제대로 나옴', 'You said: something is wrong': '확인 결과: 이상함', 'What is wrong? (e.g. the key sticks to the fingers). The studio learns from it when it picks models.': '무엇이 이상한가요? (예: 키가 손가락에 붙어 있음) 모델을 고를 때 이 판단을 반영해요.',
     'Free: camera move on the still': '무료: 스틸에 카메라 움직임', 'Camera move on the still (free, made here)': '스틸에 카메라 움직임 (무료, 여기서 제작)', "Free: the approved still is moved like a camera, so the product can't change; nothing in the picture moves by itself.": '무료: 승인한 스틸을 카메라처럼 움직여요. 제품이 변할 일이 없고, 화면 속 물체가 스스로 움직이지는 않아요.', 'The product fills the frame, so the camera moves less than usual to keep it whole.': '제품이 화면을 꽉 채워서, 제품이 잘리지 않게 카메라를 평소보다 덜 움직였어요.', "There's no room to slide without cutting the product, so the camera pushes in instead.": '제품을 자르지 않고 옆으로 움직일 공간이 없어서, 대신 밀고 들어가요.', "There's no room to tilt without cutting the product, so the camera pushes in instead.": '제품을 자르지 않고 위아래로 움직일 공간이 없어서, 대신 밀고 들어가요.', 'Free: the still is moved like a camera on this computer.': '무료: 이 컴퓨터에서 스틸을 카메라처럼 움직여요.', 'A camera move on a still runs 2 to 15 seconds.': '스틸 카메라 움직임은 2~15초로 만들 수 있어요.',
-    'Start from a direction preset': '연출 프리셋으로 시작', 'Fill the shots and look': '샷과 룩 채우기', 'Where (optional), e.g. a hallway console': '장소 (선택), 예: 현관 콘솔', 'Direction': '연출', 'Replace the shots and look you wrote with the preset?': '작성한 샷과 룩을 프리셋으로 바꿀까요?', 'The shots vary in size, show a detail and end on the product.': '샷 크기가 다양하고, 디테일 샷이 있고, 제품으로 끝나요.', 'Premium product (4 shots)': '프리미엄 제품 (4샷)', 'Reveal (3 shots)': '공개 (3샷)', 'In its place (4 shots)': '생활 속 제품 (4샷)', 'Show fewer': '접기', 'Brand': '브랜드', 'New brand': '+ 새 브랜드', 'Name of the new brand': '새 브랜드 이름', 'Remove this brand kit?': '이 브랜드 키트를 지울까요?', '(unnamed)': '(이름 없음)', 'The brand you make films for: its name, logo and colours go on end cards, listings and ads.': '영상을 만들어 주는 고객 브랜드예요. 이름·로고·색이 엔딩 카드, 리스팅, 광고에 들어가요.', 'Brand name': '브랜드 이름', 'e.g. Thorne & Vale': '예: Thorne & Vale', 'The brand name, unless you write one': '비워 두면 브랜드 이름을 써요', 'Logo set (choose a file to replace)': '로고 설정됨 (바꾸려면 파일 선택)', '+ Add a language': '+ 언어 추가', 'Voiceover line': '내레이션 문구', 'Language versions (optional): adapted line per language': '언어 버전 (선택): 언어마다 다듬은 문구', 'Video of someone speaking': '말하는 사람 영상', 'Languages': '언어', 'The music has no steady beat, so the cuts stay where they were.': '음악에 일정한 비트가 없어서 컷은 그대로 뒀어요.', 'Keeps people and products consistent across images. Good default.': '여러 이미지에서 인물과 제품을 일관되게 유지해요. 기본 추천.', 'Highest detail and realism.': '디테일과 사실감이 가장 높아요.', 'Follows long, precise instructions; good at layouts.': '길고 정확한 지시를 잘 따라요. 레이아웃에 강해요.', 'Use': '사용', 'More': '더 보기', 'Image to video': '이미지→영상', 'Text to video': '프롬프트→영상', 'Sound mix': '사운드 믹스', 'Closing logo': '엔딩 로고', 'Upscaled video': '업스케일 영상', 'Sound for clip': '클립 사운드', 'Dubbed': '더빙', 'Upscaled image': '업스케일 이미지', 'Photo clean-up': '사진 보정', 'Edit': '편집', 'Shots': '샷', 'Look and people': '룩과 등장인물', 'Camera moves: Static, Push in, Pull back, Orbit left, Orbit right, Tilt up, Slide sideways, Handheld.': '카메라 무빙: Static(고정), Push in(다가가기), Pull back(물러나기), Orbit left/right(돌기), Tilt up(올려보기), Slide sideways(옆으로), Handheld(핸드헬드).', 'Revealed by light (7 shots, watch-ad style)': '빛으로 드러내기 (7샷, 시계 광고 스타일)', 'Detail after detail lit out of black, then the whole product; ends on your logo. Dark studio, ambient music.': '어둠 속에서 디테일이 하나씩 빛으로 드러나고 전체 제품으로 마무리, 마지막은 로고. 다크 스튜디오, 앰비언트 음악.', 'Wide in its place, medium with raking light, a macro of what makes it special, a hero shot to end on.': '공간 속 와이드 → 빛이 스치는 미디엄 → 핵심 디테일 매크로 → 히어로 샷으로 마무리.', 'Close on the closed product, the inside revealed, a hero shot.': '닫힌 제품 클로즈업 → 안을 보여주기 → 히어로 샷.', 'The room, the product in use without fiddly hand actions, a detail, a hero shot.': '공간 → 손동작 없이 쓰이는 모습 → 디테일 → 히어로 샷.', 'The film doesn\'t end on the product.': '영상이 제품으로 끝나지 않아요.', 'End with a "Hero shot:" of the product, large and centred, where the name or offer can go.': '제품을 크게 가운데 둔 "Hero shot:"으로 끝내세요. 이름이나 혜택 문구를 넣을 자리가 돼요.', 'No close-up of what makes the product special: premium films linger on material and hardware.': '제품의 핵심을 보여주는 클로즈업이 없어요. 고급 제품 영상은 소재와 금속 부품을 오래 보여줘요.', 'Add a "Macro detail:" shot of the part that sells it (the latch, the suede, the stitching).': '파는 포인트가 되는 부분(래치, 스웨이드 등)의 "Macro detail:" 샷을 넣으세요.', 'Nothing says how the light falls; flat, even light is what makes a product look cheap.': '빛이 어떻게 들어오는지 정해지지 않았어요. 평평하고 고른 빛이 제품을 싸 보이게 만들어요.', 'Use a preset\'s look, or describe one directed light ("soft window light from the side, falling into shadow").': '프리셋의 룩을 쓰거나, 방향이 있는 빛 하나를 적으세요 ("soft window light from the side, falling into shadow").', 'No shot says its size, so each is treated as a medium shot.': '샷 크기를 적은 샷이 없어서 모두 미디엄 샷으로 봐요.', 'Start each line with its size, or start from a preset.': '각 줄을 샷 크기로 시작하거나, 프리셋으로 시작하세요.', 'Change the distance or the angle of one of them (closer, lower, from the side).': '둘 중 하나의 거리나 각도를 바꾸세요 (더 가깝게, 더 낮게, 옆에서).', 'Make the still again closer, or say the size at the start of the line.': '더 가깝게 스틸을 다시 만들거나, 줄 맨 앞에 샷 크기를 적으세요.', 'Keep the same person through several shots, or none at all.': '같은 사람을 여러 샷에 걸쳐 쓰거나, 아예 빼세요.', 'Vary the distance: open wide, go closer, show a macro detail, end on a hero shot. Start each line with the size ("Wide shot:", "Close-up:", "Macro detail:", "Hero shot:").': '거리를 바꾸세요: 와이드로 열고, 가까이 가고, 매크로 디테일을 보여주고, 히어로 샷으로 끝내요. 각 줄을 샷 크기로 시작하세요 ("Wide shot:", "Close-up:", "Macro detail:", "Hero shot:").',
+    'Start from a direction preset': '연출 프리셋으로 시작', 'Fill the shots and look': '샷과 룩 채우기', 'Where (optional), e.g. a kitchen counter': '장소 (선택), 예: 주방 조리대', 'Direction': '연출', 'Replace the shots and look you wrote with the preset?': '작성한 샷과 룩을 프리셋으로 바꿀까요?', 'The shots vary in size, show a detail and end on the product.': '샷 크기가 다양하고, 디테일 샷이 있고, 제품으로 끝나요.', 'Premium product (4 shots)': '프리미엄 제품 (4샷)', 'Reveal (3 shots)': '공개 (3샷)', 'In its place (4 shots)': '생활 속 제품 (4샷)', 'Show fewer': '접기', 'Brand': '브랜드', 'New brand': '+ 새 브랜드', 'Name of the new brand': '새 브랜드 이름', 'Remove this brand kit?': '이 브랜드 키트를 지울까요?', 'No brand set up yet': '브랜드 미설정', 'Image': '이미지', '3 s test': '3초 테스트', 'Queued': '대기 중', 'Generating': '만드는 중', 'Not made: nothing written for them': '만들지 않음: 내용을 쓰지 않은 섹션', 'Inside view (layers)': '구조 그림 (레이어)', 'How-to steps image': '사용법 단계 이미지', 'Delete this product card?': '이 제품 카드를 지울까요?', 'Scenes to use': '쓸 장면', 'Review the keyframes: pick, remake or approve each one, then animate the approved shots.': '키프레임을 확인하세요: 샷마다 고르거나 다시 만들거나 승인한 뒤, 승인한 샷을 영상으로 만드세요.', 'accepted': '접수됨', 'Found it: the photo can fill the frame.': '찾았어요: 사진을 화면 가득 채울 수 있어요.', 'Not found: the whole photo is shown, never cropped into.': '못 찾았어요: 사진을 자르지 않고 전체를 보여줘요.', 'Cancelled': '취소됨', 'The brand you make films for: its name, logo and colours go on end cards, listings and ads.': '영상을 만들어 주는 고객 브랜드예요. 이름·로고·색이 엔딩 카드, 리스팅, 광고에 들어가요.', 'Brand name': '브랜드 이름', 'e.g. Thorne & Vale': '예: Thorne & Vale', 'The brand name, unless you write one': '비워 두면 브랜드 이름을 써요', 'Logo set (choose a file to replace)': '로고 설정됨 (바꾸려면 파일 선택)', '+ Add a language': '+ 언어 추가', 'Voiceover line': '내레이션 문구', 'Language versions (optional): adapted line per language': '언어 버전 (선택): 언어마다 다듬은 문구', 'Video of someone speaking': '말하는 사람 영상', 'Languages': '언어', 'The music has no steady beat, so the cuts stay where they were.': '음악에 일정한 비트가 없어서 컷은 그대로 뒀어요.', 'Keeps people and products consistent across images. Good default.': '여러 이미지에서 인물과 제품을 일관되게 유지해요. 기본 추천.', 'Highest detail and realism.': '디테일과 사실감이 가장 높아요.', 'Follows long, precise instructions; good at layouts.': '길고 정확한 지시를 잘 따라요. 레이아웃에 강해요.', 'Use': '사용', 'More': '더 보기', 'Image to video': '이미지→영상', 'Text to video': '프롬프트→영상', 'Sound mix': '사운드 믹스', 'Closing logo': '엔딩 로고', 'Upscaled video': '업스케일 영상', 'Sound for clip': '클립 사운드', 'Dubbed': '더빙', 'Upscaled image': '업스케일 이미지', 'Photo clean-up': '사진 보정', 'Shots': '샷', 'Look and people': '룩과 등장인물', 'Camera moves: Static, Push in, Pull back, Orbit left, Orbit right, Tilt up, Slide sideways, Handheld.': '카메라 무빙: Static(고정), Push in(다가가기), Pull back(물러나기), Orbit left/right(돌기), Tilt up(올려보기), Slide sideways(옆으로), Handheld(핸드헬드).', 'Revealed by light (7 shots, watch-ad style)': '빛으로 드러내기 (7샷, 시계 광고 스타일)', 'Detail after detail lit out of black, then the whole product; ends on your logo. Dark studio, ambient music.': '어둠 속에서 디테일이 하나씩 빛으로 드러나고 전체 제품으로 마무리, 마지막은 로고. 다크 스튜디오, 앰비언트 음악.', 'Wide in its place, medium with raking light, a macro of what makes it special, a hero shot to end on.': '공간 속 와이드 → 빛이 스치는 미디엄 → 핵심 디테일 매크로 → 히어로 샷으로 마무리.', 'Close on the closed product, the inside revealed, a hero shot.': '닫힌 제품 클로즈업 → 안을 보여주기 → 히어로 샷.', 'The room, the product in use without fiddly hand actions, a detail, a hero shot.': '공간 → 손동작 없이 쓰이는 모습 → 디테일 → 히어로 샷.', 'The film doesn\'t end on the product.': '영상이 제품으로 끝나지 않아요.', 'End with a "Hero shot:" of the product, large and centred, where the name or offer can go.': '제품을 크게 가운데 둔 "Hero shot:"으로 끝내세요. 이름이나 혜택 문구를 넣을 자리가 돼요.', 'No close-up of what makes the product special: premium films linger on material and hardware.': '제품의 핵심을 보여주는 클로즈업이 없어요. 고급 제품 영상은 소재와 금속 부품을 오래 보여줘요.', 'Add a "Macro detail:" shot of the part that sells it (the latch, the suede, the stitching).': '파는 포인트가 되는 부분(래치, 스웨이드 등)의 "Macro detail:" 샷을 넣으세요.', 'Nothing says how the light falls; flat, even light is what makes a product look cheap.': '빛이 어떻게 들어오는지 정해지지 않았어요. 평평하고 고른 빛이 제품을 싸 보이게 만들어요.', 'Use a preset\'s look, or describe one directed light ("soft window light from the side, falling into shadow").': '프리셋의 룩을 쓰거나, 방향이 있는 빛 하나를 적으세요 ("soft window light from the side, falling into shadow").', 'No shot says its size, so each is treated as a medium shot.': '샷 크기를 적은 샷이 없어서 모두 미디엄 샷으로 봐요.', 'Start each line with its size, or start from a preset.': '각 줄을 샷 크기로 시작하거나, 프리셋으로 시작하세요.', 'Change the distance or the angle of one of them (closer, lower, from the side).': '둘 중 하나의 거리나 각도를 바꾸세요 (더 가깝게, 더 낮게, 옆에서).', 'Make the still again closer, or say the size at the start of the line.': '더 가깝게 스틸을 다시 만들거나, 줄 맨 앞에 샷 크기를 적으세요.', 'Keep the same person through several shots, or none at all.': '같은 사람을 여러 샷에 걸쳐 쓰거나, 아예 빼세요.', 'Vary the distance: open wide, go closer, show a macro detail, end on a hero shot. Start each line with the size ("Wide shot:", "Close-up:", "Macro detail:", "Hero shot:").': '거리를 바꾸세요: 와이드로 열고, 가까이 가고, 매크로 디테일을 보여주고, 히어로 샷으로 끝내요. 각 줄을 샷 크기로 시작하세요 ("Wide shot:", "Close-up:", "Macro detail:", "Hero shot:").',
     'Make another still, or mark the product again if the mark is wrong.': '스틸을 다시 만들거나, 표시가 틀렸다면 제품 위치를 다시 표시하세요.',
-    'Fine-tune the voice · free': '목소리 미세조정 · 무료', 'Start from': '시작 프리셋', 'Natural': '자연스럽게', 'Calm and close': '차분하고 가까이', 'Bright': '밝게', 'Radio': '라디오', 'Listen to 6 s · free': '6초 미리 듣기 · 무료', 'Apply to the film · free': '영상에 적용 · 무료', 'Warmth': '따뜻함', 'Edge': '선명함', 'Breath': '숨소리', 'Soft s': '치찰음 줄이기', 'Closeness': '가까움', 'Room': '잔향', 'Speed': '속도', 'Pitch': '높낮이', 'Music level': '음악 크기', "How it's spoken (made with the voice)": '말투 (목소리 만들 때 적용)', 'Range': '감정 폭', 'steady ↔ expressive': '차분함 ↔ 표현이 풍부함', 'Manner': '개성', 'plain ↔ more of the speaker': '담백함 ↔ 화자 개성 강하게',
+    'Fine-tune the voice · free': '목소리 미세조정 · 무료', 'Start from': '시작 프리셋', 'Calm and close': '차분하고 가까이', 'Bright': '밝게', 'Radio': '라디오', 'Listen to 6 s · free': '6초 미리 듣기 · 무료', 'Apply to the film · free': '영상에 적용 · 무료', 'Warmth': '따뜻함', 'Edge': '선명함', 'Breath': '숨소리', 'Soft s': '치찰음 줄이기', 'Closeness': '가까움', 'Room': '잔향', 'Pitch': '높낮이', 'Music level': '음악 크기', "How it's spoken (made with the voice)": '말투 (목소리 만들 때 적용)', 'Range': '감정 폭', 'steady ↔ expressive': '차분함 ↔ 표현이 풍부함', 'Manner': '개성', 'plain ↔ more of the speaker': '담백함 ↔ 화자 개성 강하게',
     'A small nuance on this voice model; for a change you can hear, use the free tuning after (speed, pitch, warmth) or write [softly] or [whispers] into the script.': '이 음성 모델에서는 미묘한 차이만 나요. 확실히 바꾸려면 마무리 후 무료 조정(속도, 높낮이, 따뜻함)을 쓰거나, 문장에 [softly]나 [whispers]를 넣으세요.',
     'Sound effects on cuts and actions': '컷과 동작에 효과음',
     'Copy the structure of an ad you like · free': '좋아하는 광고 구조 따라 하기 · 무료', 'Reading the ad…': '광고를 읽는 중…', "Replace the shots and look you wrote with the ad's structure?": '작성한 샷과 룩을 이 광고의 구조로 바꿀까요?', 'Only the first 8 shots are used.': '앞의 8개 샷만 써요.',
     'Screen recording? The ad runs from': '화면 녹화인가요? 광고 구간:', 's (leave out the player and other screens)': '초 (플레이어·다른 화면은 빼고)', 'end': '끝', 'Seconds': '초',
-    'Motion problem': '움직임 문제', 'Worth a look': '확인 필요', 'No glitches': '튐 없음 (동작은 직접 확인)', 'Use this clip': '이 클립 사용', 'Picked': '선택됨', 'Frames': '프레임', 'Animating…': '영상 만드는 중…',
+    'Motion problem': '움직임 문제', 'Worth a look': '확인 필요', 'No glitches': '튐 없음', 'The check found no jumps or flicker; watch it yourself for anything physically wrong.': '검사에서 튐·깜빡임은 없었어요. 물리적으로 이상한 동작은 직접 보고 확인하세요.', 'Use this clip': '이 클립 사용', 'Picked': '선택됨', 'Frames': '프레임', 'Animating…': '영상 만드는 중…',
     'Approve stills to animate them.': '영상으로 만들 이미지를 승인하세요.', 'Make another still for this shot for about 7 credits?': '이 샷의 이미지를 하나 더 만들까요? 약 7크레딧이 들어요.',
-    'Shots, one per line: what happens // camera move': '샷, 한 줄에 하나: 장면 // 카메라 무빙', 'Frame': '화면 비율', 'Seconds per shot': '샷당 초', 'People in the shots': '등장인물', 'Look (optional)': '룩 (선택)',
+    'Shots, one per line: what happens // camera move': '샷, 한 줄에 하나: 장면 // 카메라 무빙', 'Dance video with sound (one dancer)': '소리 있는 댄스 영상 (댄서 1명)', 'Person (full body, face clear, hands empty)': '인물 사진 (전신, 얼굴 선명, 빈손)', 'Product or person': '제품 또는 인물', 'Seconds per shot': '샷당 초', 'People in the shots': '등장인물', 'Look (optional)': '룩 (선택)',
     'Static': '고정', 'Push in': '푸시 인', 'Pull back': '풀 백', 'Orbit left': '왼쪽 오빗', 'Orbit right': '오른쪽 오빗', 'Tilt up': '틸트 업', 'Slide sideways': '옆으로 슬라이드', 'Handheld': '핸드헬드',
-    'Vertical 9:16': '세로 9:16', 'Square 1:1': '정사각 1:1', 'Wide 16:9': '가로 16:9',
     'The real photo and card keep the product right in every still.': '실물 사진과 카드가 모든 이미지에서 제품을 정확하게 지켜요.',
     'Write the shots and the camera moves. Each shot starts as a still you can check, remake and approve (about 7 credits each); only approved stills are turned into motion, so expensive video is never spent on a wrong picture. Every clip gets the motion check; you pick the takes and the studio joins them.':
       '샷과 카메라 무빙을 적으세요. 샷마다 먼저 정지 이미지를 만들어 확인·재생성·승인하고(각 약 7크레딧), 승인한 이미지만 영상으로 만들어서 비싼 영상 크레딧을 잘못된 그림에 쓰지 않아요. 모든 클립에 움직임 검사를 하고, 테이크를 고르면 이어붙여 줘요.', 'Results': '성과', 'Bring back results (CSV)': '성과 가져오기 (CSV)', 'Learned': '배운 점', 'Headlines': '헤드라인', 'Pictures': '사진', 'Winner': '승자', 'Behind': '뒤처짐', 'Neck and neck': '접전', 'Too early': '아직 이름',
-    'Rate': '비율', 'Impressions': '노출', 'Clicks': '클릭', 'Spend': '지출', 'Chance best': '최고일 확률', 'Make the next batch from these results': '이 결과로 다음 배치 만들기', 'From the last batch': '지난 배치에서',
+    'Rate': '비율', 'Impressions': '노출', 'Clicks': '클릭', 'Chance best': '최고일 확률', 'Make the next batch from these results': '이 결과로 다음 배치 만들기', 'From the last batch': '지난 배치에서',
     'Post the ads with the ad names from ads.csv (the image files carry them too). After they run, export the ad report as CSV from Meta, Google or TikTok and bring it back here to see which headline, picture and format won.':
       'ads.csv의 광고 이름(이미지 파일명과 같아요)으로 광고를 올리세요. 집행 후 메타·구글·틱톡에서 광고 보고서를 CSV로 내려받아 여기로 가져오면, 어떤 헤드라인·사진·형식이 이겼는지 보여줘요.',
     "Couldn't find the ad name and impressions columns. Export the ad-level report with Ad name, Impressions and Clicks (or Link clicks).": '광고 이름과 노출 열을 찾지 못했어요. 광고 단위 보고서를 광고 이름, 노출, 클릭(또는 링크 클릭) 열과 함께 내보내 주세요.', 'Motion check': '움직임 검사', 'Frames at a glance': '프레임 한눈에 보기', 'Mark the product on the first frame': '첫 프레임에 제품 위치 표시',
@@ -139,19 +131,17 @@
     'Starts on your picture.': '내 사진에서 시작해요.', 'The clip doesn\'t start on your picture: the opening frame differs.': '내 사진에서 시작하지 않아요. 첫 프레임이 달라요.',
     'No sudden jumps.': '갑작스러운 튐 없음.', 'No flicker.': '깜빡임 없음.', 'The clip barely moves.': '거의 움직이지 않아요.',
     'The product keeps its look all the way through.': '처음부터 끝까지 제품 모습이 유지돼요.', 'Mark the product on the first frame to have it followed through the clip.': '첫 프레임에 제품 위치를 표시하면 클립 내내 제품을 추적해요.',
-    'The clip is too short or could not be read.': '클립이 너무 짧거나 읽을 수 없어요.', 'Sign-off': '승인', 'With the maker': '작성 중', 'Art director review': 'AD 검토', 'Client review': '클라이언트 검토', 'Approved': '승인 완료',
-    'Send to the art director': 'AD에게 보내기', 'Pass to the client': '클라이언트에게 넘기기', 'Approve for the client': '클라이언트로서 승인', 'Ask for changes': '수정 요청', 'Reopen': '다시 열기',
+    'The clip is too short or could not be read.': '클립이 너무 짧거나 읽을 수 없어요.', 'Sign-off': '승인', 'With the maker': '작성 중', 'Art director review': 'AD 검토', 'Client review': '클라이언트 검토', 'Send to the art director': 'AD에게 보내기', 'Pass to the client': '클라이언트에게 넘기기', 'Approve for the client': '클라이언트로서 승인', 'Ask for changes': '수정 요청', 'Reopen': '다시 열기',
     'I am': '나는', 'as': '역할', 'Maker': '작성자', 'Art director': 'AD', 'Client': '클라이언트', 'Client link (no account needed)': '클라이언트 링크 (계정 필요 없음)', 'Copy': '복사', 'Copied': '복사됨',
     'Note with this step (needed when asking for changes)': '이 단계에 남길 메모 (수정 요청 시 필수)', 'Comments on the whole set': '세트 전체 코멘트', 'History': '이력',
-    'Comment on this picture': '이 사진에 코멘트', 'Comment on the whole set': '세트 전체에 코멘트', 'Add': '추가', 'Resolve': '해결', 'None yet.': '아직 없어요.', 'Nothing yet.': '아직 없어요.',
-    'Switch “I am” to act as that person.': '그 사람으로 진행하려면 역할을 바꾸세요.', 'Say who you are.': '이름을 적어주세요.', 'Say what should change.': '무엇을 바꿔야 하는지 적어주세요.',
+    'Comment on this picture': '이 사진에 코멘트', 'Comment on the whole set': '세트 전체에 코멘트', 'Resolve': '해결', 'None yet.': '아직 없어요.', 'Switch “I am” to act as that person.': '그 사람으로 진행하려면 역할을 바꾸세요.', 'Say who you are.': '이름을 적어주세요.', 'Say what should change.': '무엇을 바꿔야 하는지 적어주세요.',
     'Only the maker sends it for review.': '검토 요청은 작성자만 보낼 수 있어요.', 'Only the art director passes it to the client.': '클라이언트에게는 AD만 넘길 수 있어요.', 'Only the client approves it.': '승인은 클라이언트만 할 수 있어요.',
     'There is nothing to review yet.': '아직 검토할 결과물이 없어요.', 'Review': '검토', 'Your name': '이름', 'Approve': '승인', 'Add comment': '코멘트 추가',
     'Look at each picture. Leave a comment on any picture, then approve the set or ask for changes at the bottom.': '사진을 하나씩 확인하세요. 사진마다 코멘트를 남길 수 있고, 아래에서 세트 전체를 승인하거나 수정을 요청하세요.',
     'What should change? (needed to ask for changes)': '무엇을 바꿔야 하나요? (수정 요청 시 필수)', 'Approved. Thank you.': '승인되었습니다. 감사합니다.',
     'Not waiting for your review right now.': '지금은 검토 대기 중이 아니에요.', 'Write your name first.': '먼저 이름을 적어주세요.', 'Approve this set as it is?': '이 세트를 그대로 승인할까요?',
     'This isn\'t waiting for your review right now.': '지금은 검토 대기 중이 아니에요.', 'This review link is not valid.': '유효하지 않은 검토 링크예요.', 'Ad version 9:16 · ~7 cr': '광고용 9:16 · 약 7크레딧', 'Making ad version…': '광고용 만드는 중…', 'Copy: not offered': '복사본: 제외',
-    'Make a tall 9:16 ad version of this picture for about 7 credits?': '이 사진의 9:16 광고용 버전을 만들까요? 약 7크레딧이 들어요.', 'Mark product': '제품 위치 표시', 'Product marked': '제품 표시됨', 'Mark the product': '제품 위치 표시', 'Save': '저장', 'Clear the mark': '표시 지우기',
+    'Make a tall 9:16 ad version of this picture for about 7 credits?': '이 사진의 9:16 광고용 버전을 만들까요? 약 7크레딧이 들어요.', 'Mark product': '제품 위치 표시', 'Product marked': '제품 표시됨', 'Mark the product': '제품 위치 표시', 'Clear the mark': '표시 지우기',
     'Draw a box around the whole product.': '제품 전체를 감싸는 박스를 그려주세요.',
     'Drag a box around the whole product, open lid and hardware included. Ads can then let this photo fill the frame and keep the words off the product.':
       '열린 뚜껑과 부품까지 포함해 제품 전체를 박스로 감싸세요. 그러면 광고에서 이 사진이 화면을 꽉 채우고, 글자는 제품을 피해 들어가요.', 'Grade or test claim: only with a named standard and a test report you can show.': '등급·시험 주장: 기준 이름과 보여줄 수 있는 시험 성적서가 있을 때만 쓰세요.',
@@ -166,13 +156,11 @@
     'Headlines, one per line (up to 10, 3 to 7 words each)': '헤드라인, 한 줄에 하나 (최대 10개, 각 3~7단어)', 'Line under the headline (optional, same on every ad)': '헤드라인 아래 문구 (선택, 모든 광고 공통)',
     'Formats': '형식', 'All three': '세 가지 모두', 'Feed 1:1 + Story 9:16': '피드 1:1 + 스토리 9:16', 'Feed 1:1 only': '피드 1:1만', 'Story 9:16 only': '스토리 9:16만',
     'The card\'s facts are checked against every headline.': '카드의 사실을 모든 헤드라인과 대조해요.', 'Scenes made and checked in the studio, newest first.': '스튜디오에서 만들고 검수한 장면, 최신순.',
-    'Each headline is tried on every scene and format.': '헤드라인마다 모든 장면과 형식에 적용해요.', 'Quality': '품질', 'Pictures made': '만든 사진', 'Usable on the first try': '첫 시도에 바로 사용',
+    'Each headline is tried on every scene and format.': '헤드라인마다 모든 장면과 형식에 적용해요.', 'Pictures made': '만든 사진', 'Usable on the first try': '첫 시도에 바로 사용',
     'Usable in the end': '최종 사용 가능', 'Tries per picture': '사진당 시도 횟수', 'Fixes per picture': '사진당 부분 수정',
     'Credits per usable picture': '쓸 수 있는 사진 1장당 크레딧', 'Commonest mistakes': '자주 나온 실수', 'Lessons since they were added': '교훈 추가 이후',
-    'Studio vs a general tool': '우리 스튜디오 vs 일반 도구', 'Listing': '리스팅', 'Pictures each way': '방식별 사진 수', 'Start': '시작',
-    'None recorded yet.': '아직 기록이 없어요.', 'No reported lessons yet.': '신고된 교훈이 아직 없어요.', 'No experiments yet.': '아직 실험이 없어요.',
-    'Judge the pictures': '사진 판정', 'Make an Amazon listing first; experiments use its product photo and steps.': '먼저 아마존 리스팅을 만드세요. 실험은 그 제품 사진과 단계를 씁니다.', 'Usable': '사용 가능', 'Not usable': '사용 불가', 'Studio': '스튜디오', 'Plain': '일반', 'Result': '결과',
-    'Making…': '만드는 중…', 'Failed': '실패', 'What is wrong? (optional)': '무엇이 문제인가요? (선택)',
+    'Studio vs a general tool': '우리 스튜디오 vs 일반 도구', 'Listing': '리스팅', 'Pictures each way': '방식별 사진 수', 'None recorded yet.': '아직 기록이 없어요.', 'No reported lessons yet.': '신고된 교훈이 아직 없어요.', 'No experiments yet.': '아직 실험이 없어요.',
+    'Judge the pictures': '사진 판정', 'Make an Amazon listing first; experiments use its product photo and steps.': '먼저 아마존 리스팅을 만드세요. 실험은 그 제품 사진과 단계를 씁니다.', 'Usable': '사용 가능', 'Not usable': '사용 불가', 'Studio': '스튜디오', 'Plain': '일반', 'Making…': '만드는 중…', 'What is wrong? (optional)': '무엇이 문제인가요? (선택)',
     'How often a new picture can be used as it comes, and what a usable picture really costs. Counted from every picture made, fixed, undone, reported or checked in this studio.':
       '새 사진을 그대로 쓸 수 있는 비율과, 쓸 수 있는 사진 한 장의 실제 비용이에요. 이 스튜디오에서 만들고, 고치고, 되돌리고, 신고하고, 검수한 모든 사진을 셉니다.',
     'Make the same pictures two ways: the studio way (product card, lessons, person for the set) and the plain way (product photo and the step, as a general tool is asked). Then judge them without knowing which is which.':
@@ -180,7 +168,6 @@
     'Would you put this picture in the listing as it is? Compare with your product photo. Which way made each picture shows once all are judged.':
       '이 사진을 그대로 리스팅에 올리겠어요? 제품 사진과 비교하세요. 어느 방식으로 만든 사진인지는 모두 판정한 뒤에 보여줘요.', 'Compare the whole set': '세트 전체 비교', 'Compare the set': '세트 비교', 'Differs from set': '세트와 다름',
     'Differs': '다름', 'Matches': '일치', 'Changed since the last check': '마지막 점검 후 바뀜', 'Check the set': '세트 점검', 'Check again': '다시 점검',
-    'Checking…': '점검 중…',
     'Every picture side by side. They should look like one shoot: same person, watch, sleeves, table and light (a step at the car may have its own place), same product colours and hardware.':
       '모든 사진을 나란히 봅니다. 한 번에 찍은 것처럼 보여야 해요: 같은 사람, 시계, 소매, 테이블, 조명(차 장면은 장소가 달라도 됨), 같은 제품 색과 부품.',
     'Automatic set check needs Claude on this computer; compare by eye meanwhile.': '자동 세트 점검은 이 컴퓨터에 Claude 설정이 필요해요. 그동안은 눈으로 비교하세요.',
@@ -252,8 +239,7 @@
     'e.g. the latch has a chrome lip sticking out toward the thumb': '예: 래치 아래에 크롬 혀가 엄지 쪽으로 튀어나옴',
     'e.g. the lower half of the latch ends inside its rounded frame, flat against the box': '예: 래치 아래쪽은 둥근 프레임 안에서 박스 면에 평평하게 끝남',
     'Pick a picture': '사진 고르기', 'Pick the scene': '장면 고르기', 'In use now': '지금 사용 중', 'In use': '사용 중',
-    'Use this · free': '이걸로 쓰기 · 무료', 'Using…': '바꾸는 중…', 'Full size': '원본 크기', 'Your product photo': '내 제품 사진',
-    'Compare with the real parts on the right. The picture you replace can come back with Undo; the others stay here to pick later.':
+    'Use this · free': '이걸로 쓰기 · 무료', 'Using…': '바꾸는 중…', 'Compare with the real parts on the right. The picture you replace can come back with Undo; the others stay here to pick later.':
       '오른쪽 실물 사진과 비교해 고르세요. 바뀌는 사진은 되돌리기로 돌아올 수 있고, 나머지는 여기 남아 나중에 고를 수 있어요.',
     'None of the new pictures came through.': '새 사진이 하나도 나오지 않았어요.',
     'Product cards': '제품 카드', 'Product cards…': '제품 카드…', 'Edit cards…': '카드 편집…', 'Products': '제품',
@@ -274,7 +260,7 @@
     'Up to 6 close-ups per card.': '카드마다 클로즈업은 최대 6장이에요.', 'Undo · free': '되돌리기 · 무료', 'Fix part of the picture': '사진 일부 수정',
     "Paint over only the part to change. Everything you don't paint is put back exactly as it was.":
       '바꿀 부분만 칠하세요. 칠하지 않은 곳은 원본 그대로 되돌려 놓아요.',
-    'Brush': '브러시', 'Eraser': '지우개', 'Clear': '모두 지우기', 'Check cost': '비용 확인', 'Cancel': '취소',
+    'Brush': '브러시', 'Eraser': '지우개', 'Check cost': '비용 확인', 'Cancel': '취소',
     'What should change in the painted part?': '칠한 부분을 어떻게 바꿀까요?',
     'e.g. straighten the latch so it lies flat against the box': '예: 래치를 펴서 박스 면에 평평하게 붙게',
     'Photo of the real part (optional)': '실물 부분 사진 (선택)',
@@ -295,11 +281,10 @@
     'The main image is your photo on pure white; change the photo to change it.': '메인 이미지는 제품 사진을 순백 배경에 올린 거예요. 바꾸려면 사진을 바꾸세요.',
     'Main image': '메인 이미지',
     'Benefits': '혜택',
-    'Lifestyle': '라이프스타일',
     'How to use': '사용법',
     'Size': '사이즈',
     'Phone size': '폰 크기로 보기', 'Full size': '원래 크기로 보기',
-    'Inside view': '구조 그림', 'A drawn cross-section of the materials, with the signal stopping at the shielding.': '소재 단면을 그림으로 보여주고, 신호가 차폐층에서 막히는 모습을 그려요.',
+    'Inside view': '구조 그림', 'A drawn cross-section of the materials, outside first (a shielding layer also shows the signal stopping).': '소재 단면을 바깥층부터 그림으로 보여줘요 (차폐층이 있으면 신호가 막히는 모습도 그려요).',
     'Layers, outside first, one per line (Name: what it does)': '층, 바깥부터 한 줄에 하나씩 (이름: 설명)', 'Inside view headline': '구조 그림 헤드라인', 'Inside view footer line (optional)': '구조 그림 아래 문구 (선택)',
     'Use the brand look': '브랜드 룩 적용', 'Look and people in generated scenes': '생성 장면의 룩과 인물', 'Scene look': '장면 룩',
     'Added to scenes in templates, and in the Images and Video tabs when "Use the brand look" is on.': '템플릿의 장면에 들어가고, 이미지·영상 탭에서는 "브랜드 룩 적용"을 켜면 들어가요.',
@@ -324,8 +309,8 @@
     'Copy full-body movement': '전신 움직임 따라하기', 'Expression intensity': '표정 강도',
     'Test 3 s first (a cheap check that the vendor accepts this reference)': '3초 테스트 먼저 (업체가 이 레퍼런스를 받아주는지 싸게 확인)',
     'Add a photo and a dance video to see the cost.': '사진과 댄스 영상을 넣으면 비용이 보여요.',
-    'Mock (offline demo)': '모의 실행 (오프라인 데모)', 'Offline demo.': '오프라인 데모.',
-    'Demo only: returns the input unchanged.': '데모 전용: 입력을 그대로 돌려줘요.',
+    'Offline demo (no key)': '오프라인 데모 (키 없음)', 'Offline demo.': '오프라인 데모.',
+    'Demo only: a stand-in made on this computer, no credits.': '데모 전용: 이 컴퓨터에서 만든 대체물이에요. 크레딧은 안 들어요.',
     // images
     'New images': '새 이미지',
     'Explore an idea four images at a time, keep products and people consistent with references, then vary, upscale or animate the best.':
@@ -453,7 +438,7 @@
     [/^about (\d[\d,.]*) credits$/, (m, a) => `약 ${a}크레딧`],
     [/^(\d+) (Main image|Benefits|Inside view|Lifestyle|How to use|Size)$/, (m, a, b) => `${a} ${KO[b]}`],
     [/^(.*) · (\d+) images · drag to change the upload order$/, (m, a, b) => `${a} · 이미지 ${b}장 · 끌어서 올릴 순서 바꾸기`],
-    [/^Still needed: (.*)$/, (m, a) => `아직 필요: ${a.split(', ').map(x => KO[x] || x).join(', ')}`],
+    [/^Still needed: (.*)$/, (m, a) => `아직 필요: ${a.split(' · ').map(x => ko(x) ?? x).join(' · ')}`],
     [/^(Make video|Remake video) · ~(\d+) cr$/, (m, a, b) => `${KO[a]} · 약 ${b}크레딧`],
     [/^(16:9|1:1) video · ([\d.]+) s$/, (m, a, b) => `${a} 영상 · ${b}초`],
     [/^Whole set: (\d+) to check$/, (m, a) => `세트 전체: 확인 ${a}개`],
@@ -495,6 +480,22 @@
     [/^(\d+) of (\d+) stills approved · (\d+) clip\(s\) picked$/, (m, a, b, c) => `이미지 ${b}개 중 ${a}개 승인 · 클립 ${c}개 선택`],
     [/^Shot ([\d, ]+) · (\d+) s each · ~(\d+) cr$/, (m, a, b, c) => `${a}번 샷 · 각 ${b}초 · 약 ${c}크레딧`],
     [/^Shot (\d+)$/, (m, a) => `샷 ${a}`],
+    [/^Scene (\d+)$/, (m, a) => `장면 ${a}`],
+    [/^(.+?, .+)$/, m => { const p = m.split(', '); return p.every(x => KO[x]) ? p.map(x => KO[x]).join(', ') : null; }],   // a list of known names
+    [/^Make (\d+) new pictures for about (\d+) credits\?$/, (m, a, b) => `새 이미지 ${a}장을 만들까요? 약 ${b}크레딧이 들어요.`],
+    [/^Make (\d+) pictures for about (\d+) credits\?$/, (m, a, b) => `이미지 ${a}장을 만들까요? 약 ${b}크레딧이 들어요.`],
+    [/^Check the whole set with Claude for about \$([\d.]+)\?$/, (m, a) => `Claude로 세트 전체를 검사할까요? 약 $${a}가 들어요.`],
+    [/^Which part has this colour\? \((.+)\)$/, (m, a) => `이 색은 어느 부분인가요? (${a})`],
+    [/^Make another clip of shot (\d+) for about (\d+) credits\?$/, (m, a, b) => `${a}번 샷 클립을 하나 더 만들까요? 약 ${b}크레딧이 들어요.`],
+    [/^Make the voice( and music)? for about (\d+) credits, then mix, level and caption the film\?$/, (m, a, b) => `${a ? '목소리와 음악' : '목소리'}을 만들고(약 ${b}크레딧) 믹싱·음량·자막까지 마무리할까요?`],
+    [/^Translate the script into (.+) with Claude for about \$0\.02\?$/, (m, a) => `Claude로 대본을 ${a.split(', ').map(x => KO[x] || x).join(', ')}(으)로 번역할까요? 약 $0.02가 들어요.`],
+    [/^Remove this brand kit\? (.+)$/, (m, a) => `이 브랜드 키트를 지울까요? ${a}`],
+    [/^Shot (\d+) → (.+) \(~(\d+) cr\)$/, (m, a, b, c) => `${a}번 샷 → ${b} (약 ${c}크레딧)`],
+    [/^(.+?) or (.+)$/, (m, a, b) => (KO[a] && KO[b]) ? `${KO[a]} 또는 ${KO[b]}` : null],   // a form's "any one of" group
+    [/^(Review the keyframes: .+?shots\.) Shot ([\d, ]+) came back as a copy of the first still: make another still for it\.$/, (m, a, b) => `${KO[a]} ${b}번 샷은 첫 스틸을 그대로 베낀 이미지예요: 그 샷의 스틸을 하나 더 만드세요.`],
+    [/^(.+) · est\. \$([\d.]+)( · take (\d+))?$/, (m, a, b, c, d) => `${a} · 예상 $${b}` + (d ? ` · 테이크 ${d}` : '')],
+    [/^Take (\d+)(?:\/(\d+))?$/, (m, a, b) => `테이크 ${a}` + (b ? `/${b}` : '')],
+    [/^(.+) · (Queued|Generating|Done|Failed|Cancelled)$/, (m, a, b) => `${ko(a) ?? a} · ${KO[b]}`],   // a library card: kind · status
     [/^Make another clip of shot (\d+) for about (\d+) credits\?$/, (m, a, b) => `${a}번 샷 클립을 하나 더 만들까요? 약 ${b}크레딧이 들어요.`],
     [/^Animate shot ([\d, ]+) \((\d) clip\(s\) each\) for about (\d+) credits\?$/, (m, a, b, c) => `${a}번 샷을 샷당 ${b}개씩 영상으로 만들까요? 약 ${c}크레딧이 들어요.`],
     [/^(\d+) stills \(video later, after you approve them\)$/, (m, a) => `스틸 ${a}장 (영상은 승인 후 따로)`],
@@ -559,7 +560,9 @@
     [/^about \$(\d[\d.]*)$/, (m, a) => `약 $${a}`],
     [/^(\d+) succeeded$/, (m, a) => `${a}개 완료`],
     [/^for (\d+) images? on (.*)$/, (m, a, b) => `${KO[b] || b}에서 이미지 ${a}장`],
-    [/^· (\d+) s on (.*)$/, (m, a, b) => `· ${KO[b] || b}에서 ${a}초`],
+    [/^· ([\d.]+) s on (.*?)(?: · (\d+) credits)?$/, (m, a, b, c) => `· ${KO[b] || b}에서 ${a}초` + (c ? ` · ${c}크레딧` : '')],
+    [/^for a ([\d.]+) s test on (.*), then$/, (m, a, b) => `${KO[b] || b}에서 ${a}초 테스트, 이어서`],
+    [/^for the full ([\d.]+) s\.$/, (m, a) => `전체 ${a}초`],
   ];
   const ATTRS = ['placeholder', 'title', 'aria-label'];
   const SKIP = 'script,style,textarea,.prompt,.g-text small,[data-no-i18n],#brandName';
@@ -570,7 +573,7 @@
   const ko = en => {
     const t = en.trim(); if (!t) return null;
     if (KO[t]) return en.replace(t, KO[t]);
-    for (const [re, f] of PATTERNS) { const m = t.match(re); if (m) return en.replace(t, f(...m)); }
+    for (const [re, f] of PATTERNS) { const m = t.match(re); if (!m) continue; const r = f(...m); if (r != null) return en.replace(t, r); }   // null: not this pattern after all
     return null;
   };
   function textNode(n) {
@@ -604,6 +607,13 @@
     document.documentElement.lang = lang;
     walk(document.body);
     for (const b of document.querySelectorAll('[data-lang-set]')) b.setAttribute('aria-pressed', b.dataset.langSet === lang);
+  }
+  // every popup goes through the same switch, line by line: the credit confirmations were English in the Korean page,
+  // each one would have needed its own wrapper (2026-12-09)
+  const lines = m => String(m).split('\n').map(l => ko(l) ?? l).join('\n');
+  for (const name of ['confirm', 'prompt', 'alert']) {
+    const native = window[name].bind(window);
+    window[name] = (m, ...rest) => native(lang === 'ko' && m != null ? lines(m) : m, ...rest);
   }
   window.studioLang = {
     get: () => lang,

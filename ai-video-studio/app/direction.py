@@ -138,8 +138,8 @@ PRESETS = {
         "look": ("Quiet reveal: low warm side light, deep soft shadows, the product glowing out of a dark background, "
                  "shallow depth of field, no text."),
         "shots": [
-            ("Close-up: the closed {product} emerging from soft shadow, a line of warm light along its edge", "Push in"),
-            ("Medium shot: the {product} open, its inside lit softly from above", "Tilt up"),
+            ("Close-up: the {closed}{product} emerging from soft shadow, a line of warm light along its edge", "Push in"),
+            ("{opened}", "Tilt up"),
             ("Hero shot: the {product} centred and large, warm light, dark background", "Pull back"),
         ],
     },
@@ -151,18 +151,18 @@ PRESETS = {
         "look": ("Dark, moody low-key studio: pure black background, one hard light sweeping across the product, muted "
                  "palette, neutral white balance."),
         "shots": [
-            ("Macro detail: the top edge of the closed {product}, a thin line of light along it, everything else pure "
+            ("Macro detail: the top edge of the {closed}{product}, a thin line of light along it, everything else pure "
              "black", "Push in"),
             ("Close-up: the {part}, seen straight on, lit from the side, the {product} around it in deep shadow",
              "Slide sideways"),
-            ("Macro detail: extreme close-up of the {product}'s surface material, raking light across it, its hardware "
+            ("Macro detail: extreme close-up of the surface of the {product}, raking light across it, any hardware "
              "out of frame", "Pull back"),
-            ("Close-up: a front corner of the closed {product}, a soft highlight running down its edge, background "
+            ("Close-up: a front corner of the {closed}{product}, a soft highlight running down its edge, background "
              "pure black", "Push in"),
-            ("Medium shot: the closed {product} from the front and a little low, mostly in shadow, one edge lit",
+            ("Medium shot: the {closed}{product} from the front and a little low, mostly in shadow, one edge lit",
              "Static"),
             ("Macro detail: extreme close-up of the {part}, seen straight on, one crisp highlight on it", "Static"),
-            ("Hero shot: the whole closed {product} front-on, centred and large on a black surface, soft top light",
+            ("Hero shot: the whole {closed}{product} front-on, centred and large on a black surface, soft top light",
              "Pull back"),
         ],
         "lengths": [1.1, 1.8, 1.3, 1.9, 1.8, 0.8, 3.8],
@@ -176,7 +176,7 @@ PRESETS = {
                  "of field, no text."),
         "shots": [
             ("Wide shot: {place}, the {product} in its spot, morning light", "Push in"),
-            ("Medium shot: a hand resting still on the closed {product}, the same person's sleeve and watch", "Static"),
+            ("Medium shot: a hand resting still on the {closed}{product}, the same person's sleeve and watch", "Static"),
             ("Macro detail: extreme close-up of the {part}, crisp, shallow depth of field", "Slide sideways"),
             ("Hero shot: the {product} centred and large, nobody in the shot", "Pull back"),
         ],
@@ -184,19 +184,40 @@ PRESETS = {
 }
 
 
+def bare(product: str | None) -> str:
+    """A product name without its own article, for sentences that say "the …": "a teal mug" made "the a teal mug"."""
+    return re.sub(r"^(?:a|an|the)\s+", "", (product or "").strip(), flags=re.I) or "product"
+
+
+# no place given: somewhere any product sits naturally (a hallway console came from the key box and suits few others)
+DEFAULT_PLACE = "a clean surface in a bright, tidy room"
+OPENS = ("lid", "latch", "clasp", "zip", "zipper", "hinge", "hinged", "box", "case", "bag", "drawer", "door", "opens",
+         "closes", "closed", "open", "cabinet", "wallet", "purse", "jar", "tin", "chest", "pouch")
+
+
+def opens(card: dict | None, product: str) -> bool:
+    """Whether the product opens and shuts: only then can a shot say "the closed …" or show its inside."""
+    text = (product + " " + " ".join((card or {}).get("facts") or [])).lower()
+    return any(re.search(rf"\b{w}\b", text) for w in OPENS)
+
+
 def part_of(card: dict | None, product: str = "product") -> str:
     """The part worth a macro shot, from the product card's facts; otherwise the product's own surface."""
     facts = " ".join((card or {}).get("facts") or []).lower()
-    return next((p for p in PARTS if re.search(rf"\b{p}\b", facts)), f"{product}'s surface")
+    return next((p for p in PARTS if re.search(rf"\b{p}\b", facts)), f"surface of the {product}")
 
 
 def fill(preset: str, product: str, card: dict | None = None, place: str = "") -> dict:
     p = PRESETS.get(preset)
     if not p:
         raise ValueError("Unknown preset.")
-    name = (product or "product").strip()
-    vals = {"product": name, "part": part_of(card, name),
-            "place": (place or "a clean oak console in a bright hallway").strip()}
+    # "a grey key box" goes into "the {product}": drop its own article, or the shot reads "the a grey key box"
+    name = bare(product)
+    shut = opens(card, name)
+    vals = {"product": name, "part": part_of(card, name), "place": (place or DEFAULT_PLACE).strip(),
+            "closed": "closed " if shut else "",
+            "opened": (f"Medium shot: the {name} open, its inside lit softly from above" if shut else
+                       f"Medium shot: the {name} turning slowly into the light, its form lit softly from above")}
     lines = [f"{t.format(**vals)} // {cam}" for t, cam in p["shots"]]
     # a preset can carry the film's timing too: each shot's length and its rise from / fall into black
     return {"shots": "\n".join(lines), "look": p["look"], "title": p["title"], "lengths": p.get("lengths"),

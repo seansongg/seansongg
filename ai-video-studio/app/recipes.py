@@ -268,7 +268,7 @@ SOCIAL_MUSIC = ("Short upbeat-but-refined instrumental for a premium product ad:
 
 
 def _social_prompt(f: dict, brand: dict) -> str:
-    name = f["product_name"].strip()
+    name = direction.bare(f["product_name"])         # "It shows the a teal mug" (2026-12-09)
     people = listing.people_prompt(brand) if not f.get("people") else f["people"].strip().rstrip(".") + "."
     brief = (f.get("scene_brief") or "where it would really be used at home").strip().rstrip(".")
     card = products.get(f.get("product_card"))
@@ -278,7 +278,7 @@ def _social_prompt(f: dict, brand: dict) -> str:
             f"{(f.get('look') or brand.get('scene_look') or LISTING_LOOK).strip().rstrip('.')}. {people} "
             "The product exactly as in the reference image: same shape, colour, materials and hardware. "
             "No text, no logos, no watermarks.")
-    guards = lessons.guards(f.get("product_card"))
+    guards = lessons.guards(f.get("product_card"), text=_about(f))
     if guards:
         text += " " + guards
     if card:
@@ -548,7 +548,7 @@ CARD_PARTS = ("latch", "clasp", "lid", "lining", "hinge", "zip", "strap", "handl
 def _video_prompt(sh: dict, f: dict) -> str:
     """What the video model gets for one shot: the action, the camera, shape and physics rules, and the card's facts
     about the parts the shot names (the latch's two halves were never sent to the video model, 2026-12-08)."""
-    name = f["product_name"].strip()
+    name = direction.bare(f["product_name"])
     card = products.get(f.get("product_card"))
     said = sh["text"].lower()
     facts = [x.rstrip(".") for x in (card or {}).get("facts") or [] if any(p in said and p in x.lower() for p in CARD_PARTS)]
@@ -637,9 +637,16 @@ def parse_shots(text: str) -> list[dict]:
 PACE = re.compile(r"[;,]?\s*\b(fast|steady|slow)\b[^;]*?\b(cutting|shots)\b[^;]*", re.I)
 
 
+def _about(f: dict) -> str:
+    """What the run's product is, for choosing the lessons that can apply to it (no latch lessons for a mug). The
+    shots count too: a close-up of "the brass buckle" says the bag has polished metal even with no card."""
+    shots = " ".join(sh.get("text") or "" for sh in f.get("_shots") or [])
+    return lessons.about(f.get("product_name"), products.get(f.get("product_card"))) + " " + shots.lower()
+
+
 def _keyframe_prompt(i: int, f: dict, brand: dict) -> str:
     sh = f["_shots"][i]
-    name = f["product_name"].strip()
+    name = direction.bare(f["product_name"])         # "It shows the a teal mug" (2026-12-09)
     people = listing.people_prompt(brand) if not f.get("people") else f["people"].strip().rstrip(".") + "."
     look = (f.get("look") or brand.get("scene_look") or LISTING_LOOK).strip().rstrip(".") + "."
     card = products.get(f.get("product_card"))
@@ -655,8 +662,9 @@ def _keyframe_prompt(i: int, f: dict, brand: dict) -> str:
     state = _shot_state(sh["text"], card)
     main_open = f.get("product_photo") in {p["asset"] for p in _state_photos(card, "open")}
     if state == "closed":
-        head += (" In this shot the product is fully closed: the lid sits flush on the base with no gap, nothing of the inside "
-                 "or the lining shows, and the latch is fastened flat against the front."
+        # in general words: "the latch is fastened" asked a jar or a zipped bag for a latch it doesn't have
+        head += (" In this shot the product is fully closed, exactly as in the closed product photos: no gap where it "
+                 "opens, nothing of the inside shows, and any fastening is done up as in those photos."
                  + (" The main product photo shows it open; do not copy its open state." if main_open else ""))
     elif state == "open":
         head += " In this shot the product is open, exactly as in the open product photo; its hardware stays as in that photo."
@@ -675,7 +683,7 @@ def _keyframe_prompt(i: int, f: dict, brand: dict) -> str:
     skip = ((() if pr or router.HANDS.search(sh["text"]) else ("hands",))
             + (("open-state", "state-physics") if state == "closed" else ()))      # the closed sentence above says it
     look = PACE.sub("", look).strip().rstrip(";,").rstrip(".") + "."
-    return _fit_prompt([(0, head), (0, look), (4 if pr else 2, people), (1, lessons.guards(f.get("product_card"), skip)), (0, person),
+    return _fit_prompt([(0, head), (0, look), (4 if pr else 2, people), (1, lessons.guards(f.get("product_card"), skip, _about(f))), (0, person),
                         (0, products.prompt(card, _sent_parts(i, f, card), closed=state == "closed") if card else "")])
 
 
@@ -1006,6 +1014,10 @@ def _shot_route(f: dict, sh: dict) -> dict:
     return {"pick": o, "runner_up": None, "why": "", "why_parts": []}
 
 
+QUOTE_NONE_APPROVED = "Approve stills to animate them."
+QUOTE_ALL_DONE = "Every approved shot has a clip. For another, use Another clip on that shot."
+
+
 def animate_quote(rid: str, takes: int = 1, only: list[int] | None = None, compare: bool = False,
                   priority: str | None = None) -> dict:
     """What animating costs, shot by shot: the model each shot gets and why. With compare, each shot also gets
@@ -1029,7 +1041,9 @@ def animate_quote(rid: str, takes: int = 1, only: list[int] | None = None, compa
             warnings.append({"shot": i + 1, **a})
         warnings += [{"shot": i + 1, "text": w} for w in shot_warnings(shots[i]["text"])]   # spent credits on these once
     models = sorted({p["model"] for p in plan})
-    return {"shots": [i + 1 for i in todo], "takes": takes, "seconds": secs, "credits": round(total, 1),
+    # why there is nothing to animate: "approve a still" is wrong advice once every approved shot has its clip
+    note = "" if todo else (QUOTE_ALL_DONE if any(sh["approved"] for sh in shots) else QUOTE_NONE_APPROVED)
+    return {"shots": [i + 1 for i in todo], "note": note, "takes": takes, "seconds": secs, "credits": round(total, 1),
             "model": ", ".join(models), "plan": plan, "compare": compare, "warnings": warnings,
             "priority": f.get("video_priority") or "balanced"}
 
@@ -2001,7 +2015,7 @@ def _person_for(key: str | None, f: dict) -> str | None:
 
 
 def _scene_prompt(key: str, f: dict, brand: dict) -> str:
-    name = f["product_name"].strip()
+    name = direction.bare(f["product_name"])         # "It shows the a teal mug" (2026-12-09)
     people = listing.people_prompt(brand) if not f.get("people") else f["people"].strip().rstrip(".") + "."
     card = products.get(f.get("product_card"))
     look = (f.get("look") or brand.get("scene_look") or LISTING_LOOK).strip().rstrip(".") + "."
@@ -2015,11 +2029,11 @@ def _scene_prompt(key: str, f: dict, brand: dict) -> str:
     else:
         c = _lines(f.get("steps"))[int(key[-1])]
         head = (f"One single photograph, not a collage or split screen, with no captions, labels or any text. It shows "
-                f"this step, with only hands in view: {c} If the step is about the {name}, it is exactly the product in "
+                f"this step, with only hands in view: {c} If the step is about the {direction.bare(name)}, it is exactly the product in "
                 f"the reference. If the step is about something else (a car door, a phone), show that thing and leave the "
                 f"product out. Natural light.")
     # (priority, text): 0 never dropped; higher numbers go first when the prompt is too long
-    return _fit_prompt([(0, head), (3, look), (2, people), (0, exact), (1, lessons.guards(f.get("product_card"))),
+    return _fit_prompt([(0, head), (3, look), (2, people), (0, exact), (1, lessons.guards(f.get("product_card"), text=_about(f))),
                         (0, person), (0, facts)])
 
 
@@ -2177,14 +2191,14 @@ async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
 
     titles = {"main": "Main image: product on pure white", "benefits": "Benefits image", "layers": "Inside view (layers)", "lifestyle": "Lifestyle image",
               "steps": "How-to steps image", "size": "Size image"}
+    # a section that is switched on but has nothing written is not made; one line says which, instead of the
+    # benefits image alone reporting "Fix: add at least one benefit" while the others were skipped silently
+    empty = {"benefits": not _features(f.get("features")), "lifestyle": not scenes["life"],
+             "steps": not (caps and all(scenes[f"step{i}"] for i in range(len(caps)))),
+             "size": not f.get("size"), "layers": not f.get("layers")}
+    skipped = [titles[k] for k in want if empty.get(k)]
     for slot in want:
-        if slot == "lifestyle" and not scenes["life"]:
-            continue
-        if slot == "steps" and not (caps and all(scenes[f"step{i}"] for i in range(len(caps)))):
-            continue
-        if slot == "size" and not f.get("size"):
-            continue
-        if slot == "layers" and not f.get("layers"):
+        if empty.get(slot):
             continue
         s = ctx.step(titles[slot])
         try:
@@ -2193,6 +2207,8 @@ async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
             ctx.done(s, _report(checks) if checks else "")
         except ValueError as e:
             ctx.done(s, f"Fix: {e}")
+    if skipped:
+        ctx.done(ctx.step("Not made: nothing written for them"), ", ".join(skipped))
 
 
 # ---------------------------------------------------------------- listing review actions
@@ -2536,7 +2552,7 @@ def _ad_scene_prompt(key: str, f: dict, brand: dict) -> str:
     exact = "The product exactly as in the product reference image: same shape, colour, materials and hardware. No text, no logos."
     card = products.get(f.get("product_card"))
     facts = products.prompt(card, products.refs(card)) if card else ""
-    return _fit_prompt([(0, head), (0, exact), (1, lessons.guards(f.get("product_card"))), (0, facts)])
+    return _fit_prompt([(0, head), (0, exact), (1, lessons.guards(f.get("product_card"), text=_about(f))), (0, facts)])
 
 
 async def make_ad_scene(rid: str, key: str, count: int = 1) -> dict:
@@ -2826,36 +2842,36 @@ RECIPES = {
         "what": "From one real product photo: main image on pure white, benefits, lifestyle, how-to steps and size images in your brand fonts and logo, with a rules and wording check.",
         "fields": [
             {"id": "product_photo", "type": "image", "label": "Product photo (real photo, plain background)", "required": True},
-            {"id": "product_name", "type": "text", "label": "What the product is", "placeholder": "a grey suede signal-blocking key box", "required": True},
+            {"id": "product_name", "type": "text", "label": "What the product is", "placeholder": "a matte ceramic coffee mug with a gold rim", "required": True},
             {"id": "product_card", "type": "product", "label": "Product card (real parts, facts, what never to show)"},
-            {"id": "features", "type": "textarea", "label": "Benefits, one per line (Title: what it does)", "placeholder": "Double-layer lining: two layers of signal-blocking fabric\nSilver latch: holds the lid firmly shut"},
-            {"id": "feat_headline", "type": "text", "label": "Benefits headline", "placeholder": "Two layers of shielding, not one."},
-            {"id": "feat_footer", "type": "text", "label": "Benefits footer line (optional)", "placeholder": "Every box is signal-tested before it is packed."},
-            {"id": "layers", "type": "textarea", "label": "Layers, outside first, one per line (Name: what it does)", "placeholder": "Vegan suede: Seamless outer shell\nShielding layer 1: Signal-blocking fabric\nShielding layer 2: A second layer, not just one\nBlack velvet: Soft on keys, phones and cards"},
-            {"id": "layers_headline", "type": "text", "label": "Inside view headline", "placeholder": "Two layers of shielding, not one."},
-            {"id": "layers_footer", "type": "text", "label": "Inside view footer line (optional)", "placeholder": "Every box is signal-tested with the latch closed."},
-            {"id": "life_headline", "type": "text", "label": "Lifestyle headline", "placeholder": "A quiet place for your keys."},
-            {"id": "life_line", "type": "text", "label": "Lifestyle line (optional)", "placeholder": "Seamless vegan suede · Keys, phones & cards"},
+            {"id": "features", "type": "textarea", "label": "Benefits, one per line (Title: what it does)", "placeholder": "Hand-glazed stoneware: no two are quite alike\nGold rim: fired on, not painted"},
+            {"id": "feat_headline", "type": "text", "label": "Benefits headline", "placeholder": "Glazed inside and out."},
+            {"id": "feat_footer", "type": "text", "label": "Benefits footer line (optional)", "placeholder": "Every mug is checked by hand before it is packed."},
+            {"id": "layers", "type": "textarea", "label": "Layers, outside first, one per line (Name: what it does)", "placeholder": "Stoneware: Fired twice for strength\nGlaze: Food-safe, inside and out\nGold rim: Fired on, not painted\nBase: Unglazed, so it never slides"},
+            {"id": "layers_headline", "type": "text", "label": "Inside view headline", "placeholder": "Glazed inside and out."},
+            {"id": "layers_footer", "type": "text", "label": "Inside view footer line (optional)", "placeholder": "Every mug is checked by hand before it is packed."},
+            {"id": "life_headline", "type": "text", "label": "Lifestyle headline", "placeholder": "A slower morning, in your hands."},
+            {"id": "life_line", "type": "text", "label": "Lifestyle line (optional)", "placeholder": "Hand-glazed stoneware · 350 ml"},
             {"id": "lifestyle_photo", "type": "image", "label": "Lifestyle photo (optional: generated if empty)"},
-            {"id": "steps_headline", "type": "text", "label": "How-to headline", "placeholder": "Test it in 30 seconds."},
-            {"id": "steps_sub", "type": "text", "label": "How-to line under the headline (optional)", "placeholder": "No app, no gadgets. Just your car key and your car."},
-            {"id": "steps", "type": "textarea", "label": "How-to steps, one per line (3)", "placeholder": "Put your car key inside.\nClose the lid and fasten the latch.\nTry the car door. It stays locked."},
-            {"id": "steps_closing", "type": "text", "label": "How-to closing line (optional)", "placeholder": "Take the key out and it works again."},
-            {"id": "steps_footnote", "type": "text", "label": "Small print under the steps (optional)", "placeholder": "Results can vary by key type and vehicle."},
-            {"id": "size", "type": "text", "label": "Size, W x D x H", "placeholder": "19 x 12 x 7 cm"},
+            {"id": "steps_headline", "type": "text", "label": "How-to headline", "placeholder": "Ready for your first cup."},
+            {"id": "steps_sub", "type": "text", "label": "How-to line under the headline (optional)", "placeholder": "No fuss. Just good coffee and a good mug."},
+            {"id": "steps", "type": "textarea", "label": "How-to steps, one per line (3)", "placeholder": "Pour in your coffee.\nHold it by the handle; it stays cool.\nPut it in the dishwasher after."},
+            {"id": "steps_closing", "type": "text", "label": "How-to closing line (optional)", "placeholder": "Microwave safe, dishwasher safe."},
+            {"id": "steps_footnote", "type": "text", "label": "Small print under the steps (optional)", "placeholder": "Colours can vary slightly from mug to mug."},
+            {"id": "size", "type": "text", "label": "Size, W x D x H", "placeholder": "9 x 12 x 9 cm"},
             {"id": "size_photo", "type": "image", "label": "Photo for the size image (closed, front-on; optional)"},
-            {"id": "size_headline", "type": "text", "label": "Size headline (optional)", "placeholder": "Sized for keys, phones and cards."},
+            {"id": "size_headline", "type": "text", "label": "Size headline (optional)", "placeholder": "Sized for a proper cup of coffee."},
             {"id": "generate_scenes", "type": "checkbox", "label": "Generate the lifestyle and step scenes (about 7 credits each)"},
             {"id": "people", "type": "people", "label": "People in the scenes"},
             {"id": "video_end_photo", "type": "image", "label": "Product photo for the video's last frame (optional; plain background, e.g. with a key inside)"},
-            {"id": "look", "type": "textarea", "label": "Look for generated scenes (optional; a moodboard's look notes are added too)", "placeholder": "Premium and clean: spotless surfaces, polished car, tidy room, soft natural light"},
+            {"id": "look", "type": "textarea", "label": "Look for generated scenes (optional; a moodboard's look notes are added too)", "placeholder": "Premium and clean: spotless surfaces, tidy room, soft natural light"},
         ],
         "sections": [
             {"id": "product", "title": "Product", "hint": "The real photo becomes the main image on pure white.",
              "fields": ["product_photo", "product_name", "product_card"]},
             {"id": "benefits", "title": "Benefits image", "hint": "Your photo with up to four numbered benefits.",
              "toggle": "make_benefits", "fields": ["features", "feat_headline", "feat_footer"]},
-            {"id": "layers", "title": "Inside view", "hint": "A drawn cross-section of the materials, with the signal stopping at the shielding.",
+            {"id": "layers", "title": "Inside view", "hint": "A drawn cross-section of the materials, outside first (a shielding layer also shows the signal stopping).",
              "toggle": "make_layers", "fields": ["layers", "layers_headline", "layers_footer"]},
             {"id": "lifestyle", "title": "Lifestyle image", "hint": "A scene with a headline. Add a photo or let the studio make one.",
              "toggle": "make_lifestyle", "fields": ["life_headline", "life_line", "lifestyle_photo"]},
@@ -2908,25 +2924,25 @@ RECIPES = {
         "what": "Clean A+ module images at Amazon's sizes (no text in the pictures, as Amazon asks) and a copy sheet for every text field, checked for character limits, claims Amazon rejects and facts that contradict your product card.",
         "fields": [
             {"id": "product_photo", "type": "image", "label": "Product photo (real photo, plain background)", "required": True},
-            {"id": "product_name", "type": "text", "label": "What the product is", "placeholder": "a grey suede signal-blocking key box", "required": True},
+            {"id": "product_name", "type": "text", "label": "What the product is", "placeholder": "a matte ceramic coffee mug with a gold rim", "required": True},
             {"id": "product_card", "type": "product", "label": "Product card (real parts, facts, what never to show)"},
             {"id": "aplus_header_photo", "type": "image", "label": "Header photo (wide scene)", "required": True},
-            {"id": "aplus_header_headline", "type": "text", "label": "Header headline (max 150)", "placeholder": "A quiet home for your car keys."},
-            {"id": "aplus_header_sub", "type": "text", "label": "Header subheadline (max 150)", "placeholder": "Two layers of signal-blocking fabric in seamless vegan suede."},
+            {"id": "aplus_header_headline", "type": "text", "label": "Header headline (max 150)", "placeholder": "A slower morning, in your hands."},
+            {"id": "aplus_header_sub", "type": "text", "label": "Header subheadline (max 150)", "placeholder": "Hand-glazed stoneware with a fired-on gold rim."},
             {"id": "aplus_header_body", "type": "textarea", "label": "Header text (optional)"},
             {"id": "aplus_tile1_photo", "type": "image", "label": "Feature 1 photo (optional: the product)"},
-            {"id": "aplus_tile1_title", "type": "text", "label": "Feature 1 title (max 160)", "placeholder": "Two layers, not one"},
+            {"id": "aplus_tile1_title", "type": "text", "label": "Feature 1 title (max 160)", "placeholder": "Glazed inside and out"},
             {"id": "aplus_tile1_body", "type": "textarea", "label": "Feature 1 text (max 1000)"},
             {"id": "aplus_tile2_photo", "type": "image", "label": "Feature 2 photo (optional: the product)"},
-            {"id": "aplus_tile2_title", "type": "text", "label": "Feature 2 title (max 160)", "placeholder": "Seamless vegan suede"},
+            {"id": "aplus_tile2_title", "type": "text", "label": "Feature 2 title (max 160)", "placeholder": "Hand-glazed stoneware"},
             {"id": "aplus_tile2_body", "type": "textarea", "label": "Feature 2 text (max 1000)"},
             {"id": "aplus_tile3_photo", "type": "image", "label": "Feature 3 photo (optional: the product)"},
-            {"id": "aplus_tile3_title", "type": "text", "label": "Feature 3 title (max 160)", "placeholder": "A latch that closes tight"},
+            {"id": "aplus_tile3_title", "type": "text", "label": "Feature 3 title (max 160)", "placeholder": "A handle that stays cool"},
             {"id": "aplus_tile3_body", "type": "textarea", "label": "Feature 3 text (max 1000)"},
             {"id": "aplus_highlight_photo", "type": "image", "label": "Highlights photo (optional: the product)"},
-            {"id": "aplus_hl_headline", "type": "text", "label": "Highlights headline (max 160)", "placeholder": "Made for the hallway table"},
+            {"id": "aplus_hl_headline", "type": "text", "label": "Highlights headline (max 160)", "placeholder": "Made for slow mornings"},
             {"id": "aplus_hl_body", "type": "textarea", "label": "Highlights text (max 1000)"},
-            {"id": "aplus_bullets", "type": "textarea", "label": "Highlights, one per line (up to 8, max 100 each)", "placeholder": "Fits keys, phones and cards\nSoft black velvet inside"},
+            {"id": "aplus_bullets", "type": "textarea", "label": "Highlights, one per line (up to 8, max 100 each)", "placeholder": "Holds 350 ml\nDishwasher and microwave safe"},
             {"id": "aplus_description", "type": "textarea", "label": "Product description text (max 6000)"},
         ],
         "sections": [
@@ -2948,14 +2964,14 @@ RECIPES = {
         "what": "One product photo becomes a feed square, a feed portrait and a story ad in your brand fonts, with a call to action, safe areas for Stories, and claim, contrast and size checks. Optional short reel.",
         "fields": [
             {"id": "product_photo", "type": "image", "label": "Product photo (real photo, plain background)", "required": True},
-            {"id": "product_name", "type": "text", "label": "What the product is", "placeholder": "a grey suede signal-blocking key box", "required": True},
+            {"id": "product_name", "type": "text", "label": "What the product is", "placeholder": "a matte ceramic coffee mug with a gold rim", "required": True},
             {"id": "product_card", "type": "product", "label": "Product card (real parts, facts, what never to show)"},
-            {"id": "ad_headline", "type": "text", "label": "Headline (short: 3 to 7 words)", "placeholder": "Your car key, safely offline.", "required": True},
-            {"id": "ad_sub", "type": "text", "label": "Line under the headline (optional)", "placeholder": "Two layers of shielding. Tested with the latch closed."},
+            {"id": "ad_headline", "type": "text", "label": "Headline (short: 3 to 7 words)", "placeholder": "Coffee tastes better slow.", "required": True},
+            {"id": "ad_sub", "type": "text", "label": "Line under the headline (optional)", "placeholder": "Glazed inside and out. Checked by hand."},
             {"id": "ad_cta", "type": "select", "label": "Button", "options": ["Shop now", "Learn more", "Get yours", "See how it works", "Order now"]},
             {"id": "ad_offer", "type": "text", "label": "Offer badge (optional)", "placeholder": "Free delivery"},
             {"id": "scene_photo", "type": "image", "label": "Scene photo (optional; otherwise generated, or the product on your brand colour)"},
-            {"id": "scene_brief", "type": "text", "label": "Scene to generate (optional)", "placeholder": "on a hallway console by the front door, morning light"},
+            {"id": "scene_brief", "type": "text", "label": "Scene to generate (optional)", "placeholder": "on a sunlit kitchen counter, morning light"},
             {"id": "generate_scene", "type": "checkbox", "label": "Generate the scene when there is no scene photo (about 7 credits)"},
             {"id": "people", "type": "people", "label": "People in the scene"},
             {"id": "look", "type": "textarea", "label": "Look for the generated scene (optional)", "placeholder": "Premium and clean: spotless surfaces, soft natural light"},
@@ -2979,12 +2995,12 @@ RECIPES = {
         "what": "Your checked scenes x several headlines x feed and story formats in one go. Every ad is checked (claims, product facts, words clear of the product, safe areas, contrast, size); only those that pass go into the set, the rest wait with the reasons. Uses pictures you already have: no credits.",
         "fields": [
             {"id": "product_photo", "type": "image", "label": "Product photo (real photo, plain background)", "required": True},
-            {"id": "product_name", "type": "text", "label": "What the product is", "placeholder": "a grey suede signal-blocking key box", "required": True},
+            {"id": "product_name", "type": "text", "label": "What the product is", "placeholder": "a matte ceramic coffee mug with a gold rim", "required": True},
             {"id": "product_card", "type": "product", "label": "Product card (real parts, facts, what never to show)"},
             {"id": "scenes", "type": "scenes", "label": "Scenes to use (pictures that failed a check are not offered)"},
             {"id": "include_plain", "type": "checkbox", "label": "Also the product on your brand colour"},
             {"id": "hooks", "type": "textarea", "label": "Headlines, one per line (up to 10, 3 to 7 words each)", "required": True,
-             "placeholder": "Your car key, safely offline.\nStop relay theft tonight.\nTwo layers. Zero signal."},
+             "placeholder": "Coffee tastes better slow.\nThe mug you reach for first.\nMade by hand, made to last."},
             {"id": "ad_sub", "type": "text", "label": "Line under the headline (optional, same on every ad)"},
             {"id": "ad_cta", "type": "select", "label": "Button", "options": ["Shop now", "Learn more", "Get yours", "See how it works", "Order now"]},
             {"id": "ad_offer", "type": "text", "label": "Offer badge (optional)"},
@@ -2998,6 +3014,7 @@ RECIPES = {
             {"id": "words", "title": "Words", "hint": "Each headline is tried on every scene and format.",
              "fields": ["hooks", "ad_sub", "ad_cta", "ad_offer", "formats"]},
         ],
+        "one_of": [["scenes", "include_plain"]],
         "run": run_ad_batch,
     },
     "storyboard_film": {
@@ -3005,14 +3022,14 @@ RECIPES = {
         "what": "Write the shots and the camera moves. Each shot starts as a still you can check, remake and approve (about 7 credits each); only approved stills are turned into motion, so expensive video is never spent on a wrong picture. Every clip gets the motion check; you pick the takes and the studio joins them.",
         "fields": [
             {"id": "product_photo", "type": "image", "label": "Product photo (real photo, plain background)", "required": True},
-            {"id": "product_name", "type": "text", "label": "What the product is", "placeholder": "a grey suede signal-blocking key box", "required": True},
+            {"id": "product_name", "type": "text", "label": "What the product is", "placeholder": "a matte ceramic coffee mug with a gold rim", "required": True},
             {"id": "product_card", "type": "product", "label": "Product card (real parts, facts, what never to show)"},
             {"id": "direction", "type": "direction", "label": "Start from a direction preset"},
             {"id": "shots", "type": "textarea", "label": "Shots, one per line: what happens // camera move", "required": True,
              # the old example asked for a dropped key and a latch clicking shut: the two things video gets wrong
-             "placeholder": "Wide shot: the closed box on a hallway console, soft window light from the side // Push in\n"
-                            "Macro detail: extreme close-up of the latch, crisp, shallow depth of field // Static\n"
-                            "Hero shot: the box centred and large, background in soft shadow // Pull back"},
+             "placeholder": "Wide shot: the mug on a kitchen counter, soft window light from the side // Push in\n"
+                            "Macro detail: extreme close-up of the gold rim, crisp, shallow depth of field // Static\n"
+                            "Hero shot: the mug centred and large, background in soft shadow // Pull back"},
             {"id": "ratio", "type": "select", "label": "Frame", "options": list(SHOT_RATIOS)},
             {"id": "shot_seconds", "type": "select", "label": "Seconds per shot", "options": ["5", "4", "8"]},
             {"id": "people", "type": "people", "label": "People in the shots"},
@@ -3055,5 +3072,15 @@ RECIPES = {
 
 
 def catalogue() -> list[dict]:
-    return [{"id": k, **{x: v[x] for x in ("title", "length", "what", "fields")}, "sections": v.get("sections")}
-            for k, v in RECIPES.items()]
+    return [{"id": k, **{x: v[x] for x in ("title", "length", "what", "fields")}, "sections": v.get("sections"),
+             "one_of": v.get("one_of") or []} for k, v in RECIPES.items()]
+
+
+def missing(rid: str, fields: dict) -> list[str]:
+    """What a template still needs before it can run: required fields, and a group where any one will do (an ad batch
+    needs a scene or the plain product). Without the group, an ad batch with neither started and then failed."""
+    r = RECIPES[rid]
+    labels = {f["id"]: f["label"] for f in r["fields"]}
+    out = [f["label"] for f in r["fields"] if f.get("required") and not fields.get(f["id"])]
+    out += [" or ".join(labels[i] for i in g) for g in r.get("one_of") or [] if not any(fields.get(i) for i in g)]
+    return out

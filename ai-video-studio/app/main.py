@@ -839,7 +839,7 @@ def _kit_list() -> dict:
     out = []
     for k in ids:
         b = brand(k)
-        out.append({"id": k, "name": b.get("name") or "(unnamed)", "logo": b.get("logo")})
+        out.append({"id": k, "name": b.get("name") or "No brand set up yet", "logo": b.get("logo")})
     return {"active": d["active"], "kits": out}
 
 
@@ -1432,7 +1432,7 @@ async def template_run(rid: str, req: RunReq):
     r = recipes.RECIPES.get(rid)
     if not r:
         raise HTTPException(404, "No such template.")
-    missing = [f["label"] for f in r["fields"] if f.get("required") and not req.fields.get(f["id"])]
+    missing = recipes.missing(rid, req.fields)
     if missing:
         raise HTTPException(400, "Fill in: " + ", ".join(missing))
     short = [f["label"] for f in r["fields"] if f["type"] in ("text", "textarea")
@@ -1444,6 +1444,9 @@ async def template_run(rid: str, req: RunReq):
     if fields.get("brand_kit") and fields["brand_kit"] != kits["active"] and fields["brand_kit"] not in kits["kits"]:
         raise HTTPException(400, "That brand kit no longer exists.")
     fields["brand_kit"] = fields.get("brand_kit") or kits["active"]     # the run keeps the brand it was made for
+    # every prompt says "the {product}": "a teal mug" typed as is made "the a teal mug" in stills, clips and presets
+    if isinstance(fields.get("product_name"), str):
+        fields["product_name"] = direction.bare(fields["product_name"])
     return recipes.start(rid, fields)
 
 

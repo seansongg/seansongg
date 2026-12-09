@@ -19,35 +19,35 @@ _lock = threading.Lock()
 
 # id, title, guard (None = review only), check, what happened
 BUILTIN = [
-    {"id": "hardware-shape", "title": "Hardware drawn differently from the real part",
+    {"id": "hardware-shape", "needs": "hardware", "title": "Hardware drawn differently from the real part",
      "guard": "Hardware exactly as in the close-ups: nothing bent, curled or protruding.",
      "check": "Does every piece of hardware (latch, clasp, hinge) match the reference close-ups part by part: the same "
               "outline and bottom edge, the same thickness (as flat as the real one), the same left-right symmetry, the "
               "same number and place of knuckles, and no curved, protruding or tongue-like part the real one lacks?",
      "from": "A U-shaped latch bending toward the camera; a chrome lip sticking out under the thumb."},
-    {"id": "hidden-fixings", "title": "Screws or plates the real product hides",
+    {"id": "hidden-fixings", "needs": "hardware", "title": "Screws or plates the real product hides",
      "guard": "Screws, rivets and mounting plates show only where the reference photos show them: fastened hardware hides its fixings.",
      "check": "Are screws, rivets, mounting plates and extra bands drawn only where the reference photos of this state "
               "show them (none on hardware that hides them when fastened)?",
      "from": "A fact naming the screws of the base plate (seen only with the lid open) put two screws and a square "
              "plate on the fastened latch in two close-ups (2026-12-09)."},
-    {"id": "part-angle", "title": "A part's unseen sides invented",
+    {"id": "part-angle", "needs": "hardware", "title": "A part's unseen sides invented",
      "guard": "A part seen up close keeps the outline, thickness and symmetry of its reference close-up; nothing is added at its sides.",
      "check": "Seen up close, does each part keep its reference close-up's outline, thickness and left-right symmetry, "
               "with no hinge column, ledge or block added at a side the photo doesn't show?",
      "from": "A latch seen at an angle grew a hinge column on one side and stood out like a block; the only close-up "
              "was straight on (2026-12-09)."},
-    {"id": "metal-finish", "title": "Polished metal drawn matte or painted",
+    {"id": "metal-finish", "needs": "metal", "title": "Polished metal drawn matte or painted",
      "guard": "Polished metal is a mirror: it keeps its real finish, shows the light as crisp highlights and never turns matte or painted, even in a dark scene.",
      "check": "Does polished metal (chrome, steel, brass) keep the real part's finish and reflect the scene's light "
               "consistently (bright where it faces a light, crisp highlights), never looking matte, painted or plastic?",
      "from": "In a low-key black studio, two shots drew the chrome latch as dull dark grey with soft shading, like black "
              "plastic, while the suede beside it was brightly lit from the front (2026-12-09)."},
-    {"id": "open-state", "title": "Hardware drawn wrong when the product is open",
+    {"id": "open-state", "needs": "fastens", "title": "Hardware drawn wrong when the product is open",
      "guard": "Open, the hardware still looks like the real part: nothing stands up like a handle.",
      "check": "When the product is shown open, does its hardware still look like the real part (no loop or tab standing up like a handle, no invented pieces)?",
      "from": "An open lid with the latch loop standing upright like a handle."},
-    {"id": "state-physics", "title": "Physically impossible state",
+    {"id": "state-physics", "needs": "fastens", "title": "Physically impossible state",
      "guard": "Fastened latch: lid fully down, no gap or lining showing.",
      "check": "Is the product's state physically possible, e.g. no gap (and no inner lining showing) between lid and base while the latch is fastened or being fastened?",
      "from": "Latch fastened while the lid was visibly open."},
@@ -114,24 +114,46 @@ def remove(lid: str) -> None:
         PATH.write_text(json.dumps([x for x in _load() if x["id"] != lid], indent=1, ensure_ascii=False))
 
 
-def applicable(product: str | None) -> list[dict]:
+# what a built-in lesson is about, in words a product's name or card facts would use: a mug was told "Fastened latch:
+# lid fully down" and about screws and rivets, which invites a model to draw a latch it doesn't have (2026-12-09)
+NEEDS = {
+    "hardware": r"latch|clasp|hinge|buckle|zip|zipper|screw|rivet|hardware|lock|button|snap|magnet|strap|hook|"
+                r"clip|ring|chain|knob|metal|chrome|steel|brass",
+    "metal": r"metal|chrome|steel|brass|silver|gold|aluminium|aluminum|copper|titanium|polished|mirror",
+    "fastens": r"latch|clasp|lid|zip|zipper|buckle|snap|magnet|lock|closes|closed|opens|open",
+}
+
+
+def about(name: str | None, card: dict | None = None) -> str:
+    """The words that say what a product is made of and how it works: its name, the card's name, facts and parts."""
+    card = card or {}
+    return " ".join([name or "", card.get("name") or "", *(card.get("facts") or []),
+                     *[p.get("part") or "" for p in card.get("photos") or []]]).lower()
+
+
+def applicable(product: str | None, text: str | None = None) -> list[dict]:
     """Reported lessons for this product, then for everything, then the built-in ones: the most specific first, so a
-    prompt short of room keeps them (see recipes._fit_prompt, which trims sentences from the end)."""
+    prompt short of room keeps them (see recipes._fit_prompt, which trims sentences from the end). With text (see
+    about), a built-in lesson about hardware, metal or a closing lid is kept only for a product that has one."""
     rep = _load()
+    import re
+    fits = (lambda x: True) if text is None else \
+        (lambda x: not x.get("needs") or re.search(rf"\b(?:{NEEDS[x['needs']]})\b", text) is not None)
     return ([x for x in rep if product and x.get("product") == product] + [x for x in rep if not x.get("product")]
-            + BUILTIN)
+            + [x for x in BUILTIN if fits(x)])
 
 
-def guards(product: str | None, skip: tuple = ()) -> str:
+def guards(product: str | None, skip: tuple = (), text: str | None = None) -> str:
     """The lessons' prompt sentences; skip: lesson ids that can't apply to this picture (hands in a shot with no one
-    in it), so the prompt keeps room for the ones that can."""
-    g = [x["guard"] for x in applicable(product) if x.get("guard") and x["id"] not in skip]
+    in it), so the prompt keeps room for the ones that can; text: what the product is (see about)."""
+    g = [x["guard"] for x in applicable(product, text) if x.get("guard") and x["id"] not in skip]
     return ("Known mistakes to avoid: " + " ".join(g)) if g else ""
 
 
 def checks(product: str | None, card: dict | None = None, person_ref: bool = False, video: bool = False) -> list[dict]:
     """The questions every new picture must pass, the product card's own facts included."""
-    out = [{"id": x["id"], "question": x["check"], "title": x["title"]} for x in applicable(product)]
+    out = [{"id": x["id"], "question": x["check"], "title": x["title"]}
+           for x in applicable(product, about(None, card) if card else None)]
     if video:
         out.insert(0, {"id": "morph", "title": "Product changes while it moves",
                        "question": "Across the moments in time order, does the product keep exactly the same shape, parts and "

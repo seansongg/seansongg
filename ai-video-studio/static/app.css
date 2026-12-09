@@ -566,6 +566,9 @@ dialog.phone .lk-stage img{width:400px;height:400px;max-width:100%;object-fit:co
 .q-tile b{display:block;font-size:26px;font-variant-numeric:tabular-nums}
 .q-tile span{font-size:12px;color:var(--muted)}
 .q-cols{display:grid;grid-template-columns:1fr 1.4fr;gap:20px}
+/* an empty list says so without a "1." in front, and the next heading keeps its distance */
+.q-list .empty-item{list-style:none;margin-left:-1.2em}
+.q-list + h3{margin-top:18px}
 .q-list{margin:0;padding-left:18px;font-size:13px;display:flex;flex-direction:column;gap:6px}
 .q-new{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
 .q-keys{display:flex;gap:10px;font-size:13px}
@@ -654,6 +657,9 @@ code.adname{font-size:11px;user-select:all}
 .sb-fin{border:1px solid var(--line);border-radius:12px;padding:12px}
 .sb-fin h3{margin:0 0 8px;font-size:14px}
 .sb-fin-opts{display:flex;flex-direction:column;gap:6px;min-width:200px}
+/* the narration box beside its options, both from the top: aligned to the end it sat under an empty gap (2026-12-09) */
+.sb-fin .ap-row{align-items:stretch}
+.sb-fin .ap-row textarea{min-height:120px}
 
 .sb-langs h4{margin:8px 0 4px;font-size:13px}
 #sbVers{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}

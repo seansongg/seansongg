@@ -1259,3 +1259,107 @@ def test_the_light_reveal_preset_carries_the_watch_ads_timing_and_lessons():
     assert "straight on" in shots[1]["text"] and "out of frame" in shots[2]["text"]
     assert "ambient" in recipes._music_brief({"look": r["look"]})          # its music: no pulse
     assert direction.fill("premium", "grey key box")["lengths"] is None     # other presets keep no timing
+
+
+def test_presets_read_right_for_any_product_not_only_the_key_box():
+    """A mug written as "a matte teal ceramic coffee mug" became "the a matte teal…", was "closed", and sat on the key
+    box's hallway console."""
+    from app import direction
+    for key in direction.PRESETS:
+        shots = direction.fill(key, "a matte teal ceramic coffee mug with a thin gold rim")["shots"].lower()
+        assert "the a " not in shots and "closed" not in shots and " open" not in shots and "hallway" not in shots, key
+        assert "mug with a thin gold rim's" not in shots, key
+    box = direction.fill("light_reveal", "The grey key box", {"facts": ["Latch: two flat chrome halves"]})["shots"]
+    assert "the closed grey key box" in box and "the the" not in box.lower()
+    assert "open, its inside" in direction.fill("reveal", "grey key box")["shots"]
+    from app import recipes
+    still = recipes._keyframe_prompt(0, {"product_name": "a matte teal mug",
+                                         "_shots": [{"text": "Wide shot: the mug on a table.", "camera": "Static"}]}, {})
+    assert "the a " not in still and "the matte teal mug" in still
+
+
+def test_demo_stills_differ_by_shot_so_a_demo_storyboard_reaches_a_film(tmp_path, monkeypatch):
+    """Offline, every shot's still was the same test card, so shots 2-4 were failed as copies of shot 1 and the demo
+    could never be approved through to a film."""
+    from PIL import Image
+    from app import recipes, regions
+    from app.providers import mock
+    monkeypatch.setattr(mock, "OUTPUTS", tmp_path)
+    ref = tmp_path / "product.png"
+    im = Image.new("RGB", (600, 600), (230, 230, 226))
+    im.paste((40, 118, 120), (180, 150, 420, 480)); im.paste((212, 175, 55), (180, 140, 420, 160)); im.save(ref)
+    lead = "The opening frame of a film shot, one single photograph, no text: "
+    outs = [mock._test_image({"id": f"j{i}", "take": 1, "params": {"prompt": lead + t, "aspect": "9:16"},
+                              "inputs": {"refs": [{"path": str(ref), "person": False}]}})
+            for i, t in enumerate(["Wide shot: the mug on a table", "Medium shot: the mug fills half the frame",
+                                   "Macro detail: extreme close-up of the gold rim", "Hero shot: the mug centred"])]
+    for o in outs[1:]:
+        assert not regions.near_copy(o, outs[0], limit=recipes.ECHO_LIMIT), o
+    assert Image.open(outs[0]).size == (720, 1280)
+
+
+def test_demo_clips_start_on_the_still_so_the_motion_check_stays_quiet(tmp_path, monkeypatch):
+    """Demo clips were colour bars, so every demo shot got "the clip doesn't start on your picture"."""
+    from PIL import Image
+    from app import vcheck
+    from app.providers import mock
+    monkeypatch.setattr(mock, "OUTPUTS", tmp_path)
+    still = tmp_path / "still.png"
+    im = Image.new("RGB", (720, 1280), (200, 196, 190)); im.paste((40, 118, 120), (240, 420, 480, 860)); im.save(still)
+    clip = mock._test_pattern({"id": "c1", "task_type": "image_to_video", "params": {"ratio": "720:1280", "duration": 4},
+                               "inputs": {"image": str(still)}})
+    r = vcheck.check(clip, still)
+    assert not [c for c in r["checks"] if c["level"] == "warn"], r["checks"]
+
+
+def test_the_korean_table_has_no_key_twice():
+    """A key written twice silently keeps only the last Korean; it happened when popups got their words."""
+    import pathlib, re
+    src = (pathlib.Path(__file__).resolve().parents[1] / "static" / "i18n.js").read_text()
+    table = src[src.index("const KO"):src.index("const PATTERNS")]
+    keys = re.findall(r"""(?:^|[{,]\s*)('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")\s*:""", table, re.M)
+    seen, twice = set(), []
+    for k in keys:
+        (twice.append(k) if k in seen else seen.add(k))
+    assert len(keys) > 300 and not twice, twice[:10]
+
+
+def test_demo_music_passes_the_music_check(tmp_path, monkeypatch):
+    """Demo music was a bare tone, so every demo film's finish said "Music: it sounds muffled"."""
+    from app import finishing
+    from app.providers import mock
+    monkeypatch.setattr(mock, "OUTPUTS", tmp_path)
+    out = mock._test_tone({"id": "m1", "task_type": "music", "params": {"duration": 16}, "inputs": {}})
+    assert finishing.music_problems(out, 16) == []
+
+
+def test_lessons_about_hardware_reach_only_products_with_hardware():
+    """A mug's still prompt carried the key box's lessons: "Fastened latch: lid fully down", screws and rivets, an open
+    lid's hardware. Asking for a latch's state invites a model to draw one."""
+    from app import lessons
+    mug = lessons.guards(None, text=lessons.about("matte teal ceramic coffee mug with a handle"))
+    assert "latch" not in mug.lower() and "screws" not in mug.lower() and "Hardware" not in mug and "Nothing floats" in mug
+    assert "Polished metal" in lessons.guards(None, text=lessons.about("mug with a thin gold rim"))
+    box = lessons.guards(None, text=lessons.about("grey key box", {"facts": ["Latch: two flat chrome halves"]}))
+    assert all(w in box for w in ("Fastened latch", "Screws, rivets", "Polished metal", "Hardware exactly"))
+    assert lessons.guards(None) == lessons.guards(None, text=None) and "Fastened latch" in lessons.guards(None)   # unknown: all
+    from app import recipes
+    f = {"product_name": "matte teal mug", "_shots": [{"text": "Wide shot: the mug on a table.", "camera": "Static"}]}
+    assert "latch" not in recipes._keyframe_prompt(0, f, {}).lower()
+
+
+def test_the_cut_out_keeps_a_separate_piece_of_the_product_and_drops_specks(tmp_path):
+    """A mug's handle, apart from its body in the photo, was cut away as noise (under 1% of the frame), so every ad
+    and A+ image showed a mug without a handle."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+    from app import listing
+    im = Image.new("RGB", (1200, 1200), (236, 234, 230)); d = ImageDraw.Draw(im)
+    d.rectangle((380, 380, 780, 900), fill=(40, 118, 120))                    # the body
+    d.arc((720, 480, 900, 760), -90, 90, fill=(40, 118, 120), width=40)       # the handle, drawn apart from it
+    for x, y in ((120, 150), (1050, 300), (200, 1000)):                       # dust on the backdrop
+        d.ellipse((x, y, x + 6, y + 6), fill=(90, 90, 90))
+    im.save(tmp_path / "mug.png")
+    _, mask, _ = listing.cutout(tmp_path / "mug.png")
+    assert mask[620, 880] > 127                       # the handle's far side is product
+    assert mask[153, 123] < 128 and mask[303, 1053] < 128   # the specks are not
