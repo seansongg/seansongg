@@ -1131,7 +1131,7 @@ DARK_MUSIC = ("Sustained, evolving ambient textures for a luxury product film: l
 # silence 2.5 s before the film ended (2026-12-09): every brief now asks for a full, bright track throughout
 STEADY = (" It sounds full from the first second and stays full to the very end: no intro, no build from silence, no "
           "long pauses, no fade-out. A polished modern mix with a clear, bright top end.")
-MUSIC_EXTRA = 4         # seconds of music made beyond the film, so its own ending never falls inside the film
+MUSIC_EXTRA = 10        # seconds of music made beyond the film: room to pick its steadiest stretch (4 s was not enough)
 DARK_LOOK = re.compile(r"\b(dark|moody|low-key|low key|black background|noir|shadowy)\b", re.I)
 
 
@@ -1498,10 +1498,10 @@ async def _finish_film(rid: str, kind: str = "run") -> None:
         if beat_note:
             for o in outs.values():
                 o["checks"].insert(0, {"level": "ok", "text": beat_note})
-        if js.get("music"):             # the music is listened to before it is called done
-            mp = Path(assets.get(js["music"]["inputs"]["result_asset"]["id"])["path"])
-            secs = media.probe(OUTPUTS / film["output_path"]).get("seconds") or 0
-            for why in await asyncio.to_thread(finishing.music_problems, mp, secs, music_from):
+        if js.get("music"):             # the film is listened to before it is called done: its own sound, after the
+            done_path = OUTPUTS / main["file"]        # evening out (the raw track's rise read as a hole, 2026-12-09)
+            secs = media.probe(done_path).get("seconds") or 0
+            for why in await asyncio.to_thread(finishing.music_problems, done_path, secs, 0.0, (0.6, 1.6)):
                 for o in outs.values():
                     o["checks"].insert(0, {"level": "warn", "text": "Music: " + why})
         _set_target_state(kind, rid, lambda d: d[key].update(status="done", out=outs, mix=main["mix"], file=main["file"],

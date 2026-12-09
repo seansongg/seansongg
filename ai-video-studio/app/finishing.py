@@ -274,7 +274,7 @@ def mix(video: Path, out: Path, original: float, layers: list[dict], duck: bool)
         if l["kind"] == "music":
             # music rose out of silence for 5 s and faded from 12 s whatever its brief said (2026-12-09): it is
             # evened out over time, enters softly where it was cut in, and fades at the film's end
-            chain += ",dynaudnorm=f=200:g=11:m=6" + (",afade=t=in:d=0.4" if off > 0 else "")
+            chain += ",dynaudnorm=f=200:g=11:m=10" + (",afade=t=in:d=0.4" if off > 0 else "")
             chain += f",afade=t=out:st={max(0.0, dur - 1.5):.3f}:d=1.5"
         if l["kind"] == "voice" and duck and any(x["kind"] == "music" for x in layers):
             fc.append(chain + f",asplit=2[v{i}][vk{i}]")
@@ -325,7 +325,7 @@ def _mono(path: Path) -> np.ndarray:
     return np.frombuffer(raw, np.float32)
 
 
-def music_problems(path: Path, seconds: float, start: float = 0.0) -> list[str]:
+def music_problems(path: Path, seconds: float, start: float = 0.0, edges: tuple = (0.0, 0.0)) -> list[str]:
     """What is wrong with a music track for a film this long, in words; [] when it is fine. A 12 s track came back as
     a quiet drone with one hit, no top end, fading to silence 2.5 s before the film ended, and nothing noticed
     until the user called it bad (2026-12-09)."""
@@ -339,11 +339,13 @@ def music_problems(path: Path, seconds: float, start: float = 0.0) -> list[str]:
     rms = np.array([20 * np.log10(np.sqrt(np.mean(use[i:i + win] ** 2)) + 1e-9) for i in range(0, len(use) - win + 1, win)])
     if len(x) < sr * (seconds - 0.25):
         out.append(f"it is {len(x) / sr:.1f} s long, shorter than the film ({seconds:.1f} s).")
+    a, b = int(edges[0] * 2), max(0, int(round(edges[1] * 2)))
+    rms = rms[a:rms.size - b] if rms.size > a + b else rms       # the film's own fade in and out are not holes
     if rms.size:
         med = float(np.median(rms))
         holes = [i * 0.5 for i, r in enumerate(rms) if r < med - MUSIC_DIP]
         if holes:
-            out.append(f"it goes nearly silent from {holes[0]:.1f} s, inside the film.")
+            out.append(f"it goes nearly silent from {holes[0] + edges[0]:.1f} s, inside the film.")
         if float(np.percentile(rms, 90)) - float(np.percentile(rms, 10)) > 2 * MUSIC_DIP and not holes:
             out.append("it is very uneven: long quiet stretches and a few loud hits.")
     X = np.abs(np.fft.rfft(use * np.hanning(use.size))) ** 2

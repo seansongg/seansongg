@@ -1166,6 +1166,11 @@ def test_the_films_music_starts_at_the_tracks_steadiest_stretch(tmp_path):
     assert 4.5 <= off <= 6.5, off
     assert finishing.music_problems(tmp_path / "m.wav", 6.0, off) == []
     assert any("silent" in w for w in finishing.music_problems(tmp_path / "m.wav", 6.0, 0.0))
+    # the finished film is what is checked: its own short fade in and out are not holes (2026-12-09)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "anoisesrc=d=8:c=pink:a=0.3",
+                    "-af", "afade=t=in:d=0.4,afade=t=out:st=6.5:d=1.5", "-ar", "44100", str(tmp_path / "f.wav")], check=True)
+    assert finishing.music_problems(tmp_path / "f.wav", 8.0, 0.0, (0.6, 1.6)) == []
+    assert any("silent" in w for w in finishing.music_problems(tmp_path / "f.wav", 8.0))
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=black:size=320x568:rate=24", "-t", "6",
                     "-pix_fmt", "yuv420p", str(tmp_path / "v.mp4")], check=True)
     finishing.mix(tmp_path / "v.mp4", tmp_path / "o.mp4", 0, [{"path": tmp_path / "m.wav", "kind": "music", "volume": 0.8,
