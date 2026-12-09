@@ -681,3 +681,42 @@ ol.vers li .fit,ol.vers li .sb-rmv{grid-column:2}
 /* the trim boxes were stretched to full width by .inline input and stacked under each other (2026-12-09) */
 .direction .inline input.num { flex: 0 0 5.5em; min-width: 0; width: 5.5em; }
 .direction .dir-preset { flex: 1 1 100%; }
+
+/* clean, to the point (2026-12-09): compact runs, folded steps, short lists */
+.tpl-cards{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
+.tpl-cards .tpl-more{grid-column:1/-1}
+.tpl-more summary{cursor:pointer;color:var(--muted);font-size:14px;padding:4px 0}
+.tpl-more .tpl-cards{margin:8px 0 0}
+.run-more{margin-top:8px}
+.run-more summary{cursor:pointer;color:var(--muted);font-size:13px}
+.run-more .steps{margin-top:8px}
+.files .outimg{width:auto}
+.files .outimg img{width:64px;height:64px;object-fit:cover;border-radius:6px}
+.files .outimg span{display:none}
+.more-row{list-style:none;text-align:center;padding:8px 0;grid-column:1/-1}
+@media(max-width:600px){
+  /* two small tiles a row on a phone: full-width 9:16 tiles made the library 12 screens long */
+  .gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .gallery .g-text small:first-of-type{display:none}
+  .files{display:flex;flex-wrap:wrap;gap:6px}
+}
+
+.sb-clip-acts{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.iconbtn{background:none;border:1px solid var(--line);border-radius:6px;padding:2px 6px;font-size:13px;line-height:1.4;cursor:pointer;color:var(--ink);text-decoration:none}
+.iconbtn:hover{border-color:var(--line-2)}
+.sb-older{flex-basis:100%;margin-top:6px}
+.sb-older summary{cursor:pointer;color:var(--muted);font-size:13px}
+.sb-older .sb-vids{margin-top:6px}
+
+/* two main actions, the rest one click away: eight buttons in a row was clutter (2026-12-09) */
+.more-acts{display:inline-block;position:relative}
+.more-acts>summary{list-style:none;cursor:pointer}
+.more-acts>summary::-webkit-details-marker{display:none}
+.more-acts .more-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.more-acts[open]{flex-basis:100%}
+@media(max-width:860px){
+  /* on a phone the storyboard's action bar sat on top of half the screen: it follows the shots instead */
+  .sb-bar{position:static}
+  /* the form first: an empty monitor filled the whole first screen of every create page */
+  .wrap{grid-template-areas:"compose" "monitor" "runs" "history" "spend"}
+}

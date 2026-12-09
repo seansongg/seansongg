@@ -297,23 +297,27 @@
     </div>
 
     <div class="actions" id="actions" hidden>
-      <button type="button" class="btn ghost" data-panel="continuePanel">Continue this shot</button>
-      <button type="button" class="btn ghost" data-panel="soundPanel">Sound</button>
-      <button type="button" class="btn ghost" data-panel="upPanel">Upscale</button>
-      <button type="button" class="btn ghost" data-panel="deliverPanel">Deliver</button>
       <button type="button" class="btn" id="finOpen">Finish: voice, captions, languages, shapes</button>
-      <button type="button" class="btn ghost" id="addToEdit">Add to edit</button>
-      <button type="button" class="btn ghost addBoard">Add to board</button>
       <a class="btn ghost" id="dlLink" download>Download</a>
+      <details class="more-acts"><summary class="btn ghost">More</summary><div class="more-list">
+        <button type="button" class="btn ghost" data-panel="continuePanel">Continue this shot</button>
+        <button type="button" class="btn ghost" data-panel="soundPanel">Sound</button>
+        <button type="button" class="btn ghost" data-panel="upPanel">Upscale</button>
+        <button type="button" class="btn ghost" data-panel="deliverPanel">Deliver</button>
+        <button type="button" class="btn ghost" id="addToEdit">Add to edit</button>
+        <button type="button" class="btn ghost addBoard">Add to board</button>
+      </div></details>
     </div>
     <div class="set" id="setStrip" hidden></div>
     <div class="actions" id="imgActions" hidden>
       <button type="button" class="btn ghost" id="imgVary">Vary (4 more like this)</button>
-      <button type="button" class="btn ghost" id="imgUpscale">Upscale 2×</button>
       <button type="button" class="btn ghost" id="imgAnimate">Animate</button>
-      <button type="button" class="btn ghost" id="imgAsRef">Use as reference</button>
-      <button type="button" class="btn ghost addBoard">Add to board</button>
       <a class="btn ghost" id="imgDl" download>Download</a>
+      <details class="more-acts"><summary class="btn ghost">More</summary><div class="more-list">
+        <button type="button" class="btn ghost" id="imgUpscale">Upscale 2×</button>
+        <button type="button" class="btn ghost" id="imgAsRef">Use as reference</button>
+        <button type="button" class="btn ghost addBoard">Add to board</button>
+      </div></details>
     </div>
     <p class="err" id="imgActErr" hidden></p>
     <div class="subpanel" id="boardAddPanel" hidden>

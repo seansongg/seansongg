@@ -40,7 +40,7 @@ async function boot() {
   const m = (location.hash || '').slice(1);
   audSetup();
   tplSetup();
-  setMode({ templates: 'templates', dance: 'performance', images: 'image_gen', generate: 'text_to_video', edit: 'video_edit', audio: 'audio' }[m] || 'performance');
+  setMode({ templates: 'templates', dance: 'performance', images: 'image_gen', generate: 'text_to_video', edit: 'video_edit', audio: 'audio' }[m] || 'templates');
   $('provider').innerHTML = '<option value="auto">Auto</option>' + S.cfg.providers.filter(p => p.tasks.includes('performance'))
     .map(p => `<option value="${esc(p.id)}" ${p.available ? '' : 'disabled'}>${esc(p.name)}${p.available ? '' : ' (not set up)'}</option>`).join('');
   await refresh();
@@ -673,7 +673,12 @@ $('fpsGo').onclick = () => upAction($('fpsGo'), `/api/jobs/${S.sel}/framerate`, 
 S.tpls = []; S.tpl = null; S.tplVals = {};
 async function tplSetup() {
   try { S.tpls = await api('/api/templates'); } catch { return; }
-  $('tplCards').innerHTML = S.tpls.map(t => `<li><button type="button" data-id="${esc(t.id)}"><b>${esc(t.title)}</b><small>${esc(t.length)}</small><span>${esc(t.what)}</span></button></li>`).join('');
+  // the studio's core (video and voice) up front; the rest one click away. Ten cards with clipped descriptions
+  // were clutter; a card's description shows once it is picked (2026-12-09)
+  const CORE = ['storyboard_film', 'product_launch', 'social_3cut', 'localise_talk'];
+  const card = t => `<li><button type="button" data-id="${esc(t.id)}"><b>${esc(t.title)}</b><small>${esc(t.length)}</small></button></li>`;
+  const core = CORE.map(id => S.tpls.find(t => t.id === id)).filter(Boolean), rest = S.tpls.filter(t => !CORE.includes(t.id));
+  $('tplCards').innerHTML = core.map(card).join('') + (rest.length ? `<li class="tpl-more"><details><summary>Other templates (${rest.length})</summary><ul class="tpl-cards">${rest.map(card).join('')}</ul></details></li>` : '');
   refreshRuns();
 }
 $('tplCards').addEventListener('click', e => { const b = e.target.closest('button[data-id]'); if (b) pickTpl(b.dataset.id); });
@@ -882,9 +887,15 @@ async function refreshRuns() {
   let runs; try { runs = await api('/api/runs'); } catch { return; }
   $('runsPanel').hidden = !runs.length;
   const title = id => S.tpls.find(t => t.id === id)?.title || id;
-  $('runList').innerHTML = runs.slice(0, 8).map(r => `<li class="run run-${esc(r.status)}">
+  // one compact row per run, its steps folded away; every step and check written out made one run a screen tall
+  // and the history endless (2026-12-09). Redrawn only when something changed, so an opened run stays open.
+  const show = S.runsAll ? runs : runs.slice(0, RUNS_SHOWN);
+  const key = JSON.stringify([S.runsAll, show.map(r => [r.id, r.status, r.updated_at, r.approval?.stage])]);
+  if (key === S.runsKey) return;
+  S.runsKey = key;
+  const open = new Set([...$('runList').querySelectorAll('details.run-more[open]')].map(d => d.dataset.id));
+  $('runList').innerHTML = show.map(r => `<li class="run run-${esc(r.status)}">
     <div class="run-head"><b>${esc(title(r.recipe))}</b><span class="status st-${r.status === 'done' ? 'succeeded' : r.status === 'failed' ? 'failed' : 'running'}">${RUN_ST[r.status] || esc(r.status)}</span><small>${when(r.created_at)}${r.project_code ? ' · ' + esc(r.project_code) : ''}</small></div>
-    <ol class="steps">${r.steps.map(s => `<li class="s-${esc(s.status)}"><i></i>${esc(s.title)}${s.note ? noteHtml(s.note) : ''}${s.jobs.length ? ` ${s.jobs.map(j => `<button type="button" class="linkbtn openjob" data-id="${esc(j)}">view</button>`).join(' ')}` : ''}</li>`).join('')}</ol>
     ${r.error ? `<p class="err">${esc(r.error)}</p>` : ''}
     ${r.recipe === 'amazon_listing' && r.outputs.some(o => o.slot) ? `<button type="button" class="btn lk-open" data-id="${esc(r.id)}">Review listing</button>` : ''}
     ${r.status === 'done' && r.outputs.some(o => o.slot) ? `<button type="button" class="btn ghost ap-open" data-id="${esc(r.id)}">Sign-off</button> <span class="ap-chip ap-${esc(r.approval?.stage || 'draft')}">${esc(r.approval?.label || 'With the maker')}${r.approval?.changed ? ' · changed since approval' : ''}${r.approval?.open_comments ? ` · ${r.approval.open_comments} open comment(s)` : ''}</span>` : ''}
@@ -892,9 +903,14 @@ async function refreshRuns() {
     ${r.recipe === 'ad_batch' && r.status === 'done' ? `<button type="button" class="btn ab-open" data-id="${esc(r.id)}">Review batch</button> <a class="btn ghost" href="/api/runs/${esc(r.id)}/zip" download>Download passed ads (ZIP)</a>` : ''}
     ${r.recipe === 'social_ads' && r.outputs.some(o => o.slot) ? `<button type="button" class="btn sa-open" data-id="${esc(r.id)}">Review ads</button> <a class="btn ghost" href="/api/runs/${esc(r.id)}/zip" download>Download all (ZIP)</a>` : ''}
     ${r.outputs.length ? `<div class="files">${r.outputs.map(o => /\.(jpe?g|png|webp)$/i.test(o.url)
-      ? `<a class="outimg" href="${esc(o.url)}" target="_blank" rel="noopener"><img src="${esc(o.url)}" alt="" loading="lazy"><span>${esc(o.label)}</span></a>`
-      : `<a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.label)}</a>`).join('')}</div>` : ''}</li>`).join('');
+      ? `<a class="outimg" href="${esc(o.url)}" target="_blank" rel="noopener" title="${esc(o.label)}"><img src="${esc(o.url)}" alt="${esc(o.label)}" loading="lazy"></a>`
+      : `<a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.label)}</a>`).join('')}</div>` : ''}
+    <details class="run-more" data-id="${esc(r.id)}" ${open.has(r.id) ? 'open' : ''}><summary>Steps (${r.steps.length})</summary>
+    <ol class="steps">${r.steps.map(s => `<li class="s-${esc(s.status)}"><i></i>${esc(s.title)}${s.note ? noteHtml(s.note) : ''}${s.jobs.length ? ` ${s.jobs.map((j, n) => `<button type="button" class="linkbtn openjob" data-id="${esc(j)}">${s.jobs.length > 1 ? n + 1 : 'view'}</button>`).join(' ')}` : ''}</li>`).join('')}</ol></details></li>`).join('')
+    + (runs.length > RUNS_SHOWN ? `<li class="more-row"><button type="button" class="linkbtn runs-toggle">${S.runsAll ? 'Show fewer' : `Show all ${runs.length}`}</button></li>` : '');
 }
+const RUNS_SHOWN = 4;
+$('runList').addEventListener('click', e => { if (e.target.closest('.runs-toggle')) { S.runsAll = !S.runsAll; refreshRuns(); } });
 $('runList').addEventListener('click', e => { const b = e.target.closest('.openjob'); if (b) { document.body.classList.add('tpl-view'); S.sel = b.dataset.id; S.shown = ''; libKey = ''; refresh(); document.querySelector('.monitor').scrollIntoView({ behavior: 'smooth' }); } });
 
 /* ---------- ad set review ---------- */
@@ -1431,7 +1447,7 @@ const when = iso => new Date(iso).toLocaleString([], { day: 'numeric', month: 's
 const IMG_TASKS = ['photo_edit', 'image_gen', 'image_upscale'];
 const isImg = j => IMG_TASKS.includes(j.task_type);
 const outUrl = j => (isImg(j) || ['tts', 'music', 'sfx', 'video_sfx'].includes(j.task_type)) ? j.inputs.result_asset?.url : `/files/outputs/${j.output_path}`;
-const KIND = { video_upscale: 'Upscaled video', frame_rate: 'Smooth motion', tts: 'Voiceover', music: 'Music', sfx: 'Sound effect', video_sfx: 'Sound for clip', dub: 'Dubbed', mix: 'Sound mix', image_gen: 'Image', image_upscale: 'Upscaled image', photo_edit: 'Photo clean-up', performance: 'Dance', text_to_video: 'Text to video', image_to_video: 'Image to video', video_edit: 'Video edit', sequence: 'Edit' };
+const KIND = { video_upscale: 'Upscaled video', frame_rate: 'Smooth motion', tts: 'Voiceover', music: 'Music', sfx: 'Sound effect', video_sfx: 'Sound for clip', dub: 'Dubbed', mix: 'Sound mix', image_gen: 'Image', image_upscale: 'Upscaled image', photo_edit: 'Photo clean-up', performance: 'Dance', text_to_video: 'Text to video', image_to_video: 'Image to video', video_edit: 'Video edit', sequence: 'Edit', end_card: 'Closing logo' };
 const REVIEW = { draft: 'Draft', review: 'In review', approved: 'Approved', rejected: 'Rejected' };
 const isAud = j => ['tts', 'music', 'sfx', 'video_sfx'].includes(j.task_type);
 const isVideo = j => j.status === 'succeeded' && !isImg(j) && !isAud(j);
@@ -1450,8 +1466,9 @@ async function refresh() {
   const curP = $('fProject').value;
   $('fProject').innerHTML = '<option value="">All projects</option>' + projects.map(p => `<option ${p === curP ? 'selected' : ''}>${esc(p)}</option>`).join('');
   const groups = {}; for (const j of S.jobs) if (j.group_id) groups[j.group_id] = (groups[j.group_id] || 0) + 1;
-  const list = filtered();
-  const key = JSON.stringify(list.map(j => [j.id, j.status, Math.round((j.progress || 0) * 20), j.review_status, j.starred, j.id === S.sel]));
+  // the newest few, the rest on request: all 126 at once made the page 120 phone screens long (2026-12-09)
+  const all = filtered(), list = S.libAll ? all : all.slice(0, LIB_SHOWN);
+  const key = JSON.stringify([S.libAll, all.length, list.map(j => [j.id, j.status, Math.round((j.progress || 0) * 20), j.review_status, j.starred, j.id === S.sel])]);
   if (key !== libKey) {   // rebuild only when something changed, so hover-play isn't interrupted
     libKey = key;
     $('jobs').innerHTML = list.length ? list.map(j => {
@@ -1469,7 +1486,8 @@ async function refresh() {
         <span class="g-media">${media}${pct}<span class="g-badges">${take}${rv}${j.starred ? '<span class="badge star-b">★</span>' : ''}</span></span>
         <span class="g-text"><b class="st-${esc(j.status)}">${esc(kind)}${j.status !== 'succeeded' ? ' · ' + label(j.status) : ''}</b>
         <small title="${esc(title)}">${esc(title)}</small><small>${when(j.created_at)}${j.project_code ? ' · ' + esc(j.project_code) : ''}</small></span></li>`;
-    }).join('') : '<li class="none">Nothing here yet.</li>';
+    }).join('') + (all.length > LIB_SHOWN ? `<li class="more-row"><button type="button" class="linkbtn lib-toggle">${S.libAll ? 'Show fewer' : `Show all ${all.length}`}</button></li>` : '')
+      : '<li class="none">Nothing here yet.</li>';
   }
   showMonitor();
   spend();
@@ -1479,7 +1497,9 @@ for (const id of ['fProject', 'fStatus', 'fKind', 'fStar']) $(id).addEventListen
 // hover to play, like a contact sheet
 $('jobs').addEventListener('mouseover', e => { const v = e.target.closest('li')?.querySelector('video'); if (v) v.play().catch(() => {}); });
 $('jobs').addEventListener('mouseout', e => { const v = e.target.closest('li')?.querySelector('video'); if (v && !e.relatedTarget?.closest?.('li')?.contains(v)) v.pause(); });
+const LIB_SHOWN = 12;
 $('jobs').addEventListener('click', e => {
+  if (e.target.closest('.lib-toggle')) { S.libAll = !S.libAll; libKey = ''; refresh(); return; }
   const li = e.target.closest('li[data-id]'); if (!li) return;
   S.sel = li.dataset.id; S.shown = ''; libKey = ''; refresh();
 });
@@ -1997,6 +2017,26 @@ async function renderStoryboard() {
   $('sbSub').textContent = `${shots.filter(s => s.approved).length} of ${shots.length} stills approved · ${shots.filter(s => s.video).length} clip(s) picked`;
   $('sbDir').innerHTML = dirNotes(r.direction || []);
   $('sbGaps').innerHTML = (r.card_gaps || []).map(g => `<li class="n-check"><b>Card</b><span>${esc(g)}<br><button type="button" class="linkbtn prod-manage">Edit card</button></span></li>`).join('');
+  // the picked clip and the newest up front, older takes folded away: every take of every shot laid out with four
+  // buttons each was a wall of clips (2026-12-09)
+  function sbClip(v, sh, i) {
+    if (v.status !== 'done') return `<figure><span class="ph">${v.status === 'failed' ? 'Failed' : 'Animating…'}</span></figure>`;
+    const verdict = v.vcheck?.verdict === 'warn' ? ['fail', 'Motion problem'] : v.vcheck?.verdict === 'check' ? ['diff', 'Worth a look'] : ['pass', 'No glitches'];
+    const notes = [v.note, ...(v.vcheck?.checks || []).filter(c => c.level === 'warn' || c.level === 'check').map(c => c.text)].filter(Boolean).join(' ');
+    const said = v.person_verdict ? (v.person_verdict.ok ? 'You said it looks right' : 'You said: something is wrong') : '';
+    return `<figure class="${v.job === sh.video ? 'on' : ''}"><video src="${esc(v.url)}" muted loop playsinline preload="metadata" onmouseenter="this.play()" onmouseleave="this.pause()" title="${esc(v.model || '')}"></video>
+      <span class="rv ${verdict[0]}" ${notes ? `title="${esc(notes)}"` : ''}>${verdict[1]}</span>${said ? `<small class="${v.person_verdict.ok ? 'n-ok' : 'n-warn'}">${said}</small>` : ''}
+      <span class="sb-clip-acts"><button type="button" class="btn ${v.job === sh.video ? '' : 'ghost'} sb-vid" data-i="${i}" data-j="${esc(v.job)}">${v.job === sh.video ? 'Picked' : 'Use'}</button>
+      <button type="button" class="iconbtn sb-judge" data-j="${esc(v.job)}" data-ok="1" title="Looks right" aria-label="Looks right">👍</button><button type="button" class="iconbtn sb-judge" data-j="${esc(v.job)}" data-ok="0" title="Something's wrong" aria-label="Something's wrong">👎</button>${v.sheet ? `<a class="iconbtn" href="${esc(v.sheet)}" target="_blank" rel="noopener" title="Frames" aria-label="Frames">▦</a>` : ''}</span></figure>`;
+  }
+  function sbClips(vids, sh, i) {
+    if (vids.length <= 2) return vids.map(v => sbClip(v, sh, i)).join('');
+    const picked = vids.find(v => v.job === sh.video), newest = vids[vids.length - 1];
+    const front = [picked, newest !== picked ? newest : null].filter(Boolean);
+    const rest = vids.filter(v => !front.includes(v));
+    return front.map(v => sbClip(v, sh, i)).join('')
+      + (rest.length ? `<details class="sb-older"><summary>Earlier clips (${rest.length})</summary><div class="sb-vids">${rest.map(v => sbClip(v, sh, i)).join('')}</div></details>` : '');
+  }
   $('sbShots').innerHTML = shots.map((sh, i) => {
     const vids = sh.videos || [];
     return `<li class="sb-shot ${sh.approved ? 'ok' : ''}">
@@ -2014,15 +2054,7 @@ async function renderStoryboard() {
           ${!sh.box && S.cfg?.review_available ? `<button type="button" class="linkbtn sb-find" data-i="${i}">Find with Claude · ~$0.02</button>` : ''}
           ${sh.approved && vids.length && !vids.some(v => v.status === 'running') ? `<button type="button" class="btn ghost sb-again" data-i="${i}">Another clip</button>` : ''}
         </div>
-        <div class="sb-vids">${vids.map((v, n) => v.status === 'done'
-          ? `<figure class="${v.job === sh.video ? 'on' : ''}"><video src="${esc(v.url)}" muted loop playsinline preload="metadata" onmouseenter="this.play()" onmouseleave="this.pause()"></video>
-              <span class="rv ${v.vcheck?.verdict === 'warn' ? 'fail' : v.vcheck?.verdict === 'check' ? 'diff' : 'pass'}">${v.vcheck?.verdict === 'warn' ? 'Motion problem' : v.vcheck?.verdict === 'check' ? 'Worth a look' : 'No glitches'}</span>
-              <small class="sb-model">${esc(v.model || '')}</small>${v.note ? `<small class="n-check">${esc(v.note)}</small>` : ''}
-              <small>${esc((v.vcheck?.checks || []).filter(c => c.level === 'warn' || c.level === 'check').map(c => c.text).join(' ') || '')}</small>
-              ${v.person_verdict ? `<small class="${v.person_verdict.ok ? 'n-ok' : 'n-warn'}"><span>${v.person_verdict.ok ? 'You said it looks right' : 'You said: something is wrong'}</span>${v.person_verdict.note ? ` · <span>${esc(v.person_verdict.note)}</span>` : ''}</small>` : ''}
-              <button type="button" class="btn ${v.job === sh.video ? '' : 'ghost'} sb-vid" data-i="${i}" data-j="${esc(v.job)}">${v.job === sh.video ? 'Picked' : 'Use this clip'}</button>${v.sheet ? ` <a class="linkbtn" href="${esc(v.sheet)}" target="_blank" rel="noopener">Frames</a>` : ''}
-              <button type="button" class="linkbtn sb-judge" data-j="${esc(v.job)}" data-ok="1">Looks right</button> <button type="button" class="linkbtn sb-judge" data-j="${esc(v.job)}" data-ok="0">Something's wrong</button></figure>`
-          : `<figure><span class="ph">${v.status === 'failed' ? 'Failed' : 'Animating…'}</span></figure>`).join('')}</div>
+        <div class="sb-vids">${sbClips(vids, sh, i)}</div>
       </div></li>`;
   }).join('');
   try {
