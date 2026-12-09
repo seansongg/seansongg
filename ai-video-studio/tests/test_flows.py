@@ -850,3 +850,30 @@ def test_a_still_that_copies_its_place_reference_cannot_be_approved(client, phot
     assert client.post(f"/api/runs/{rid}/shots/1", json={"approve": True}).status_code == 400
     assert any("same picture" in n["text"] for n in run["direction"])
     assert "own camera distance and angle" in recipes._keyframe_prompt(1, run["fields"], recipes.ACT["brand"]()[0])
+
+
+def test_a_finished_storyboard_gets_sound_effects_on_its_cuts_and_details(client, photos):
+    f = {"product_photo": photos["product"]["id"], "product_name": "grey key box", "project_code": "TEST",
+         "shots": "Wide shot: the box on a console // Static\nMacro detail: extreme close-up of the latch // Static", "shot_seconds": "3"}
+    rid = wait_run(client, client.post("/api/templates/storyboard_film/run", json={"fields": f}).json()["id"])["id"]
+    for i, sh in enumerate(client.get(f"/api/runs/{rid}").json()["fields"]["_shots"]):
+        recipes.review.mark(sh["key"], True, "ok")        # the mock draws the same picture for every shot
+        assert client.post(f"/api/runs/{rid}/shots/{i}", json={"approve": True}).status_code == 200
+    client.post(f"/api/runs/{rid}/animate", json={"takes": 1, "priority": "free"})
+    run = wait_until(lambda: (lambda x: x if all(v["status"] == "done" for s in x["fields"]["_shots"] for v in s["videos"]) else None)(
+        client.get(f"/api/runs/{rid}").json()), 120)
+    for i, sh in enumerate(run["fields"]["_shots"]):
+        client.post(f"/api/runs/{rid}/shots/{i}", json={"video": sh["videos"][0]["job"]})
+    client.post(f"/api/runs/{rid}/assemble")
+    wait_until(lambda: (lambda x: x if (x.get("film") or {}).get("url") else None)(client.get(f"/api/runs/{rid}").json()), 120)
+    q = client.post(f"/api/runs/{rid}/finish/quote", json={"script": "Keep it quiet.", "music": True, "effects": True}).json()
+    assert len(q["effects"]) == 2 and any("latch" in e["sound"] for e in q["effects"])          # one whoosh, one click
+    r = client.post(f"/api/runs/{rid}/finish", json={"script": "Keep it quiet.", "music": True, "effects": True, "shapes": []})
+    assert r.status_code == 200, r.text
+    fin = wait_until(lambda: (lambda x: x["finished"] if x.get("finished", {}).get("status") in ("done", "failed") else None)(
+        client.get(f"/api/runs/{rid}").json()), 120)
+    assert fin["status"] == "done", fin.get("error")
+    st = recipes.get_run(rid)["fields"]["_finish"]
+    assert len([k for k in st["jobs"] if k.startswith("sfx:")]) == 2
+    mix = store.get_job(st["mix"])
+    assert len([l for l in mix["params"]["layers"] if l["kind"] == "sfx"]) == 2

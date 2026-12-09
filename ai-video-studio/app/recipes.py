@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 import tempfile
 from pathlib import Path
 
-from . import aplus, assets, beats, direction, locate, media, motion_stats, perf, reframe, voice, lessons, listing, products, regions, review, social, store, metrics
+from . import aplus, assets, beats, direction, sfx, locate, media, motion_stats, perf, reframe, voice, lessons, listing, products, regions, review, social, store, metrics
 from .config import OUTPUTS
 from .providers.audio import DUB_LANGS
 
@@ -1170,7 +1170,24 @@ def _set_target_state(kind: str, tid: str, fn) -> None:
         store.update_job(tid, inputs=json.dumps(inp))
 
 
-def finish_quote(rid: str, script: str, music: bool, versions: list[dict] | None = None, kind: str = "run") -> dict:
+def _sfx_cues(rid: str, kind: str, lengths: list[float] | None = None) -> list[dict]:
+    """Sound cues for a storyboard film (cuts and actions); none for other videos."""
+    if kind != "run":
+        return []
+    run = get_run(rid)
+    if run["recipe"] != "storyboard_film":
+        return []
+    shots = run["fields"].get("_shots") or []
+    if lengths is None:
+        js = [store.get_job(sh.get("video")) if sh.get("video") else None for sh in shots]
+        if any(j is None for j in js):
+            return []
+        lengths = [media.probe(OUTPUTS / j["output_path"]).get("seconds") or 0 for j in js]
+    return sfx.plan(shots, lengths)
+
+
+def finish_quote(rid: str, script: str, music: bool, versions: list[dict] | None = None, kind: str = "run",
+                 effects: bool = False) -> dict:
     film = _target_film(kind, rid)
     secs = media.probe(OUTPUTS / film["output_path"]).get("seconds") or 0
     brand, _ = ACT["brand"]()
@@ -1182,11 +1199,15 @@ def finish_quote(rid: str, script: str, music: bool, versions: list[dict] | None
         credits += (ACT["audio_credits"]("tts", {"text": spoken}) if "audio_credits" in ACT else 0) or 0
     if music:
         credits += (ACT["audio_credits"]("music", {"duration": max(5, round(secs))}) if "audio_credits" in ACT else 0) or 0
+    cues = _sfx_cues(rid, kind) if effects else []
+    if cues:
+        credits += sfx.credits(cues)
     main = next((x for x in out if x["key"] == "main"), None)
     has_voice = _has_voice(film)
     has_sound = bool(media.probe(OUTPUTS / film["output_path"]).get("has_audio"))
     return {"seconds": round(secs, 1), "fit": main["fit"] if main else None, "spoken": main["spoken"] if main else "",
             "versions": [x for x in out if x["key"] != "main"], "credits": round(credits, 1),
+            "effects": [{"t": c["t"], "sound": c["prompt"]} for c in cues],
             "has_sound": has_sound, "has_voice": has_voice,
             "sound_note": ("This video already has a voiceover: remove its sound so two voices don't talk at once." if has_voice
                            else "")}
@@ -1194,11 +1215,12 @@ def finish_quote(rid: str, script: str, music: bool, versions: list[dict] | None
 
 async def finish_film(rid: str, script: str, voice_name: str, music: bool, captions: bool,
                       versions: list[dict] | None = None, shapes: list[str] | None = None, kind: str = "run",
-                      original: float | None = None, tone: dict | None = None, delivery: dict | None = None) -> dict:
+                      original: float | None = None, tone: dict | None = None, delivery: dict | None = None,
+                      effects: bool = False) -> dict:
     """Voiceover (brand words said right, speed fitted), music under it, level to -14 LUFS, captions, the same
     film in other languages and other shapes. Credits: the voices and music only; the rest is local."""
     script = (script or "").strip()
-    q = finish_quote(rid, script, music, versions, kind)
+    q = finish_quote(rid, script, music, versions, kind, effects)
     items = [{"key": "main", "lang": voice.lang_of(script), "script": script, "fit": q["fit"]}] if script else []
     items += [{k: v[k] for k in ("key", "lang", "script", "fit")} for v in q["versions"]]
     if not items and not music:
@@ -1221,9 +1243,14 @@ async def finish_film(rid: str, script: str, voice_name: str, music: bool, capti
     if music:
         jobs["music"] = (await ACT["audio"]("music", prompt=FINISH_MUSIC, duration=max(5, round(q["seconds"])), instrumental=True,
                                              project_code=code))["id"]
+    sounds = {}
+    for n, p in enumerate(dict.fromkeys(c["prompt"] for c in _sfx_cues(rid, kind)) if effects else []):
+        secs_ = max(c["seconds"] for c in _sfx_cues(rid, kind) if c["prompt"] == p)
+        jobs[f"sfx:{n}"] = (await ACT["audio"]("sfx", prompt=p, duration=secs_, project_code=code))["id"]
+        sounds[p] = f"sfx:{n}"
     if not items:
         items = [{"key": "main", "lang": "en", "script": ""}]
-    state = {"status": "running", "jobs": jobs, "script": script, "captions": captions, "original": original,
+    state = {"effects": sounds,"status": "running", "jobs": jobs, "script": script, "captions": captions, "original": original,
              "tone": voice.tune_settings(tone) if tone else None,
              "shapes": [x for x in (shapes or []) if x in SHAPES],
              "items": [{k: it[k] for k in ("key", "lang", "script")} for it in items], "out": {}}
@@ -1237,7 +1264,7 @@ async def finish_film(rid: str, script: str, voice_name: str, music: bool, capti
 
 async def _finish_one(film: dict, it: dict, vjob: dict | None, mjob: dict | None, captions: bool,
                       shapes: list[str] | None = None, path: list | None = None, original: float = 0.0,
-                      segments: list | None = None, tone: dict | None = None) -> dict:
+                      segments: list | None = None, tone: dict | None = None, extra: list | None = None) -> dict:
     lead = 0.4
     layers = []
     if vjob:
@@ -1250,6 +1277,7 @@ async def _finish_one(film: dict, it: dict, vjob: dict | None, mjob: dict | None
     if mjob:
         under = (tone or {}).get("music", 0.35)
         layers.append({"asset": mjob["inputs"]["result_asset"]["id"], "kind": "music", "volume": under if vjob else 0.8})
+    layers += extra or []
     mix = await ACT["mix"](film["id"], layers, original)
     level_out = OUTPUTS / f"{mix['id']}_level.mp4"
     level = await asyncio.to_thread(voice.normalise, OUTPUTS / mix["output_path"], level_out)
@@ -1316,6 +1344,11 @@ async def _finish_film(rid: str, kind: str = "run") -> None:
         lengths, beat_note = None, None
         if kind == "run" and get_run(rid)["recipe"] == "storyboard_film" and js.get("music") and fin.get("beat_cuts", True):
             film, lengths, beat_note = await _cut_on_beat(get_run(rid), film, js["music"])
+        extra = []
+        for c in _sfx_cues(rid, kind, lengths) if fin.get("effects") else []:
+            sj = js.get(fin["effects"].get(c["prompt"], ""))
+            if sj:                      # each sound made once, placed where every cut and action needs it
+                extra.append({"asset": sj["inputs"]["result_asset"]["id"], "kind": "sfx", "volume": c["volume"], "start": c["t"]})
         path, segments = None, None
         if fin.get("shapes"):
             path = await asyncio.to_thread(_film_path, get_run(rid), lengths) if kind == "run" else await asyncio.to_thread(_job_path, film)
@@ -1324,7 +1357,8 @@ async def _finish_film(rid: str, kind: str = "run") -> None:
         outs = {}
         for it in fin["items"]:
             outs[it["key"]] = await _finish_one(film, it, js.get("voice:" + it["key"]), js.get("music"), fin["captions"],
-                                                fin.get("shapes"), path, fin.get("original", 0.0), segments, fin.get("tone"))
+                                                fin.get("shapes"), path, fin.get("original", 0.0), segments, fin.get("tone"),
+                                                extra)
         main = outs.get("main") or next(iter(outs.values()))
         if beat_note:
             for o in outs.values():

@@ -2084,17 +2084,17 @@ function sbFitNow() {
     if (!S.sb) return;
     const text = $('sbScript').value.trim(), music = $('sbMusic').checked;
     try {
-      const q = await post(`/api/runs/${S.sb.id}/finish/quote`, { script: text, music, versions: sbVersions() });
+      const q = await post(`/api/runs/${S.sb.id}/finish/quote`, { script: text, music, versions: sbVersions(), effects: $('sbFx').checked });
       (q.versions || []).forEach(v => { const li = $('sbVers').querySelector(`li[data-lang="${v.lang}"] .fit`); if (li) li.innerHTML = `<b class="n-${v.fit.level}">${esc(LK_LEVEL[v.fit.level] || '')}</b> ${esc(v.fit.text)}`; });
       S.sbFinQ = q;
       $('sbFit').innerHTML = q.fit ? `<li class="n-${q.fit.level === 'warn' ? 'warn' : q.fit.level === 'ok' ? 'ok' : 'check'}"><b>${esc(LK_LEVEL[q.fit.level] || 'Note')}</b>${esc(q.fit.text)}</li>`
         + (q.spoken !== text && text ? `<li class="n-check"><b>Said as</b>${esc(q.spoken)}</li>` : '') : '';
       $('sbFinish').disabled = (!text && !music) || q.fit?.level === 'warn' || (q.versions || []).some(v => v.fit.level === 'warn');
-      $('sbFinQ').textContent = `~${Math.round(q.credits)} cr for the ${[text && 'voice', music && 'music'].filter(Boolean).join(' and ') || 'sound'}; mixing, level and captions are free.`;
+      $('sbFinQ').textContent = `~${Math.round(q.credits)} cr for the ${[text && 'voice', music && 'music', (q.effects || []).length && 'sound effects'].filter(Boolean).join(' and ') || 'sound'}; mixing, level and captions are free.`;
     } catch (x) { $('sbFinQ').textContent = x.message; }
   }, 350);
 }
-$('sbScript').addEventListener('input', sbFitNow); $('sbMusic').onchange = sbFitNow;
+$('sbScript').addEventListener('input', sbFitNow); $('sbMusic').onchange = $('sbFx').onchange = sbFitNow;
 /* ---------- voice tuning: the same voice shaped here, free; delivery is set before the voice is made ---------- */
 const TUNE_L = { warmth: 'Warmth', presence: 'Edge', air: 'Breath', deess: 'Soft s', compress: 'Closeness', room: 'Room', speed: 'Speed', pitch: 'Pitch', music: 'Music level' };
 async function renderTune(r) {
@@ -2122,7 +2122,7 @@ $('sbFinish').onclick = () => {
   const q = S.sbFinQ;
   if (!confirm(`Make the voice${$('sbMusic').checked ? ' and music' : ''} for about ${Math.round(q?.credits || 0)} credits, then mix, level and caption the film?`)) return;
   sbPost('/finish', { script: $('sbScript').value.trim(), voice: $('sbVoice').value, music: $('sbMusic').checked, captions: $('sbCaps').checked, versions: sbVersions(),
-    shapes: [...document.querySelectorAll('.sb-shapes input:checked')].map(x => x.value),
+    shapes: [...document.querySelectorAll('.sb-shapes input:checked')].map(x => x.value), effects: $('sbFx').checked,
     delivery: { stability: Number($('sbStab').value), style: Number($('sbStyle').value) } });
 };
 

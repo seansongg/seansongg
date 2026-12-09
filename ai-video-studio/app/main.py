@@ -1680,6 +1680,7 @@ class FinishReq(BaseModel):
     versions: list[VersionReq] = Field(default_factory=list, max_length=5)
     shapes: list[str] = Field(default_factory=lambda: ["1:1", "16:9"], max_length=4)
     original: float | None = Field(None, ge=0, le=1)   # the video's own sound under the new one; None: decide
+    effects: bool = False             # sound effects on cuts and actions (storyboard films)
     tone: dict | None = None          # voice tuning, done here for free: preset, warmth, air, speed, pitch, music...
     delivery: dict | None = None      # how the voice is spoken (paid with the voice): stability, style
 
@@ -1691,14 +1692,15 @@ class TuneReq(BaseModel):
 class QuoteReq(BaseModel):
     script: str = Field("", max_length=2000)
     music: bool = True
+    effects: bool = False             # sound effects on cuts and actions (storyboard films)
     versions: list[VersionReq] = Field(default_factory=list, max_length=5)
 
 
 @app.get("/api/runs/{rid}/finish/quote")
-def finish_quote(rid: str, script: str = "", music: bool = True):
+def finish_quote(rid: str, script: str = "", music: bool = True, effects: bool = False):
     _run_or_404(rid)
     try:
-        return recipes.finish_quote(rid, script, music)
+        return recipes.finish_quote(rid, script, music, None, "run", effects)
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -1707,7 +1709,7 @@ def finish_quote(rid: str, script: str = "", music: bool = True):
 def finish_quote_versions(rid: str, req: QuoteReq):
     _run_or_404(rid)
     try:
-        return recipes.finish_quote(rid, req.script, req.music, [v.model_dump() for v in req.versions])
+        return recipes.finish_quote(rid, req.script, req.music, [v.model_dump() for v in req.versions], "run", req.effects)
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -1717,7 +1719,7 @@ async def finish(rid: str, req: FinishReq):
     _run_or_404(rid)
     try:
         return await recipes.finish_film(rid, req.script, req.voice, req.music, req.captions, [v.model_dump() for v in req.versions],
-                                         req.shapes, "run", req.original, req.tone, req.delivery)
+                                         req.shapes, "run", req.original, req.tone, req.delivery, req.effects)
     except ValueError as e:
         raise HTTPException(400, str(e))
 

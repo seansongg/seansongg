@@ -129,6 +129,13 @@ Once a storyboard film's music is made, its beats are found (spectral flux, stea
 second, never stretching a shot and keeping each at least 2.5 s; the shots are joined again and finished from
 that. Music without a steady pulse leaves the cuts alone and says so. Free.
 
+## Sound effects
+"Sound effects on cuts and actions" (storyboard finish) adds a soft whoosh just before each cut and the sound of
+what a shot shows: a latch click on its close-up or detail shot, a lid closing, a key set down, a zip, water
+poured. A sound needs an action or a detail shot of the part (the words "key box" alone put a key sound on every
+shot). Each distinct sound is made once (1 credit a second) and placed wherever it's needed, after the cuts have
+moved onto the beat.
+
 ## Measuring it
 **Quality** (top of the app) counts every picture made, fixed, undone, reported or checked: usable on the first
 try, usable in the end, tries and fixes per picture, credits per usable picture, the commonest mistakes and how

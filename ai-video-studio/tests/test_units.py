@@ -871,3 +871,18 @@ def test_a_sequence_uses_only_the_lengths_asked_for(tmp_path):
     secs = finishing.sequence([tmp_path / "0.mp4", tmp_path / "1.mp4"], tmp_path / "o.mp4", (320, 568), 0, None, True, [2.0, 2.5])
     m = media.probe(tmp_path / "o.mp4")
     assert abs(secs - 4.5) < 0.05 and abs(m["seconds"] - 4.5) < 0.15
+
+
+def test_sound_effects_follow_the_cuts_and_only_real_actions():
+    """'key box' in a product name put a key sound on every shot (2026-12-09): a sound needs an action, or a detail
+    shot of the part, and a whoosh lands just before each cut."""
+    from app import sfx
+    shots = [{"text": "Wide shot: the grey suede key box on a console"}, {"text": "Medium shot: the key box, raking light"},
+             {"text": "Macro detail: extreme close-up of the latch"}, {"text": "A hand drops the car key into the open box"}]
+    cues = sfx.plan(shots, [4.6, 4.4, 4.4, 4.4])
+    whoosh = [c["t"] for c in cues if "whoosh" in c["prompt"]]
+    assert whoosh == [round(4.6 - 0.35, 3), round(9.0 - 0.35, 3), round(13.4 - 0.35, 3)]
+    others = [(c["t"], c["prompt"]) for c in cues if "whoosh" not in c["prompt"]]
+    assert len(others) == 2 and "latch" in others[0][1] and "key fob" in others[1][1]
+    assert sfx.credits(cues) == 3                                       # each distinct sound once: 1 + 1 + 1
+    assert not [c for c in sfx.plan([{"text": "Medium shot: the latch and the box"}], [5]) if "latch" in c["prompt"]]
