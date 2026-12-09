@@ -23,6 +23,8 @@ SAMPLE_FPS = 6
 W = 320                   # analysis width
 JUMP_MIN = 18.0           # mean grey difference between samples that reads as a jump
 FLICKER = 10.0            # brightness off its local median by this much
+START_LIT = 0.45         # with a moving light: the first frame must match the still this well once the light is
+                         # taken out (the right still 0.51-0.98 on real clips, another still mostly 0.08-0.32)
 START_DIFF = 32.0         # first frame this far from the start picture: not the same picture
 MORPH = 0.55              # product similarity to the moment before, below this: it changed shape
 DRIFT = 0.35              # similarity to the first frame, below this: it looks quite different
@@ -160,8 +162,11 @@ def _sheet(frames, flagged: set[int], track: list[dict], out: Path) -> None:
     sheet.save(out, quality=88)
 
 
-def check(video: Path, start_image: Path | None = None, box: tuple | None = None, sheet: Path | None = None) -> dict:
-    """Run the motion check. box: the product on the first frame (fractions x0, y0, x1, y1), if known."""
+def check(video: Path, start_image: Path | None = None, box: tuple | None = None, sheet: Path | None = None,
+          lit: bool = False) -> dict:
+    """Run the motion check. box: the product on the first frame (fractions x0, y0, x1, y1), if known. lit: the
+    clip's light moves on purpose (a key light sweeping across), so its brightness changing is not a fault: a
+    sweeping light was reported as "doesn't start on your picture" and as flicker on 5 of 7 clips (2026-12-09)."""
     frames, dur = _frames(video)
     if len(frames) < 3:
         return {"checks": [{"level": "warn", "text": "The clip is too short or could not be read."}], "track": [], "seconds": dur}
@@ -173,8 +178,12 @@ def check(video: Path, start_image: Path | None = None, box: tuple | None = None
         im = cv2.imread(str(start_image), cv2.IMREAD_GRAYSCALE)
         if im is not None:
             im = cv2.resize(im, (g[0].shape[1], g[0].shape[0])).astype(np.float32)
-            diff = float(np.abs(im - g[0]).mean())
-            ok = diff < START_DIFF
+            if lit:                     # take the light out of both (it starts elsewhere on the picture on purpose), then
+                sig = max(im.shape) / 10    # see whether the same things are in the same places
+                na, nb = (cv2.GaussianBlur(x / (cv2.GaussianBlur(x, (0, 0), sig) + 8.0), (0, 0), 2) for x in (im, g[0]))
+                ok = float(np.corrcoef(na.ravel(), nb.ravel())[0, 1]) >= START_LIT
+            else:
+                ok = float(np.abs(im - g[0]).mean()) < START_DIFF
             out.append({"level": "ok" if ok else "warn", "t": 0.0,
                         "text": "Starts on your picture." if ok else "The clip doesn't start on your picture: the opening frame differs."})
 
@@ -192,13 +201,15 @@ def check(video: Path, start_image: Path | None = None, box: tuple | None = None
         out.append({"level": "ok", "text": "No sudden jumps."})
 
     k = 2
-    flick = sorted({i for i in range(len(lum)) if abs(lum[i] - np.median(lum[max(0, i - k):i + k + 1])) > FLICKER and i not in jumps}
-                   | {i for i in bright})
+    flick = [] if lit else sorted({i for i in range(len(lum)) if abs(lum[i] - np.median(lum[max(0, i - k):i + k + 1])) > FLICKER
+                                    and i not in jumps} | {i for i in bright})
     flick = [i for n, i in enumerate(flick) if n == 0 or i - flick[n - 1] > 1]       # one report per pulse
     for i in flick[:2]:
         flagged.add(i)
         out.append({"level": "warn", "t": round(times[i], 1), "text": f"Brightness flickers at {times[i]:.1f} s."})
-    if not flick:
+    if lit:
+        out.append({"level": "ok", "text": "The light moves across on purpose (a key light sweep)."})
+    elif not flick:
         out.append({"level": "ok", "text": "No flicker."})
 
     if d.size and float(d.max()) < 0.6:

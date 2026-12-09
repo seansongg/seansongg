@@ -59,7 +59,7 @@ def motion_check(job: dict, raw: Path, box=None) -> dict:
         box = box or inp.get("vcheck_box") or review.marked_box(inp.get("asset"))
         start = Path(inp["image"]) if inp.get("image") and not inp.get("continues") else None
         sheet = OUTPUTS / f"{job['id']}_frames.jpg"
-        r = vcheck.check(raw, start, tuple(box) if box else None, sheet)
+        r = vcheck.check(raw, start, tuple(box) if box else None, sheet, lit=bool((job.get("params") or {}).get("sweep")))
         return {"vcheck": r, "vcheck_sheet": sheet.name if sheet.exists() else None}
     except Exception as e:  # noqa: BLE001
         log.exception("motion check failed")

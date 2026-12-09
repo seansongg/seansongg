@@ -1072,3 +1072,38 @@ def test_light_sweeping_in_doesnt_make_a_steady_shot_handheld():
                 cv2.circle(img, (int(x), int(y)), 3, 255, -1)
         frames.append((i / 12, cv2.cvtColor(np.clip(img, 0, 255).astype(np.uint8), cv2.COLOR_GRAY2BGR)))
     assert structure.camera_move(frames, 0.0, 2.0) == "Static"
+
+
+def test_a_sweeping_light_is_not_flicker_but_a_wrong_start_still_shows(tmp_path):
+    """A key light sweeping across on purpose was reported as 'doesn't start on your picture' and flicker on 5 of 7
+    clips (2026-12-09); the start check still has to catch a clip that starts on another picture."""
+    import cv2
+    from app import vcheck
+    from app.providers import still
+    rng = np.random.default_rng(8)
+    a, b = (cv2.resize(rng.integers(40, 230, (48, 27, 3)).astype(np.uint8), (720, 1280), interpolation=cv2.INTER_CUBIC)
+            for _ in range(2))
+    cv2.imwrite(str(tmp_path / "a.png"), a)
+    cv2.imwrite(str(tmp_path / "b.png"), b)
+    still.render(tmp_path / "a.png", tmp_path / "c.mp4", "720:1280", 1.5, "Push in", None, False, True, None, True)
+    plain = vcheck.check(tmp_path / "c.mp4", tmp_path / "a.png")
+    assert any("doesn't start" in c["text"] or "flickers" in c["text"] for c in plain["checks"])     # what went wrong
+    lit = vcheck.check(tmp_path / "c.mp4", tmp_path / "a.png", lit=True)
+    assert not [c for c in lit["checks"] if c["level"] == "warn"], lit["checks"]
+    wrong = vcheck.check(tmp_path / "c.mp4", tmp_path / "b.png", lit=True)
+    assert any("doesn't start" in c["text"] for c in wrong["checks"]), wrong["checks"]
+
+
+def test_a_still_without_the_product_marked_is_moved_without_depth(tmp_path, monkeypatch):
+    """No still of a dark storyboard had its product marked, and all were moved in depth anyway: the box could bend
+    with the room and the self-check, which needs the mark, passed them (2026-12-09)."""
+    import asyncio
+    from app import review
+    from app.providers import still
+    seen = []
+    monkeypatch.setattr(review, "marked_box", lambda aid: None)
+    monkeypatch.setattr(still, "render", lambda *a, **k: seen.append(a[6] if len(a) > 6 else k.get("depth")) or "")
+    job = {"id": "job_t", "inputs": {"image": str(tmp_path / "x.png"), "asset": "as_x"},
+           "params": {"duration": 5, "camera": "Push in", "used": 1.2}}
+    asyncio.run(still.StillMoveProvider().submit(job))
+    assert seen == [False]

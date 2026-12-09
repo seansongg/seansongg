@@ -355,6 +355,10 @@ class StillMoveProvider(Provider):
         out = OUTPUTS / f"still_{job['id']}_{uuid.uuid4().hex[:6]}.mp4"
         # a shot used for only part of the clip (an ad's 1.1 s shot) is made that long, so the whole camera move
         # shows: a 5 s clip cut to 1.1 s showed a fifth of its move and read as a still (2026-12-09)
+        # without the product's outline it can't be kept rigid, so no depth: all 7 stills of a dark studio storyboard
+        # had no mark (local matching failed) and were moved in depth anyway, the box free to bend (2026-12-09)
+        if p.get("depth", True) and not box:
+            p = {**p, "depth": False}
         used = float(p.get("used") or 0)
         secs = used if used >= 0.5 else float(p.get("duration") or 5)
         sweep = bool(p.get("sweep"))
