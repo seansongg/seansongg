@@ -877,3 +877,12 @@ def test_a_finished_storyboard_gets_sound_effects_on_its_cuts_and_details(client
     assert len([k for k in st["jobs"] if k.startswith("sfx:")]) == 2
     mix = store.get_job(st["mix"])
     assert len([l for l in mix["params"]["layers"] if l["kind"] == "sfx"]) == 2
+
+
+def test_copying_an_ads_structure_fills_a_storyboard(client, tmp_path):
+    from test_units import _three_shot_ad
+    a = assets.register(_three_shot_ad(tmp_path / "ad.mp4"))
+    r = client.post("/api/structure", json={"video": a["id"], "product_name": "grey key box"})
+    assert r.status_code == 200, r.text
+    sb = r.json()["storyboard"]
+    assert "grey key box" in sb["shots"] and sb["lengths"] == [1.5, 2.0, 2.0] and sb["look"]

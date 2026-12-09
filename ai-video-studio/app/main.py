@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import approvals, assets, boards, direction, voices, motion_stats, reframe, router, voice, checks, finishing, lessons, listing, media, metrics, mixing, products, recipes, regions, store, worker
+from . import approvals, assets, boards, direction, structure, voices, motion_stats, reframe, router, voice, checks, finishing, lessons, listing, media, metrics, mixing, products, recipes, regions, store, worker
 from . import review as picreview
 from .config import BRAND, DATA, INPUTS, MEASURED_CREDITS, OUTPUTS, ROOT, RUNWAY, TASKS
 from .providers import PROVIDERS, pick
@@ -532,6 +532,24 @@ class DirFillReq(BaseModel):
     product_name: str = Field("", max_length=200)
     product_card: str | None = None
     place: str = Field("", max_length=200)
+
+
+class StructureReq(BaseModel):
+    video: str                        # asset id of the ad whose structure to copy
+    product_name: str = Field("", max_length=200)
+
+
+@app.post("/api/structure")
+async def copy_structure(req: StructureReq):
+    """The structure of an ad (cuts, shot lengths, camera moves, look), as a storyboard to fill in. Free."""
+    a = assets.get(req.video)
+    if a["kind"] != "video":
+        raise HTTPException(400, "Choose a video.")
+    try:
+        an = await asyncio.to_thread(structure.analyse, Path(a["path"]))
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    return {"analysis": an, "storyboard": structure.to_storyboard(an, (req.product_name or "the product").strip())}
 
 
 class DirCheckReq(BaseModel):

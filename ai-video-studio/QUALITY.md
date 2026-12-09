@@ -136,6 +136,14 @@ cut. A sound needs something seen to make it: the words "key box" alone put a ke
 on a still latch close-up and whooshes on calm cuts sounded random. Each distinct sound is made once (1 credit a second) and placed wherever it's needed, after the cuts have
 moved onto the beat.
 
+## Copying an ad's structure
+"Copy the structure of an ad you like" (storyboard form) reads a video on this computer, free: its cuts and
+shot lengths (colour and frame change against the clip's own typical change; a same-room cut scored 0.195 against
+0.02 for motion), each shot's camera move (tracked points fitted to one scale-and-shift per step, so depth,
+passing light or a moving hand don't count) and its look (brightness, contrast, saturation, warmth). It fills the
+storyboard with the same number of shots, their lengths (applied when joining) and moves, and the look; what each
+shot shows is left to fill in. Only structure is copied, never content.
+
 ## Measuring it
 **Quality** (top of the app) counts every picture made, fixed, undone, reported or checked: usable on the first
 try, usable in the end, tries and fixes per picture, credits per usable picture, the commonest mistakes and how

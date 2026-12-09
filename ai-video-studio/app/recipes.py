@@ -1015,7 +1015,9 @@ async def assemble(rid: str) -> dict:
         raise ValueError("Pick a clip for shot " + ", ".join(map(str, missing)) + " first.")
     fmt = {"Vertical 9:16": "9:16", "Square 1:1": "1:1", "Wide 16:9": "16:9"}.get(f.get("ratio") or "Vertical 9:16", "9:16")
     # cuts, not dissolves: a dissolve between two similar frames reads as a mistake (2026-12-08)
-    j = await ACT["sequence"]([sh["video"] for sh in shots], fmt, FILM_CUT, f.get("project_code", ""))
+    lengths = f.get("shot_lengths")           # copied from an ad's structure: each shot as long as there
+    lengths = [float(x) for x in lengths][:len(shots)] if isinstance(lengths, list) and lengths else None
+    j = await ACT["sequence"]([sh["video"] for sh in shots], fmt, FILM_CUT, f.get("project_code", ""), lengths=lengths)
     with _run_lock(rid):
         run = get_run(rid)
         run["fields"]["_film"] = j["id"]
@@ -1070,6 +1072,7 @@ _job_lock = threading.Lock()
 def _film_path(run: dict, lengths: list[float] | None = None) -> list | None:
     """The product's path through the joined film, from each picked clip's motion check. With lengths (shots
     trimmed to land on the beat), each clip's path stops where its shot does."""
+    lengths = lengths or _shot_lengths(run)
     clips = []
     for n, sh in enumerate(run["fields"].get("_shots") or []):
         j = store.get_job(sh.get("video")) if sh.get("video") else None
@@ -1094,9 +1097,16 @@ def _clip_track(j: dict) -> list | None:
     return (j["inputs"].get("vcheck") or {}).get("track")
 
 
+def _shot_lengths(run: dict) -> list[float] | None:
+    """Shot lengths copied from an ad's structure, if any."""
+    ls = (run.get("fields") or {}).get("shot_lengths")
+    return [float(x) for x in ls] if isinstance(ls, list) and ls else None
+
+
 def _film_segments(run: dict, lengths: list[float] | None = None) -> list[tuple[float, float, str]] | None:
     """Each shot's time in the joined film and its size (wide, close, detail...), so each shape version can treat
     shots one by one: one macro shot used to send the whole film to a blurred fill (2026-12-08)."""
+    lengths = lengths or _shot_lengths(run)
     out, t = [], 0.0
     for sh in run["fields"].get("_shots") or []:
         j = store.get_job(sh.get("video")) if sh.get("video") else None
@@ -1407,6 +1417,8 @@ async def _cut_on_beat(run: dict, film: dict, music_job: dict) -> tuple[dict, li
     mpath = Path(assets.get(music_job["inputs"]["result_asset"]["id"])["path"])
     bt, bpm = await asyncio.to_thread(beats.beats, mpath)
     lens = [media.probe(OUTPUTS / j["output_path"]).get("seconds") or 0 for j in jobs]
+    if _shot_lengths(run):
+        lens = [min(a, b) for a, b in zip(lens, _shot_lengths(run) + [99.0] * len(lens))]
     new = beats.snap_cuts(lens, bt)
     if not bpm or all(abs(a - b) < 0.05 for a, b in zip(lens, new)):
         return film, None, ("The music has no steady beat, so the cuts stay where they were." if not bpm else None)

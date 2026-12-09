@@ -886,3 +886,40 @@ def test_sound_effects_only_for_what_is_seen():
     cues = sfx.plan(busy, [4.0, 4.0])
     assert [c["prompt"].split(",")[0] for c in cues] == ["A car key fob set down softly", "A soft", "A small metal latch clicking shut"]
     assert sfx.credits(cues) == 3
+
+
+def _three_shot_ad(path):
+    """A synthetic ad: a still shot, a push in, a sideways move, each a different scene, cut together."""
+    import cv2
+    rng = np.random.default_rng(7)
+    scenes = [cv2.resize(rng.integers(30, 225, (36, 64, 3)).astype(np.uint8), (1280, 720), interpolation=cv2.INTER_CUBIC)
+              for _ in range(3)]
+    out = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 24, (320, 568))
+    plan = [(0, 36, "static"), (1, 48, "push"), (2, 48, "slide")]       # 1.5 s, 2 s, 2 s
+    for k, n, move in plan:
+        img = scenes[k]
+        for i in range(n):
+            t = i / n
+            if move == "static":
+                x, y, w = 480, 0, 405
+            elif move == "push":
+                w = 405 * (1 - 0.18 * t)
+                x, y = 640 - w / 2, 360 - w * 568 / 320 / 2
+            else:
+                w, x, y = 380, 300 + 400 * t, 20
+            h = w * 568 / 320
+            m = np.float32([[320 / w, 0, -x * 320 / w], [0, 320 / w, -y * 320 / w]])
+            out.write(cv2.warpAffine(img, m, (320, 568), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT))
+    out.release()
+    return path
+
+
+def test_an_ads_structure_is_read_cuts_lengths_and_moves(tmp_path):
+    """Copy an ad's structure, never its content. A same-room cut and a push in centred off the middle were
+    misread at first (2026-12-09)."""
+    from app import structure
+    a = structure.analyse(_three_shot_ad(tmp_path / "ad.mp4"))
+    assert [round(s["seconds"], 1) for s in a["shots"]] == [1.5, 2.0, 2.0], a["shots"]
+    assert [s["camera"] for s in a["shots"]] == ["Static", "Push in", "Slide sideways"], a["shots"]
+    sb = structure.to_storyboard(a, "grey key box")
+    assert sb["shots"].count("\n") == 2 and "// Push in" in sb["shots"] and sb["lengths"] == [1.5, 2.0, 2.0]
