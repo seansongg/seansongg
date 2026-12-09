@@ -129,6 +129,7 @@
         <p class="sub" id="tplWhat"></p>
         <div id="tplFields"></div>
         <div class="tpl-foot">
+          <label>Brand <select id="tplKit"></select></label>
           <label>Project code <input id="tplProject" placeholder="Optional" autocomplete="off"></label>
           <label>Moodboard <select class="boardSel" id="tplBoard"><option value="">None</option></select></label>
           <div class="estimate" id="tplQuote"></div>
@@ -712,6 +713,7 @@
   <form method="dialog" id="kitForm">
     <h2>Brand kit</h2>
     <p class="sub">The brand you make films for: its name, logo and colours go on end cards, listings and ads.</p>
+    <div class="kit-pick inline gap"><select id="kSel" aria-label="Brand kit"></select><button type="button" class="btn ghost" id="kNew">New brand</button><button type="button" class="linkbtn" id="kDel">Remove</button></div>
     <label>Brand name <input id="kName" maxlength="60" placeholder="e.g. Thorne &amp; Vale"></label>
     <label>End card line <input id="kCard" maxlength="80" placeholder="The brand name, unless you write one"></label>
     <label>AI label text <input id="kLabel" maxlength="40"></label>

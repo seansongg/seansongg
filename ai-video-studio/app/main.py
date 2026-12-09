@@ -11,6 +11,7 @@ import asyncio
 import csv
 import io
 import json
+import threading
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -147,6 +148,7 @@ class AudioReq(BaseModel):
     instrumental: bool | None = None
     takes: int = Field(1, ge=1, le=4)
     project_code: str = ""
+    brand_kit: str | None = None       # whose pronunciations: a run's own brand, else the one in use
 
 
 class SoundReq(BaseModel):
@@ -746,14 +748,40 @@ def studio() -> dict:
     return {"name": BRAND["name"], "tagline": BRAND["tagline"], "primary": BRAND["primary"], "accent": BRAND["accent"]}
 
 
-def brand() -> dict:
-    """The brand kit: the client brand the films are made for (name, logo, colours, fonts, people, pronunciations).
-    It used to hold the platform's name too, so a kit with Thorne & Vale's logo was named "Aurum", and naming it
-    Thorne & Vale would have renamed the app (2026-12-09). The platform is studio(); a kit never takes its name."""
+KITS_FILE = DATA / "brands.json"     # the other brand kits: {"active": id, "kits": {id: kit}}; brand.json is the one in use
+_kits_lock = threading.Lock()
+
+
+def _kits() -> dict:
+    try:
+        d = json.loads(KITS_FILE.read_text())
+    except (FileNotFoundError, ValueError):
+        d = {}
+    d.setdefault("active", "bk_main")
+    d.setdefault("kits", {})
+    return d
+
+
+def _kit_data(kit: str | None = None) -> dict:
+    """A kit's own settings: the one in use from brand.json, any other from brands.json."""
+    d = _kits()
+    if not kit or kit == d["active"]:
+        return json.loads(BRAND_FILE.read_text()) if BRAND_FILE.exists() else {}
+    if kit not in d["kits"]:
+        raise HTTPException(404, "No such brand kit.")
+    return dict(d["kits"][kit])
+
+
+def brand(kit: str | None = None) -> dict:
+    """A brand kit: a client brand the films are made for (name, logo, colours, fonts, people, pronunciations); the
+    one in use unless kit names another. It used to hold the platform's name too, so a kit with Thorne & Vale's
+    logo was named "Aurum", and naming it Thorne & Vale would have renamed the app (2026-12-09). The platform is
+    studio(); a kit never takes its name. An agency has many clients, so there are many kits and each run keeps
+    the one it was made with."""
     b = {k: v for k, v in BRAND.items() if k in ("primary", "accent")}
     b.update({"name": "", "end_card_text": "", "disclosure_text": "AI-generated", "logo": None})
-    if BRAND_FILE.exists():
-        b.update({k: v for k, v in json.loads(BRAND_FILE.read_text()).items() if v is not None})
+    b.update({k: v for k, v in _kit_data(kit).items() if v is not None})
+    b["id"] = kit or _kits()["active"]
     for k in ("name", "end_card_text"):           # the platform's name left in a kit was a default, not a brand
         if b.get(k) in STUDIO_NAMES:
             b[k] = ""
@@ -763,8 +791,8 @@ def brand() -> dict:
 
 
 @app.get("/api/brand")
-def get_brand():
-    b = brand()
+def get_brand(kit: str | None = None):
+    b = brand(kit)
     if b.get("logo"):
         try:
             b["logo_url"] = assets.get(b["logo"])["url"]
@@ -799,6 +827,85 @@ def put_brand(req: BrandReq):
             raise HTTPException(400, "Fonts must be .ttf or .otf files.")
     BRAND_FILE.write_text(json.dumps({**cur, **upd}))
     return get_brand()
+
+
+class KitReq(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+
+
+def _kit_list() -> dict:
+    d = _kits()
+    ids = [d["active"]] + [k for k in d["kits"] if k != d["active"]]
+    out = []
+    for k in ids:
+        b = brand(k)
+        out.append({"id": k, "name": b.get("name") or "(unnamed)", "logo": b.get("logo")})
+    return {"active": d["active"], "kits": out}
+
+
+def _brand_and_logo(kit: str | None = None) -> tuple[dict, Path | None]:
+    """A run's brand kit and logo file; a kit removed since falls back to the one in use."""
+    try:
+        b = brand(kit)
+    except HTTPException:
+        b = brand()
+    try:
+        return b, (Path(assets.get(b["logo"])["path"]) if b.get("logo") else None)
+    except HTTPException:
+        return b, None
+
+
+@app.get("/api/brands")
+def list_kits():
+    """Every client brand kit, the one in use first."""
+    return _kit_list()
+
+
+def _use_kit(kit: str) -> None:
+    """Make a kit the one in use: brand.json holds it, the one before goes back to brands.json."""
+    with _kits_lock:
+        d = _kits()
+        if kit == d["active"]:
+            return
+        if kit not in d["kits"]:
+            raise HTTPException(404, "No such brand kit.")
+        d["kits"][d["active"]] = json.loads(BRAND_FILE.read_text()) if BRAND_FILE.exists() else {}
+        BRAND_FILE.write_text(json.dumps(d["kits"].pop(kit)))
+        d["active"] = kit
+        KITS_FILE.write_text(json.dumps(d))
+
+
+@app.post("/api/brands")
+def new_kit(req: KitReq):
+    """A new client brand kit, in use from now on. People and look start from the kit in use."""
+    cur = _kit_data()
+    keep = {k: v for k, v in cur.items() if k.startswith("people_") or k in ("scene_look", "auto_review")}
+    kid = "bk_" + uuid.uuid4().hex[:10]
+    with _kits_lock:
+        d = _kits()
+        d["kits"][kid] = {**keep, "name": req.name.strip()}
+        KITS_FILE.write_text(json.dumps(d))
+    _use_kit(kid)
+    return _kit_list()
+
+
+@app.post("/api/brands/{kit}/use")
+def use_kit(kit: str):
+    _use_kit(kit)
+    return _kit_list()
+
+
+@app.delete("/api/brands/{kit}")
+def delete_kit(kit: str):
+    """Remove a kit that isn't in use (runs made with it keep their outputs; later steps use the kit in use)."""
+    with _kits_lock:
+        d = _kits()
+        if kit == d["active"]:
+            raise HTTPException(400, "Switch to another brand before removing this one.")
+        if d["kits"].pop(kit, None) is None:
+            raise HTTPException(404, "No such brand kit.")
+        KITS_FILE.write_text(json.dumps(d))
+    return _kit_list()
 
 
 # ---------- review ----------
@@ -1019,7 +1126,7 @@ async def make_audio(req: AudioReq):
         voices = prov.options().get("tts", {}).get("voices", [])
         if voices and req.voice not in voices:
             raise HTTPException(400, "Unknown voice.")
-        spoken = voice.pronounce(req.text.strip(), brand().get("pronunciations"))   # brand words said right
+        spoken = voice.pronounce(req.text.strip(), _brand_and_logo(req.brand_kit)[0].get("pronunciations"))   # brand words said right
         params = {"text": spoken, "script": req.text.strip(), "voice": req.voice, "speed": req.speed, "language": req.language,
                   "prompt": req.text.strip()[:120], "stability": req.stability, "style": req.style}
     else:
@@ -1233,7 +1340,7 @@ recipes.bind({
     "audio_credits": lambda kind, params: pick(kind).estimate(kind, params, {}).credits or 0,
     "video_credits": lambda secs: pick("image_to_video").estimate("image_to_video", {"duration": secs}, {}).credits or 0,
     "credits": lambda: runway_balance(),
-    "brand": lambda: (brand(), Path(assets.get(brand()["logo"])["path"]) if brand().get("logo") else None),
+    "brand": lambda kit=None: _brand_and_logo(kit),
 })
 
 
@@ -1332,7 +1439,12 @@ async def template_run(rid: str, req: RunReq):
              and req.fields.get(f["id"]) and len(str(req.fields[f["id"]]).strip()) < 3]
     if short:
         raise HTTPException(400, "Write a bit more for: " + ", ".join(short))
-    return recipes.start(rid, req.fields)
+    fields = dict(req.fields)
+    kits = _kits()
+    if fields.get("brand_kit") and fields["brand_kit"] != kits["active"] and fields["brand_kit"] not in kits["kits"]:
+        raise HTTPException(400, "That brand kit no longer exists.")
+    fields["brand_kit"] = fields.get("brand_kit") or kits["active"]     # the run keeps the brand it was made for
+    return recipes.start(rid, fields)
 
 
 @app.get("/api/runs")

@@ -41,6 +41,7 @@ async function boot() {
   const m = (location.hash || '').slice(1);
   audSetup();
   tplSetup();
+  loadKits();
   setMode({ templates: 'templates', dance: 'performance', images: 'image_gen', generate: 'text_to_video', edit: 'video_edit', audio: 'audio' }[m] || 'templates');
   $('provider').innerHTML = '<option value="auto">Auto</option>' + S.cfg.providers.filter(p => p.tasks.includes('performance'))
     .map(p => `<option value="${esc(p.id)}" ${p.available ? '' : 'disabled'}>${esc(p.name)}${p.available ? '' : ' (not set up)'}</option>`).join('');
@@ -828,6 +829,7 @@ function tplValues() {
     else if (el.value.trim() !== '') v[id] = el.value.trim();
   }
   v.project_code = $('tplProject').value.trim(); v.board = $('tplBoard').value || null;
+  if ($('tplKit').value) v.brand_kit = $('tplKit').value;
   return v;
 }
 let quoteTimer;
@@ -1647,7 +1649,29 @@ $('seqGo').onclick = async () => {
 };
 
 /* brand kit */
+// several client brands, one in use: each template run keeps the brand it was made for (2026-12-09)
+async function loadKits() {
+  try { S.kits = await api('/api/brands'); } catch { return; }
+  const opts = S.kits.kits.map(k => `<option value="${esc(k.id)}">${esc(k.name)}</option>`).join('');
+  $('kSel').innerHTML = opts; $('kSel').value = S.kits.active;
+  const cur = $('tplKit').value; $('tplKit').innerHTML = opts; $('tplKit').value = S.kits.kits.some(k => k.id === cur) ? cur : S.kits.active;
+  $('kDel').hidden = S.kits.kits.length < 2;
+}
+$('kSel').addEventListener('change', async () => { await post(`/api/brands/${encodeURIComponent($('kSel').value)}/use`, {}); await loadKit(); renderPeople(); renderBrandSwitches(); });
+$('kNew').onclick = async () => {
+  const name = prompt((window.studioLang?.t || (x => x))('Name of the new brand'));
+  if (!name || !name.trim()) return;
+  await post('/api/brands', { name: name.trim() }); await loadKit();
+};
+$('kDel').onclick = async () => {
+  const other = S.kits.kits.find(k => k.id !== S.kits.active);
+  const gone = S.kits.kits.find(k => k.id === S.kits.active);
+  if (!other || !confirm((window.studioLang?.t || (x => x))('Remove this brand kit?') + ` ${gone.name}`)) return;
+  await post(`/api/brands/${encodeURIComponent(other.id)}/use`, {});
+  await api(`/api/brands/${encodeURIComponent(gone.id)}`, { method: 'DELETE' }); await loadKit();
+};
 async function loadKit() {
+  await loadKits();
   const b = await api('/api/brand');
   $('kName').value = b.name || ''; $('kCard').value = b.end_card_text || ''; $('kLabel').value = b.disclosure_text || '';
   $('kPrimary').value = b.primary || '#0b1f4b'; $('kAccent').value = b.accent || '#e0115f';

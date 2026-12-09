@@ -738,3 +738,6 @@ ol.vers li .fit,ol.vers li .sb-rmv{grid-column:2}
   .langsw{display:flex}
   .langsw button{white-space:nowrap}
 }
+.tpl-foot{grid-template-columns:minmax(0,170px) minmax(0,150px) minmax(0,170px) minmax(0,1fr) auto}
+.kit-pick select{flex:1}
+@media(max-width:860px){.tpl-foot{grid-template-columns:1fr 1fr}}

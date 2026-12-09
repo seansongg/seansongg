@@ -557,12 +557,53 @@ def test_an_ads_light_and_lengths_reach_the_free_clips_and_the_film(client, phot
     lp = path.parent / "test_logo.png"
     cv2.imwrite(str(lp), logo)
     brand0 = recipes.ACT["brand"]
-    monkeypatch.setitem(recipes.ACT, "brand", lambda: (brand0()[0], lp))
+    monkeypatch.setitem(recipes.ACT, "brand", lambda kit=None: (brand0(kit)[0], lp))
     assert client.post(f"/api/runs/{rid}/assemble").status_code == 200
     run = client.get(f"/api/runs/{rid}").json()
     assert run["fields"].get("_end_card")
     film2 = recipes.OUTPUTS / store.get_job(run["fields"]["_film"])["output_path"]
     assert abs(media.probe(film2)["seconds"] - (1.2 + 2.5 + finishing.CARD_SECONDS)) < 0.25
+
+
+def test_an_agency_keeps_a_brand_kit_per_client_and_each_run_keeps_its_own(client, photos):
+    """One brand kit held one client: switching to another client meant overwriting Thorne & Vale (2026-12-09)."""
+    from app import main
+    saved = {f: f.read_text() if f.exists() else None for f in (main.BRAND_FILE, main.KITS_FILE)}
+    try:
+        main.KITS_FILE.unlink(missing_ok=True)
+        main.BRAND_FILE.write_text('{"name": "Thorne & Vale", "pronunciations": "Thorne & Vale = Thorn and Vale"}')
+        first = client.get("/api/brands").json()
+        assert [k["name"] for k in first["kits"]] == ["Thorne & Vale"]
+        tv = first["active"]
+        made = client.post("/api/brands", json={"name": "Acme Coffee"}).json()
+        acme = made["active"]
+        assert acme != tv and client.get("/api/brand").json()["name"] == "Acme Coffee"
+        assert client.get("/api/brand", params={"kit": tv}).json()["name"] == "Thorne & Vale"     # kept, not overwritten
+        assert client.delete(f"/api/brands/{acme}").status_code == 400                            # not the one in use
+        # a run started for Thorne & Vale while Acme is in use keeps Thorne & Vale for every later step
+        f = {"product_photo": photos["product"]["id"], "product_name": "grey key box", "project_code": "TEST",
+             "shots": "The closed box on a console // Push in", "shot_seconds": "5", "brand_kit": tv}
+        run = wait_run(client, client.post("/api/templates/storyboard_film/run", json={"fields": f}).json()["id"])
+        assert run["fields"]["brand_kit"] == tv
+        assert recipes.ACT["brand"](run["fields"]["brand_kit"])[0]["name"] == "Thorne & Vale"
+        # its closing logo comes from its own kit (Thorne & Vale has a logo, Acme in use has none)
+        client.post(f"/api/brands/{tv}/use"); client.put("/api/brand", json={"logo": photos["step0"]["id"]})
+        client.post(f"/api/brands/{acme}/use")
+        assert recipes._end_card(run["fields"], "9:16") and recipes._end_card({**run["fields"], "brand_kit": acme}, "9:16") is None
+        said = client.post("/api/audio", json={"kind": "tts", "text": "Thorne & Vale keeps it quiet.", "brand_kit": tv}).json()
+        said = said[0] if isinstance(said, list) else said
+        assert "Thorn and Vale" in store.get_job(said["id"])["params"]["text"]                    # its own pronunciations
+        f.pop("brand_kit")                                                                       # none chosen: the one in use
+        run2 = wait_run(client, client.post("/api/templates/storyboard_film/run", json={"fields": f}).json()["id"])
+        assert run2["fields"]["brand_kit"] == acme
+        assert client.post(f"/api/brands/{tv}/use").json()["active"] == tv
+        assert [k["name"] for k in client.delete(f"/api/brands/{acme}").json()["kits"]] == ["Thorne & Vale"]
+    finally:
+        for fp, txt in saved.items():
+            if txt is None:
+                fp.unlink(missing_ok=True)
+            else:
+                fp.write_text(txt)
 
 
 def test_finished_film_gets_voice_said_right_music_level_and_captions(client, photos):
@@ -701,7 +742,7 @@ def test_stills_get_the_product_found_by_claude_when_the_local_match_isnt_sure(c
     from app import review
     monkeypatch.setattr(review, "available", lambda: True)
     monkeypatch.setattr(review, "locate", lambda scene, product, name: (0.2, 0.3, 0.7, 0.8))
-    monkeypatch.setitem(recipes.ACT, "brand", lambda: ({"auto_review": True}, None))
+    monkeypatch.setitem(recipes.ACT, "brand", lambda kit=None: ({"auto_review": True}, None))
     monkeypatch.setattr(recipes, "_auto_review", lambda run, key, a: None)
     f = {"product_photo": photos["product"]["id"], "product_name": "grey key box", "project_code": "TEST",
          "shots": "The box on a console // Push in", "shot_seconds": "4"}

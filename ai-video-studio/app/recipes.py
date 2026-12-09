@@ -298,7 +298,7 @@ def _store_social(run: dict, slot: str, label: str, img, checks: list[dict]) -> 
 
 
 async def run_social_ads(ctx: Ctx, f: dict) -> None:
-    brand, logo = ctx.act["brand"]()
+    brand, logo = ctx.act["brand"](f.get("brand_kit"))
     st = _style(brand, logo)
     pid = f.get("product_card")
     texts = [f.get("ad_headline", ""), f.get("ad_sub", ""), f.get("ad_offer", "")]
@@ -375,7 +375,7 @@ def _ad_words(f: dict, variant: str) -> dict:
 def build_social_set(run: dict, variant: str = "a") -> None:
     """(Re)build the three ad images of one version from the run's stored words, scene and product box. Local."""
     f = run["fields"]
-    brand, logo = ACT["brand"]()
+    brand, logo = ACT["brand"](f.get("brand_kit"))
     st = _style(brand, logo)
     product = Path(assets.get(f["product_photo"])["path"])
     sid = f["_scene"] if "_scene" in f else f.get("scene_photo")
@@ -407,7 +407,7 @@ def social_reel(rid: str) -> dict:
 def build_social_reel(run: dict) -> float:
     """The version-A story ad as a short vertical video ending on the logo. Local; reuses music if the run has it."""
     f = run["fields"]
-    brand, logo = ACT["brand"]()
+    brand, logo = ACT["brand"](f.get("brand_kit"))
     st = _style(brand, logo)
     story = next((o for o in run["outputs"] if o.get("slot") == "story_9x16"), None)
     if not story:
@@ -723,7 +723,7 @@ async def run_storyboard(ctx: Ctx, f: dict) -> None:
     if not shots:
         raise ValueError("Write at least one shot.")
     f["_shots"] = [{**sh, "key": None, "takes": [], "approved": False, "videos": [], "video": None} for sh in shots]
-    brand, _ = ctx.act["brand"]()
+    brand, _ = ctx.act["brand"](f.get("brand_kit"))
     _, aspect = SHOT_RATIOS.get(f.get("ratio") or "Vertical 9:16", SHOT_RATIOS["Vertical 9:16"])
     warn = [f"Shot {i + 1}: {w}" for i, sh in enumerate(shots) for w in sh["warnings"]]
     if warn:
@@ -830,7 +830,7 @@ async def new_keyframes(rid: str, i: int, count: int = 1) -> dict:
         raise ValueError("Keyframes for this shot are already being made.")
     count = max(1, min(4, int(count)))
     _check_credits(count * SCENE_CREDITS)
-    brand, _ = ACT["brand"]()
+    brand, _ = ACT["brand"](f.get("brand_kit"))
     _, aspect = SHOT_RATIOS.get(f.get("ratio") or "Vertical 9:16", SHOT_RATIOS["Vertical 9:16"])
     jobs = [await ACT["images"](_keyframe_prompt(i, f, brand), refs=_keyframe_refs(i, f), aspect=aspect,
                                 project_code=f.get("project_code", ""), board=f.get("board") or None) for _ in range(count)]
@@ -1129,7 +1129,7 @@ def _end_card(f: dict, fmt: str) -> str | None:
     films ended on the last product shot with no brand at all (2026-12-09)."""
     if f.get("end_card") is False:
         return None
-    brand, logo = ACT["brand"]()
+    brand, logo = ACT["brand"](f.get("brand_kit"))
     if not logo:
         return None
     w, h = finishing.FORMATS.get(fmt, (1080, 1920))
@@ -1360,7 +1360,7 @@ def finish_quote(rid: str, script: str, music: bool, versions: list[dict] | None
                  effects: bool = False) -> dict:
     film = _target_film(kind, rid)
     secs = media.probe(OUTPUTS / film["output_path"]).get("seconds") or 0
-    brand, _ = ACT["brand"]()
+    brand, _ = ACT["brand"](get_run(rid)["fields"].get("brand_kit") if kind == "run" else None)
     items = _versions(script, versions)
     out, credits = [], 0.0
     for it in items:
@@ -1409,7 +1409,9 @@ async def finish_film(rid: str, script: str, voice_name: str, music: bool, capti
     for it in items:      # make_audio says brand words right
         d = {k: v for k, v in (delivery or {}).items() if k in ("stability", "style") and v is not None}
         jobs["voice:" + it["key"]] = (await ACT["audio"]("tts", text=it["script"], voice=voice_name or "Serene", speed=it["fit"]["speed"],
-                                                          language=it["lang"], project_code=code, **d))["id"]
+                                                          language=it["lang"], project_code=code,
+                                                          brand_kit=get_run(rid)["fields"].get("brand_kit") if kind == "run" else None,
+                                                          **d))["id"]
     if music:
         brief = _music_brief(get_run(rid)["fields"]) if kind == "run" else FINISH_MUSIC + STEADY
         jobs["music"] = (await ACT["audio"]("music", prompt=brief, duration=max(5, round(q["seconds"]) + MUSIC_EXTRA), instrumental=True,
@@ -1655,7 +1657,7 @@ def batch_size(f: dict) -> int:
 def build_ad_batch(run: dict) -> dict:
     """Every scene x headline x format; only ads that pass every check go out, the rest are held with reasons. Local."""
     f = run["fields"]
-    brand, logo = ACT["brand"]()
+    brand, logo = ACT["brand"](f.get("brand_kit"))
     st = _style(brand, logo)
     product = Path(assets.get(f["product_photo"])["path"])
     hooks = batch_hooks(f)
@@ -1824,7 +1826,7 @@ APLUS_ORDER = ["header", "tile1", "tile2", "tile3", "highlight", "copy"]
 def build_aplus(run: dict) -> None:
     """(Re)build every A+ image and the copy sheet from the run's fields. Local, free."""
     f = run["fields"]
-    brand, logo = ACT["brand"]()
+    brand, logo = ACT["brand"](f.get("brand_kit"))
     st = _style(brand, logo)
     product = Path(assets.get(f["product_photo"])["path"])
     pic = lambda k: Path(assets.get(f[k])["path"]) if f.get(k) else None
@@ -2142,7 +2144,7 @@ def _store_slot(run: dict, slot: str, img, checks: list[dict]) -> dict:
 
 async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
     project = f.get("project_code", "")
-    brand, logo = ctx.act["brand"]()
+    brand, logo = ctx.act["brand"](f.get("brand_kit"))
     st = _style(brand, logo)
     on = lambda k: f.get(k, True) is not False
     want = ["main"] + [k for k, t in (("benefits", "make_benefits"), ("layers", "make_layers"), ("lifestyle", "make_lifestyle"),
@@ -2305,7 +2307,7 @@ def recompose(rid: str, slot: str, changes: dict) -> dict:
     for k, v in (changes or {}).items():
         if k in SLOT_FIELDS[slot]:
             f[k] = str(v)[:2000]
-    brand, logo = ACT["brand"]()
+    brand, logo = ACT["brand"](f.get("brand_kit"))
     img, checks = compose(slot, f, f.get("_scenes") or {}, _style(brand, logo))
     _store_slot(run, slot, img, checks)
     return run
@@ -2445,7 +2447,7 @@ async def regenerate_scene(rid: str, key: str, count: int = 1) -> dict:
         raise ValueError("This picture is already being made.")
     count = max(1, min(4, int(count)))
     _check_credits(count * SCENE_CREDITS)
-    brand, _ = ACT["brand"]()
+    brand, _ = ACT["brand"](f.get("brand_kit"))
     refs = _scene_refs(f, key)
     jobs = [await ACT["images"](_scene_prompt(key, f, brand), refs=refs, aspect="1:1",
                                 project_code=f.get("project_code", ""), board=f.get("board") or None)
@@ -2548,7 +2550,7 @@ async def make_ad_scene(rid: str, key: str, count: int = 1) -> dict:
         raise ValueError("Ad versions of this picture are already being made.")
     count = max(1, min(4, int(count)))
     _check_credits(count * SCENE_CREDITS)
-    brand, _ = ACT["brand"]()
+    brand, _ = ACT["brand"](f.get("brand_kit"))
     refs = [{"asset": f["product_photo"], "tag": "product", "person": False}] + \
         [{"asset": r["asset"], "tag": r["tag"], "person": False} for r in products.refs(products.get(f.get("product_card")))] + \
         [{"asset": src, "tag": "scene", "person": True}]
@@ -2619,7 +2621,7 @@ async def start_experiment(rid: str, keys: list[str], per_arm: int) -> dict:
         raise ValueError("Pick at least one picture to test.")
     per_arm = max(1, min(4, int(per_arm)))
     _check_credits(len(keys) * 2 * per_arm * SCENE_CREDITS)
-    brand, _ = ACT["brand"]()
+    brand, _ = ACT["brand"](f.get("brand_kit"))
     jobs = []
     for k in keys:
         for arm in ("studio", "plain"):
@@ -2675,7 +2677,7 @@ def _scene_what(key: str, f: dict) -> str:
 
 def _auto_review(run: dict, key: str, asset_id: str) -> dict | None:
     """Review a new picture when the brand kit turns automatic review on and Claude is set up."""
-    brand, _ = ACT["brand"]()
+    brand, _ = ACT["brand"](run["fields"].get("brand_kit"))
     if not (brand.get("auto_review") and review.available()):
         return None
     try:
@@ -2731,7 +2733,7 @@ async def _make_video(rid: str, formats: list[str], music_job: str | None) -> No
                 waited += POLL
             if j["status"] == "succeeded":
                 music = Path(assets.get(j["inputs"]["result_asset"]["id"])["path"])
-        brand, logo = ACT["brand"]()
+        brand, logo = ACT["brand"](run["fields"].get("brand_kit"))
         st = _style(brand, logo)
         by = {o["slot"]: Path(assets.get(o["asset"])["path"]) for o in run["outputs"] if o.get("slot") and o.get("asset")}
         order = listing.video_order(list(by))
