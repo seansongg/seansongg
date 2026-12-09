@@ -173,10 +173,10 @@ def _sweep(ow: int, oh: int, t: float, seconds: float = 2.0) -> np.ndarray:
     return SWEEP_AMBIENT + (1 - SWEEP_AMBIENT) * np.exp(-((u - c) / SWEEP_WIDTH) ** 2)
 
 
-GLINT = 0.85             # how bright a glint on polished metal gets as the light passes over it
+GLINT = 0.9              # how much the metal's own highlights brighten as the light passes over them
 METAL_WHITE = 205        # a highlight on polished metal is near white ...
 METAL_RANGE = 130        # ... with a deep reflection within a few pixels
-GLINT_WIDTH = 0.06       # the glint's width (share of the diagonal): far narrower than the key light
+GLINT_WIDTH = 0.14       # the glint's width (share of the diagonal): 0.06 passed in one or two frames, a flash
 
 
 def metal_mask(fr: np.ndarray) -> np.ndarray:
@@ -200,8 +200,11 @@ def metal_mask(fr: np.ndarray) -> np.ndarray:
         inside = lambda i: (st[i, 0] > 0 and st[i, 1] > 0 and st[i, 0] + st[i, 2] < ww and st[i, 1] + st[i, 3] < hh)
         keep = np.isin(lab, [i for i in range(1, n) if st[i, cv2.CC_STAT_AREA] >= 0.5 * big and inside(i)])
         seed = seed * keep
-    m = cv2.dilate(seed, np.ones((9, 9), np.uint8)).astype(np.float32) * (v > 60)
-    return cv2.GaussianBlur(m.astype(np.float32), (0, 0), 2)
+    # only where the hardware is (a soft region round its highlights), and there only as bright as the pixel already
+    # is: squares dilated from the highlights and painted white read as stickers (2026-12-09)
+    region = cv2.GaussianBlur(cv2.dilate(seed, np.ones((reach, reach), np.uint8)).astype(np.float32), (0, 0), reach / 2)
+    own = (v.astype(np.float32) / 255) ** 3
+    return np.clip(region * 1.5, 0, 1) * own
 
 
 def _glint(ow: int, oh: int, t: float) -> np.ndarray:
@@ -218,7 +221,7 @@ def _grade(fr: np.ndarray, t: float, light: bool, sweep: bool, seconds: float = 
     if sweep:
         out = fr.astype(np.float32) * _sweep(ow, oh, t, seconds)[..., None]
         g = (metal_mask(fr) * _glint(ow, oh, t) * GLINT)[..., None]
-        return (255 - (255 - out) * (1 - g)).clip(0, 255).astype(np.uint8)          # screen: highlights, not paint
+        return (out + (fr.astype(np.float32) - out) * g + 255 * g * 0.35).clip(0, 255).astype(np.uint8)
     if light:
         band = _light(ow, oh, t)[..., None] * LIGHT
         return (255 - (255 - fr.astype(np.float32)) * (1 - band)).clip(0, 255).astype(np.uint8)   # screen blend

@@ -1213,12 +1213,19 @@ def test_polished_metal_glints_as_the_light_passes_and_suede_does_not(tmp_path):
     from app.providers import still
     img = cv2.imread(str(_studio_still(tmp_path / "s.png")))
     m = still.metal_mask(img)
-    assert m[690:780, 500:580].mean() > 0.5                              # the latch
+    assert m[690:780, 500:580].mean() > 0.3                              # the latch (its highlights)
     assert m[900:1150, 300:780].mean() < 0.02 and m[540:580, 300:400].mean() < 0.05   # suede, the box's top edge
     u = (540 * 0.8 + 735 * 0.6) / (1080 * 0.8 + 1920 * 0.6)              # when the glint is over the latch
     t = (u + 0.1) / 1.2
     lit = [still._grade(img, x, True, True, 2.0)[690:780, 500:580].astype(float).mean() for x in (t, min(1.0, t + 0.45))]
-    assert lit[0] > lit[1] + 15, lit
+    assert lit[0] > lit[1] + 10, lit
+    # the glint brightens the metal's own highlights only: squares painted white round them read as stickers
+    # (2026-12-09). The dark bands of the latch and the suede round it stay dark under the glint
+    at = still._grade(img, t, True, True, 2.0).astype(float)
+    dark_bands = at[686:692, 500:580].mean()                                # a dark band of the latch
+    assert dark_bands < 40, dark_bands
+    assert still.metal_mask(img)[686:692, 500:580].mean() < 0.05            # dark reflections are not lit up
+    assert still.metal_mask(img)[680:686, 500:580].mean() > 0.5             # its highlights are
 
 
 def test_a_film_ends_on_the_brand_logo_revealed_by_light(tmp_path):
