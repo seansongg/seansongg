@@ -775,6 +775,9 @@ $('tplFields').addEventListener('click', async e => {
   try {
     const r = await post('/api/direction/fill', { preset: box.querySelector('.dir-preset').value, product_name: v.product_name || '', product_card: v.product_card || null, place: box.querySelector('.dir-place').value.trim() });
     sh.value = r.shots; sh.rows = Math.max(sh.rows, r.shots.split('\n').length + 1); if (lk) lk.value = r.look;
+    // the preset's own timing, or none: a preset without it must not keep an ad's lengths from before
+    S.tplVals.shot_lengths = r.lengths || null; S.tplVals.shot_fades = r.fades || null;
+    if (r.end_card != null) S.tplVals.end_card = r.end_card;
     dirCheck(); tplQuote();
   } catch (x) { box.querySelector('.dir-notes').innerHTML = `<li class="n-warn"><b>Direction</b><span>${esc(x.message)}</span></li>`; }
 });

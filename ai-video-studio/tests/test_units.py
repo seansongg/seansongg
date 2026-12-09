@@ -1245,3 +1245,17 @@ def test_a_film_ends_on_the_brand_logo_revealed_by_light(tmp_path):
             break
         frames.append(f)
     assert frames[0].mean() < 2 and frames[-1].max() > 180 and frames[-1].mean() < 60   # light letters on black
+
+
+def test_the_light_reveal_preset_carries_the_watch_ads_timing_and_lessons():
+    """The watch-ad film took a day of fixes; the preset keeps them: hardware straight on, its texture macro with the
+    hardware out of frame, no angled hardware, each shot's length and fade, the closing logo (2026-12-09)."""
+    from app import direction, recipes
+    r = direction.fill("light_reveal", "grey key box", {"facts": ["Latch: two flat chrome halves"]})
+    shots = recipes.parse_shots(r["shots"])
+    assert len(shots) == len(r["lengths"]) == len(r["fades"]) == 7 and r["end_card"] is True
+    assert not [w for sh in shots for w in sh["warnings"]]                 # no wording the studio warns about
+    assert direction.check([{"text": s["text"], "camera": s["camera"]} for s in shots], None, r["look"]) == []
+    assert "straight on" in shots[1]["text"] and "out of frame" in shots[2]["text"]
+    assert "ambient" in recipes._music_brief({"look": r["look"]})          # its music: no pulse
+    assert direction.fill("premium", "grey key box")["lengths"] is None     # other presets keep no timing

@@ -143,6 +143,32 @@ PRESETS = {
             ("Hero shot: the {product} centred and large, warm light, dark background", "Pull back"),
         ],
     },
+    # the watch ad copied on 2026-12-09, with what that film taught: hardware seen straight on, its texture macro with
+    # the hardware out of frame, no angled view of the hardware, every shot lit out of black, ending on the logo
+    "light_reveal": {
+        "title": "Revealed by light (7 shots, watch-ad style)",
+        "what": "Detail after detail lit out of black, then the whole product; ends on your logo. Dark studio, ambient music.",
+        "look": ("Dark, moody low-key studio: pure black background, one hard light sweeping across the product, muted "
+                 "palette, neutral white balance."),
+        "shots": [
+            ("Macro detail: the top edge of the closed {product}, a thin line of light along it, everything else pure "
+             "black", "Push in"),
+            ("Close-up: the {part}, seen straight on, lit from the side, the {product} around it in deep shadow",
+             "Slide sideways"),
+            ("Macro detail: extreme close-up of the {product}'s surface material, raking light across it, its hardware "
+             "out of frame", "Pull back"),
+            ("Close-up: a front corner of the closed {product}, a soft highlight running down its edge, background "
+             "pure black", "Push in"),
+            ("Medium shot: the closed {product} from the front and a little low, mostly in shadow, one edge lit",
+             "Static"),
+            ("Macro detail: extreme close-up of the {part}, seen straight on, one crisp highlight on it", "Static"),
+            ("Hero shot: the whole closed {product} front-on, centred and large on a black surface, soft top light",
+             "Pull back"),
+        ],
+        "lengths": [1.1, 1.8, 1.3, 1.9, 1.8, 0.8, 3.8],
+        "fades": ["both", "both", "both", "both", "in", "out", ""],
+        "end_card": True,
+    },
     "lifestyle": {
         "title": "In its place (4 shots)",
         "what": "The room, the product in use without fiddly hand actions, a detail, a hero shot.",
@@ -172,7 +198,9 @@ def fill(preset: str, product: str, card: dict | None = None, place: str = "") -
     vals = {"product": name, "part": part_of(card, name),
             "place": (place or "a clean oak console in a bright hallway").strip()}
     lines = [f"{t.format(**vals)} // {cam}" for t, cam in p["shots"]]
-    return {"shots": "\n".join(lines), "look": p["look"], "title": p["title"]}
+    # a preset can carry the film's timing too: each shot's length and its rise from / fall into black
+    return {"shots": "\n".join(lines), "look": p["look"], "title": p["title"], "lengths": p.get("lengths"),
+            "fades": p.get("fades"), "end_card": p.get("end_card")}
 
 
 def presets() -> list[dict]:
