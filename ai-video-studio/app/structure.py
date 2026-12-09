@@ -17,6 +17,7 @@ import numpy as np
 SAMPLE_FPS = 12
 W = 240
 MIN_SHOT = 0.4          # seconds: shorter "shots" are flashes or glitches, merged into their neighbour
+MIN_SHOT_EDGE = 0.8     # the first or last shot shorter than this is a fade, not a shot
 
 
 def _frames(video: Path):
@@ -36,30 +37,73 @@ def _frames(video: Path):
     return out, i / fps if fps else 0.0
 
 
+def _change(hist, gray, i, j) -> float:
+    hd = 1 - float(cv2.compareHist(hist[i], hist[j], cv2.HISTCMP_CORREL))
+    return hd + float(np.abs(gray[i] - gray[j]).mean()) / 255
+
+
 def cuts(frames) -> list[float]:
-    """Times where a new shot starts (not counting 0)."""
+    """Times where a new shot starts (not counting 0): hard cuts, and dissolves that change the picture over half a
+    second or more. A 1950s ad that changes scene mostly by dissolves came out as a 17 s shot and 0.1 s slivers
+    when only frame-to-frame jumps counted (2026-12-09)."""
     if len(frames) < 3:
         return []
-    hist = []
+    hist, gray = [], []
     for _, f in frames:
         hsv = cv2.cvtColor(f, cv2.COLOR_BGR2HSV)
-        hh = cv2.calcHist([hsv], [0, 1], None, [16, 8], [0, 180, 0, 256])
-        hist.append(cv2.normalize(hh, None).flatten())
-    gray = [cv2.cvtColor(f, cv2.COLOR_BGR2GRAY).astype(np.float32) for _, f in frames]
-    score = []
-    for i in range(1, len(frames)):
-        hd = 1 - float(cv2.compareHist(hist[i - 1], hist[i], cv2.HISTCMP_CORREL))
-        pd = float(np.abs(gray[i] - gray[i - 1]).mean()) / 255
-        score.append(hd + pd)
-    score = np.array(score)
-    base = np.median(score) + 1e-6
+        hist.append(cv2.normalize(cv2.calcHist([hsv], [0, 1], None, [16, 8], [0, 180, 0, 256]), None).flatten())
+        gray.append(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY).astype(np.float32))
+    n = len(frames)
+    hard = np.array([_change(hist, gray, i - 1, i) for i in range(1, n)])
+    k = max(2, SAMPLE_FPS // 2)                                     # half a second apart: a dissolve's whole change
+    slow = np.array([_change(hist, gray, max(0, i - k), min(n - 1, i + k)) for i in range(n)])
+    found = []
+    base = np.median(hard) + 1e-6
+    over = [i for i, sc in enumerate(hard, start=1) if sc > max(8 * base, 0.08)]   # a same-room cut scored 0.195; motion 0.02
+    runs, cur = [], []
+    for i in over:
+        if cur and i - cur[-1] > 1:
+            runs.append(cur)
+            cur = []
+        cur.append(i)
+    if cur:
+        runs.append(cur)
+    for r in runs:
+        if len(r) <= 2:                                             # a cut: one or two frames of sudden change
+            i = max(r, key=lambda j: hard[j - 1])
+            found.append((frames[i][0], hard[i - 1], True))
+        else:                                                       # every frame of a dissolve changes a little: one
+            i = r[len(r) // 2]                                      # transition at its middle (it split in two before)
+            found.append((frames[i][0], float(hard[[j - 1 for j in r]].sum()), False))
+    sbase = np.median(slow) + 1e-6
+    hi = [i for i in range(k, n - k) if slow[i] > max(4 * sbase, 0.35)]
+    regions, cur = [], []
+    for i in hi:                                                    # dissolves: one region of slow, large change,
+        if cur and i - cur[-1] > 1:                                 # its transition at the middle (its edges both
+            regions.append(cur)                                     # peaked and split one dissolve in two)
+            cur = []
+        cur.append(i)
+    if cur:
+        regions.append(cur)
+    for r in regions:
+        i = r[len(r) // 2]
+        found.append((frames[i][0], float(slow[r].max()), False))
+    found.sort()
     out = []
-    for i, sc in enumerate(score, start=1):
-        if sc > max(8 * base, 0.08) and sc >= score[max(0, i - 3):i + 2].max():   # a same-room cut scored 0.195; motion 0.02
-            t = frames[i][0]
-            if not out or t - out[-1] >= MIN_SHOT:
-                out.append(round(t, 2))
-    return out
+    for t, sc, is_hard in found:                                    # one transition, however it was found; a hard
+        if out and not is_hard and not out[-1][2] and t - out[-1][0] < 1.2:
+            # two halves of one dissolve between scenes of similar colour (its middle looked least like either end)
+            out[-1] = ((out[-1][0] + t) / 2, max(sc, out[-1][1]), False)
+            continue
+        if out and t - out[-1][0] < 0.8:                            # cut's exact time wins over a dissolve's middle
+            pt, psc, ph = out[-1]                                   # (it moved a cut 0.25 s early, 2026-12-09)
+            if (is_hard and not ph) or (is_hard == ph and sc > psc):
+                out[-1] = (t, sc, is_hard)
+            continue
+        out.append((t, sc, is_hard))
+    end = frames[-1][0]
+    # a fade in or out at either end isn't a shot of its own
+    return [round(t, 2) for t, _, _ in out if MIN_SHOT_EDGE <= t <= end - MIN_SHOT_EDGE]
 
 
 def camera_move(frames, t0: float, t1: float) -> str:
@@ -98,7 +142,7 @@ def camera_move(frames, t0: float, t1: float) -> str:
     tx, ty = sum(txs) / w * 100 / dur, sum(tys) / w * 100 / dur      # % of the width per second
     steps = np.hypot(np.array(txs), np.array(tys)) / w * 100 / np.mean(dts)
     jitter = float(np.std(np.diff(txs)) + np.std(np.diff(tys))) / w * 100 / np.mean(dts) if len(txs) > 2 else 0.0
-    if jitter > 3 and jitter > 1.5 * max(abs(tx), abs(ty), 0.1):
+    if jitter > 4 and jitter > 1.5 * max(abs(tx), abs(ty), 0.1):
         return "Handheld"
     if abs(zoom) >= 0.8 and abs(zoom) >= 0.6 * max(abs(tx), abs(ty)):
         return "Push in" if zoom > 0 else "Pull back"

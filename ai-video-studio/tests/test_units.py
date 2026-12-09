@@ -923,3 +923,25 @@ def test_an_ads_structure_is_read_cuts_lengths_and_moves(tmp_path):
     assert [s["camera"] for s in a["shots"]] == ["Static", "Push in", "Slide sideways"], a["shots"]
     sb = structure.to_storyboard(a, "grey key box")
     assert sb["shots"].count("\n") == 2 and "// Push in" in sb["shots"] and sb["lengths"] == [1.5, 2.0, 2.0]
+
+
+def test_a_dissolve_counts_as_one_transition_and_a_fade_in_is_not_a_shot(tmp_path):
+    """A 1950s ad that changes scene by dissolves came out as a 17 s shot plus 0.1 s slivers (2026-12-09)."""
+    import cv2
+    from app import structure
+    rng = np.random.default_rng(11)
+    a, b = (cv2.resize(rng.integers(30, 225, (18, 32, 3)).astype(np.uint8), (320, 568), interpolation=cv2.INTER_CUBIC)
+            for _ in range(2))
+    out = cv2.VideoWriter(str(tmp_path / "d.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 24, (320, 568))
+    for i in range(12):                                                 # a half-second fade in from black
+        out.write((a * (i / 12)).astype(np.uint8))
+    for i in range(60):
+        out.write(a)
+    for i in range(24):                                                 # a one-second dissolve, centred at 3.5 s
+        out.write(cv2.addWeighted(a, 1 - i / 24, b, i / 24, 0))
+    for i in range(60):
+        out.write(b)
+    out.release()
+    an = structure.analyse(tmp_path / "d.mp4")
+    assert len(an["shots"]) == 2, an["shots"]
+    assert abs(an["shots"][1]["start"] - 3.5) < 0.45, an["shots"]
