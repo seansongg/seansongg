@@ -707,7 +707,7 @@ function pickTpl(id) {
   };
   const byId = Object.fromEntries(S.tpl.fields.map(f => [f.id, f]));
   const secs = S.tpl.sections || [{ id: 'main', title: 'Details', fields: S.tpl.fields.map(f => f.id) }];
-  const wide = f => ['textarea', 'image', 'video', 'langs', 'languages', 'people', 'checkbox', 'scenes'].includes(f.type);
+  const wide = f => ['textarea', 'image', 'video', 'langs', 'languages', 'people', 'checkbox', 'scenes', 'direction'].includes(f.type);
   $('tplFields').innerHTML = secs.map((sec, i) => {
     const fs = sec.fields.map(id => byId[id]).filter(Boolean);
     const need = fs.some(f => f.required);

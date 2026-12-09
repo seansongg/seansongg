@@ -678,3 +678,6 @@ ol.vers li .fit,ol.vers li .sb-rmv{grid-column:2}
 .tune-grid output { width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
 
 .direction input.num { width: 5.5em; }
+/* the trim boxes were stretched to full width by .inline input and stacked under each other (2026-12-09) */
+.direction .inline input.num { flex: 0 0 5.5em; min-width: 0; width: 5.5em; }
+.direction .dir-preset { flex: 1 1 100%; }
