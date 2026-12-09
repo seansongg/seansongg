@@ -19,6 +19,8 @@ change the user did not ask for):
   physical state (latch fastened means lid closed), materials (no stitching on seamless suede), scale,
   floating objects, hands. Use closed-state reference photos for closed-state scenes.
   Judge hardware from a full-resolution crop beside the real part photo, never from a thumbnail.
+- A product box you estimate by eye is not a person's mark: snap it to the product (`depth.refine_box`) and save
+  it as automatic. Eye-estimated boxes marked "person" missed a lid corner and took in a strip of table (2026-12-09).
 - Before showing a clip, watch its frames for physics: a held or dropped object (stays in the fingers until set
   down, never floats or sticks), hands (enter and leave from the edge, never appear or vanish), hardware moving
   the way the product facts say. The motion check only finds glitches; never call a clip passed from it alone.

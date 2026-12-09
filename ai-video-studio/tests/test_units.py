@@ -774,3 +774,38 @@ def test_the_room_slides_behind_the_product_without_bending_what_stands_behind_i
             centres.append(xs.mean())
     assert ok and len(centres) > 10
     assert max(centres) - min(centres) < 3, (min(centres), max(centres))   # straight all the way down to the lid
+
+
+def test_a_table_edge_beside_the_product_stays_straight_and_a_wall_coloured_lid_stays_on(tmp_path, monkeypatch):
+    """A strip of table held with the product broke the console's front edge where it met the moving table, and a
+    brightly lit lid the colour of the wall fell out of the product and was smeared (2026-12-09)."""
+    import cv2
+    from app import depth
+    from app.providers import still
+    img = np.full((1376, 768, 3), 200, np.uint8)                       # the wall
+    img[950:, :] = (60, 120, 170)                                       # the table
+    img[1100:1106, :] = 30                                              # the table's front edge, a straight line
+    img[760:950, 200:560] = 120                                         # the box
+    img[700:760, 200:560] = 200                                         # its lid, lit to the wall's colour
+    dmap = np.full((1376, 768), 0.1, np.float32)
+    dmap[700:950, 200:560] = 0.75
+    dmap[950:, :] = np.linspace(0.75, 1.0, 1376 - 950)[:, None]         # the table comes towards the camera
+    monkeypatch.setattr(depth, "estimate", lambda image, box=None: (cv2.GaussianBlur(dmap, (0, 0), 3), "test"))
+    cv2.imwrite(str(tmp_path / "s.png"), img)
+    box = [200 / 768, 760 / 1376, 560 / 768, 950 / 1376]                # the mark misses the lid, as by eye
+    layer = depth.product_layer(tmp_path / "s.png", box, cv2.GaussianBlur(dmap, (0, 0), 3))
+    assert layer[730, 380] > 0.5 and layer[1040, 380] < 0.5             # the lid is on; the table is not
+    still.render(tmp_path / "s.png", tmp_path / "c.mp4", "720:1280", 2, "Push in", box, depth=True, light=False)
+    cap = cv2.VideoCapture(str(tmp_path / "c.mp4"))
+    cap.set(cv2.CAP_PROP_POS_FRAMES, 47)
+    ok, last = cap.read()
+    g = cv2.cvtColor(last, cv2.COLOR_BGR2GRAY)
+    rows = []
+    for x in range(40, 680, 20):
+        ys = np.flatnonzero(g[:, x] < 50)
+        ys = ys[ys > 640]
+        if ys.size:
+            rows.append(ys.mean())
+    assert ok and len(rows) > 20
+    steps = np.abs(np.diff(rows))
+    assert steps.max() < 3, steps.max()                                 # the edge has no break anywhere along it

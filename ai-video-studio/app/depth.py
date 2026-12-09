@@ -59,35 +59,95 @@ def _stand_in(img: np.ndarray, box) -> np.ndarray:
     return d
 
 
-def product_layer(image: Path, box, d: np.ndarray | None) -> np.ndarray | None:
-    """The product as its own layer (1 = product), so the room can slide behind it. Holding a margin around the
-    product still made a vase above the box shear where the margin ended (2026-12-09); a real camera shows the
-    background passing behind. Inside the marked box (plus a little room), what sits at the product's depth is
-    the product (with the table it stands on); the wall and anything behind it is background."""
+def silhouette(image: Path, box) -> np.ndarray | None:
+    """The product's own outline (uint8 0/1), found by colour and region (GrabCut) from its mark with room around
+    it, so corners a mark missed are still found."""
     if not box:
         return None
-    h, w = cv2.imread(str(image), cv2.IMREAD_GRAYSCALE).shape[:2]
+    img = cv2.imread(str(image), cv2.IMREAD_COLOR)
+    h, w = img.shape[:2]
     x0, y0, x1, y1 = int(box[0] * w), int(box[1] * h), int(box[2] * w), int(box[3] * h)
-    mx, my = int(0.02 * w), int(0.02 * h)
-    rect = np.zeros((h, w), np.uint8)
-    rect[max(0, y0 - my):min(h, y1 + my), max(0, x0 - mx):min(w, x1 + mx)] = 1
-    if d is None:
-        layer = rect
-    else:
-        core = d[y0 + (y1 - y0) // 4:y1 - (y1 - y0) // 4, x0 + (x1 - x0) // 4:x1 - (x1 - x0) // 4]
-        dm = float(np.median(core)) if core.size else float(np.median(d[y0:y1, x0:x1]))
-        near = (np.abs(d - dm) < 0.15).astype(np.uint8) | (d > dm).astype(np.uint8)    # at the product's depth or nearer
-        tight = np.zeros((h, w), np.uint8)
-        tight[y0:y1, x0:x1] = 1                       # the marked box is always the product (a lid edge fell out)
-        layer = (rect & near) | tight
-        layer = cv2.morphologyEx(layer, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
-        n, lab, stats, _ = cv2.connectedComponentsWithStats(layer)
-        cy, cx = (y0 + y1) // 2, (x0 + x1) // 2
-        keep = lab[cy, cx] if n > 1 and lab[cy, cx] else (1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA])) if n > 1 else 0)
-        layer = (lab == keep).astype(np.uint8) if keep else rect
-        if layer.sum() < 0.4 * max(1, (x1 - x0) * (y1 - y0)):                    # depth disagrees: use the box
-            layer = rect
-    return cv2.GaussianBlur(layer.astype(np.float32), (0, 0), 1.2)
+    mx, my = int(0.04 * w), int(0.04 * h)
+    ex0, ey0, ex1, ey1 = max(0, x0 - mx), max(0, y0 - my), min(w, x1 + mx), min(h, y1 + my)
+    gm = np.full((h, w), cv2.GC_BGD, np.uint8)
+    gm[ey0:ey1, ex0:ex1] = cv2.GC_PR_BGD
+    gm[y0:y1, x0:x1] = cv2.GC_PR_FGD
+    iy, ix = (y1 - y0) // 4, (x1 - x0) // 4
+    gm[y0 + iy:max(y0 + iy + 1, y1 - iy), x0 + ix:max(x0 + ix + 1, x1 - ix)] = cv2.GC_FGD
+    try:
+        bg, fg = np.zeros((1, 65), np.float64), np.zeros((1, 65), np.float64)
+        cv2.grabCut(img, gm, None, bg, fg, 5, cv2.GC_INIT_WITH_MASK)
+    except cv2.error:
+        out = np.zeros((h, w), np.uint8)
+        out[y0:y1, x0:x1] = 1
+        return out
+    sil = np.isin(gm, (cv2.GC_FGD, cv2.GC_PR_FGD)).astype(np.uint8)
+    sil = cv2.morphologyEx(sil, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(sil)
+    cy, cx = (y0 + y1) // 2, (x0 + x1) // 2
+    keep = lab[cy, cx] if n > 1 and lab[cy, cx] else (1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA])) if n > 1 else 0)
+    sil = (lab == keep).astype(np.uint8) if keep else sil
+    if sil.sum() < 0.4 * max(1, (x1 - x0) * (y1 - y0)):         # it found too little: trust the mark
+        sil = np.zeros((h, w), np.uint8)
+        sil[y0:y1, x0:x1] = 1
+    # a brightly lit lid read as wall and left a gap (2026-12-09): the outline is filled out to its convex hull,
+    # which a box, bottle or bag body fills; a little room between handles would only be held still, never bent
+    cnts, _ = cv2.findContours(sil, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if cnts:
+        cv2.fillPoly(sil, [cv2.convexHull(np.vstack(cnts))], 1)
+    return sil
+
+
+def _fill_with_depth(sil: np.ndarray, d: np.ndarray, box) -> np.ndarray:
+    """Add what sits at the product's depth above its lowest edge in each column, within the mark's room: a whole
+    band of brightly lit lid read as wall (2026-12-09). The table is under the product, so it isn't added (a strip of
+    table held still broke the console's edge when the rest moved)."""
+    h, w = sil.shape
+    x0, y0, x1, y1 = int(box[0] * w), int(box[1] * h), int(box[2] * w), int(box[3] * h)
+    mx, my = int(0.04 * w), int(0.04 * h)
+    ex0, ey0, ex1, ey1 = max(0, x0 - mx), max(0, y0 - my), min(w, x1 + mx), min(h, y1 + my)
+    dm = float(np.median(d[sil > 0])) if sil.any() else float(np.median(d[y0:y1, x0:x1]))
+    near = np.abs(d - dm) < 0.12
+    add = np.zeros_like(sil)
+    cols = np.flatnonzero(sil.any(axis=0))
+    for x in cols[(cols >= ex0) & (cols < ex1)]:
+        low = int(np.flatnonzero(sil[:, x]).max())
+        add[ey0:low, x] = near[ey0:low, x]
+    add = cv2.morphologyEx(add, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))   # only the added part is tidied:
+    out = sil | add                                                           # opening the outline wiped a thin lid
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(out)
+    keep = {lab[y, x] for y, x in zip(*np.nonzero(sil)) if lab[y, x]} if n > 1 else set()
+    out = np.isin(lab, list(keep)).astype(np.uint8) if keep else sil
+    cnts, _ = cv2.findContours(out, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if cnts:
+        cv2.fillPoly(out, [cv2.convexHull(np.vstack(cnts))], 1)
+    return out
+
+
+def refine_box(image: Path, box) -> list | None:
+    """The mark snapped to the product's outline (fractions)."""
+    sil = silhouette(image, box)
+    if sil is None or not sil.any():
+        return box
+    h, w = sil.shape
+    ys, xs = np.nonzero(sil)
+    return [round(xs.min() / w, 4), round(ys.min() / h, 4), round((xs.max() + 1) / w, 4), round((ys.max() + 1) / h, 4)]
+
+
+def product_layer(image: Path, box, d: np.ndarray | None = None) -> np.ndarray | None:
+    """The product as its own rigid layer (1 = product), so the room can slide behind it, from its own outline.
+    History (2026-12-09): a margin held still around the product sheared a vase behind it; a layer cut by depth took
+    a strip of table whose straight edge broke the console's front edge as the rest of the table moved; and a mark
+    estimated by eye left a lid corner out. Now the layer is the product's outline only: the table moves with the
+    room (beside the product it sits at the product's depth, so it barely moves), and nothing straight crosses a
+    seam."""
+    sil = silhouette(image, box)
+    if sil is None:
+        return None
+    if d is not None:
+        sil = _fill_with_depth(sil, d, box)
+    sil = cv2.dilate(sil, np.ones((5, 5), np.uint8))               # a hair past the edge: no edge pixel is left behind
+    return cv2.GaussianBlur(sil.astype(np.float32), (0, 0), 1.2)
 
 
 def estimate(image: Path, box=None) -> tuple[np.ndarray, str]:
