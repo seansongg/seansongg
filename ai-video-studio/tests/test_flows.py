@@ -782,6 +782,75 @@ def test_a_storyboard_without_people_has_no_person_reference(client, photos):
     assert not run["fields"].get("person_ref")
 
 
+def _three_shot_board(client, photos):
+    f = {"product_photo": photos["product"]["id"], "product_name": "grey key box", "project_code": "TEST",
+         "shots": "Wide shot: the closed box // Push in\nMacro detail: the latch // Static\nHero shot: the box // Pull back",
+         "shot_seconds": "4"}
+    run = wait_run(client, client.post("/api/templates/storyboard_film/run", json={"fields": f}).json()["id"])
+    assert run["status"] == "done", run.get("error")
+    return run["id"]
+
+
+def _in_own_loop(coro_fn, timeout=20):
+    """Run coroutines on a fresh event loop in a thread; a frozen loop shows as the thread still running."""
+    out = {}
+
+    def go():
+        try:
+            asyncio.run(coro_fn())
+        except BaseException as e:  # noqa: BLE001 - shown by the test
+            out["error"] = e
+    t = threading.Thread(target=go, daemon=True)
+    t.start()
+    t.join(timeout)
+    if "error" in out:
+        raise out["error"]
+    return not t.is_alive()
+
+
+def test_remaking_several_shots_at_once_doesnt_freeze_the_studio(client, photos, monkeypatch):
+    """Three shots remade at once froze the whole server: each collector awaited its checks while holding the run's
+    thread lock, and the next one blocked the event loop on it (2026-12-09)."""
+    import time
+    rid = _three_shot_board(client, photos)
+    new = {f"job_{k}": photos[f"step{k}"]["id"] for k in range(3)}
+    real = store.get_job
+    monkeypatch.setattr(recipes.store, "get_job", lambda j: {"id": j, "status": "succeeded", "task_type": "image_gen",
+                                                            "inputs": {"result_asset": {"id": new[j]}}} if j in new else real(j))
+    monkeypatch.setattr(recipes, "auto_mark", lambda *a, **k: time.sleep(0.3) or {})
+    monkeypatch.setattr(recipes, "_flag_echo", lambda *a, **k: time.sleep(0.3) or False)
+    monkeypatch.setattr(recipes.metrics, "log", lambda *a, **k: None)
+
+    async def three():
+        await asyncio.gather(*(recipes._collect_keyframes(rid, k, [f"job_{k}"]) for k in range(3)))
+    assert _in_own_loop(three), "the collectors froze the event loop"
+    shots = recipes.get_run(rid)["fields"]["_shots"]
+    assert all(new[f"job_{k}"] in shots[k]["takes"] for k in range(3))
+
+
+def test_stills_being_waited_for_are_collected_after_a_restart(client, photos, monkeypatch):
+    """A restart lost the waiting for three paid stills: they never joined their shots, which stayed 'being made'."""
+    rid = _three_shot_board(client, photos)
+    with recipes._run_lock(rid):
+        run = recipes.get_run(rid)
+        run["fields"]["_kbusy"] = {"1": ["job_r1"]}
+        recipes._save(run)
+    real = store.get_job
+    monkeypatch.setattr(recipes.store, "get_job", lambda j: {"id": j, "status": "succeeded", "task_type": "image_gen",
+                                                            "inputs": {"result_asset": {"id": photos["step2"]["id"]}}}
+                        if j == "job_r1" else real(j))
+    monkeypatch.setattr(recipes, "auto_mark", lambda *a, **k: {})
+    monkeypatch.setattr(recipes, "_flag_echo", lambda *a, **k: False)
+    monkeypatch.setattr(recipes.metrics, "log", lambda *a, **k: None)
+
+    async def restart():
+        assert recipes.resume_collectors() >= 1
+        await asyncio.gather(*list(recipes._tasks))
+    assert _in_own_loop(restart)
+    f = recipes.get_run(rid)["fields"]
+    assert photos["step2"]["id"] in f["_shots"][1]["takes"] and not f["_kbusy"].get("1")
+
+
 def test_a_storyboard_still_can_be_fixed_in_part_and_the_fix_waits_to_be_picked(client, photos):
     """A car key came out with a car maker's logo; only the key is repainted, and the result is a new take."""
     import base64

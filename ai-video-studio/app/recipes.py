@@ -822,6 +822,13 @@ async def _collect_keyframes(rid: str, i: int, job_ids: list[str]) -> None:
             aid = j["inputs"]["result_asset"]["id"]
             got.append(aid)
             metrics.log("made", rid=rid, key=f"shot{i}", asset=aid, credits=metrics.job_credits(j["id"]), source="keyframe")
+    # the checks run before the run is locked: awaiting them while holding the (thread) lock froze the whole server
+    # when three shots were remade at once, since the next shot's collector blocked the event loop on it (2026-12-09)
+    f = get_run(rid)["fields"]
+    for aid in got:
+        if i:
+            await asyncio.to_thread(_flag_echo, aid, f)
+        await asyncio.to_thread(auto_mark, aid, f["product_photo"], f["product_name"].strip(), _auto_claude())
     with _run_lock(rid):
         run = get_run(rid)
         f = run["fields"]
@@ -832,9 +839,6 @@ async def _collect_keyframes(rid: str, i: int, job_ids: list[str]) -> None:
         for aid in got:
             if aid not in sh["takes"]:
                 sh["takes"].append(aid)
-                if i:
-                    await asyncio.to_thread(_flag_echo, aid, f)
-                await asyncio.to_thread(auto_mark, aid, f["product_photo"], f["product_name"].strip(), _auto_claude())
         if not got:
             run["error"] = "None of the new keyframes came through."
         _save(run)
@@ -850,6 +854,22 @@ def find_product(rid: str, i: int) -> dict:
     if not r.get("by"):
         raise ValueError("Claude couldn't find the product either; mark it by hand.")
     return get_run(rid)
+
+
+def resume_collectors(limit: int = 200) -> int:
+    """After a restart, wait again for stills a storyboard was still waiting for. A restart lost the waiting, so
+    paid stills never joined their shots and the shots stayed 'being made' for good (2026-12-09)."""
+    n = 0
+    for run in list_runs(limit):
+        for k, ids in ((run.get("fields") or {}).get("_kbusy") or {}).items():
+            jobs = [store.get_job(j) for j in ids]
+            fix = len(ids) == 1 and jobs[0] and jobs[0]["task_type"] != "image_gen"
+            coro = _collect_shot_fix(run["id"], int(k), ids[0]) if fix else _collect_keyframes(run["id"], int(k), ids)
+            t = asyncio.create_task(coro)
+            _tasks.add(t)
+            t.add_done_callback(_tasks.discard)
+            n += 1
+    return n
 
 
 def track_shot_fix(rid: str, i: int, job_id: str) -> dict:

@@ -31,6 +31,7 @@ async def lifespan(_app):
     store.init()
     recipes.init()
     loop_task = asyncio.create_task(worker.run())
+    recipes.resume_collectors()
     yield
     loop_task.cancel()
 
