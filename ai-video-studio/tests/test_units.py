@@ -710,3 +710,33 @@ def test_depth_moves_the_background_but_never_bends_the_product(tmp_path, monkey
     prod, around = last_frame_diff(True)
     assert prod < flat_prod + 1.0, (prod, flat_prod)                     # the product: exactly the camera move
     assert around > flat_around + 2, (around, flat_around)               # the room around it: moved by depth
+
+
+def test_depth_starts_from_the_approved_still_and_never_tears_a_thin_object(tmp_path, monkeypatch):
+    """The first frame of a push in tore a vase into blocks and bent a table corner: the depth effect was strongest
+    at the start and pulled thin objects against a far wall apart (2026-12-08)."""
+    import cv2
+    from app import depth
+    from app.providers import still
+    img = np.full((1376, 768, 3), 235, np.uint8)
+    img[300:700, 380:392] = 40                                         # a thin dark stem against a pale wall
+    img[700:950, 200:560] = 120                                        # the product
+    dmap = np.zeros((1376, 768), np.float32)                           # what the depth model gives a real vase:
+    dmap[300:700, 376:396] = 1.0                                       # sharply nearer than the wall behind it
+    dmap[700:, :] = 0.8
+    monkeypatch.setattr(depth, "estimate", lambda image, box=None: (cv2.GaussianBlur(dmap, (0, 0), 3), "test"))
+    cv2.imwrite(str(tmp_path / "s.png"), img)
+    box = [200 / 768, 700 / 1376, 560 / 768, 950 / 1376]
+    still.render(tmp_path / "s.png", tmp_path / "flat.mp4", "720:1280", 2, "Push in", box, depth=False, light=False)
+    still.render(tmp_path / "s.png", tmp_path / "c.mp4", "720:1280", 2, "Push in", box, depth=True, light=False)
+    ok, ref = cv2.VideoCapture(str(tmp_path / "flat.mp4")).read()
+    cap = cv2.VideoCapture(str(tmp_path / "c.mp4"))
+    ok, f0 = cap.read()
+    stem = (slice(150, 700), slice(250, 520))
+    assert ok and float(cv2.absdiff(f0, ref)[stem].mean()) < 0.5         # the first frame is the still, as a plain move
+    cap.set(cv2.CAP_PROP_POS_FRAMES, 47)
+    ok, last = cap.read()
+    dark = cv2.cvtColor(last, cv2.COLOR_BGR2GRAY) < 120
+    rows = [np.flatnonzero(dark[y, :]) for y in range(150, 550, 20)]
+    widths = [r.max() - r.min() + 1 for r in rows if r.size]
+    assert widths and max(widths) < 3 * min(widths) + 4                # the stem stays a stem: not smeared or split

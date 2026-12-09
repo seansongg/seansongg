@@ -146,9 +146,11 @@ def job_track(job: dict) -> list[dict]:
                  p.get("camera") or "Static", box)
 
 
-PARALLAX = 0.35          # near things travel this much more than the product during a pan
-DOLLY = 0.06             # ... and grow this much more during a push in or pull back
-DRIFT = 0.012            # a still shot drifts sideways this share of the width, so depth shows
+PARALLAX = 0.25          # near things travel this much more than the product during a pan
+DOLLY = 0.035            # ... and grow this much more during a push in or pull back
+DRIFT = 0.01             # a still shot drifts sideways this share of the width, so depth shows
+MAX_SHIFT = 0.012        # no pixel is pulled further than this share of the still's width
+STRETCH = 4.0            # the shift is smoothed over this many times its size, so nothing tears
 LIGHT = 0.10             # strength of the soft band of light that passes over the picture
 
 
@@ -189,10 +191,11 @@ def render(image: Path, out: Path, ratio: str, seconds: float, camera: str, box=
             dm, pc = 0.5, (w / 2, h / 2)
         rel = (d - dm).astype(np.float32)
         pm = depth_mod.product_mask(image, box)
-        if pm is not None:
-            rel *= (1 - pm)                                    # the product is one rigid piece: never bent
+        if pm is None:
+            pm = np.zeros_like(rel)
+        rel *= (1 - pm)                                        # the product is one rigid piece: never bent
         z0, z1, dx, dy, _ = MOVES.get(camera, MOVES["Static"])
-        mid = frames[len(frames) // 2]
+        first = frames[0]
     gx, gy = np.meshgrid(np.arange(ow, dtype=np.float32), np.arange(oh, dtype=np.float32))
     enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{ow}x{oh}",
                             "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-crf", "17", "-preset", "medium",
@@ -208,15 +211,24 @@ def render(image: Path, out: Path, ratio: str, seconds: float, camera: str, box=
             else:
                 sx, sy = cx + (gx - ow / 2) / s, cy + (gy - oh / 2) / s          # where each output pixel looks
                 r = cv2.remap(rel, sx, sy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
-                # pans: near things travel further than the window does; still shots drift a little sideways
-                px, py = (cx - mid[0]) * PARALLAX, (cy - mid[1]) * PARALLAX
+                # the depth effect grows from nothing: the first frame is exactly the approved still. Centred on the
+                # middle of the clip, the first frame got the strongest bend and a vase tore into blocks (2026-12-08)
+                px, py = (cx - first[0]) * PARALLAX, (cy - first[1]) * PARALLAX   # pans: near things travel further
                 if not (dx or dy) and z0 == z1:
-                    px = (t - 0.5) * DRIFT * w
-                # push in / pull back: near things grow faster, around the product
-                k = 1 - r * DOLLY * (z1 - z0) / max(1e-6, abs(z1 - z0)) * (t - 0.5) * 2 if z0 != z1 else 1.0
-                sx = pc[0] + (sx - pc[0]) * k + r * px
-                sy = pc[1] + (sy - pc[1]) * k + r * py
-                fr = cv2.remap(img, sx, sy, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)
+                    px = t * DRIFT * w                                           # still shots drift a little sideways
+                sgn = (z1 - z0) / abs(z1 - z0) if z0 != z1 else 0.0
+                k = r * DOLLY * sgn * t                                          # push in: near things grow faster
+                ox = (sx - pc[0]) * k + r * px
+                oy = (sy - pc[1]) * k + r * py
+                lim = MAX_SHIFT * w
+                ox, oy = np.clip(ox, -lim, lim), np.clip(oy, -lim, lim)
+                big = float(max(np.abs(ox).max(), np.abs(oy).max()))
+                if big > 0.05:      # spread the shift out so a thin object against a far wall bends, never tears
+                    sig = max(3.0, STRETCH * big * s)
+                    ox, oy = cv2.GaussianBlur(ox, (0, 0), sig), cv2.GaussianBlur(oy, (0, 0), sig)
+                    keep = 1 - cv2.remap(pm, sx, sy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+                    ox, oy = ox * keep, oy * keep                                  # ... and never onto the product
+                fr = cv2.remap(img, sx + ox, sy + oy, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)
             if light:
                 band = _light(ow, oh, t)[..., None] * LIGHT
                 fr = (255 - (255 - fr.astype(np.float32)) * (1 - band)).clip(0, 255).astype(np.uint8)   # screen blend

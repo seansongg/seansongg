@@ -71,7 +71,7 @@ def product_mask(image: Path, box) -> np.ndarray | None:
     x1, y1 = int(min(w, box[2] * w + mx)), int(min(h, box[3] * h + my))
     hard = np.zeros((h, w), np.float32)
     hard[y0:y1, x0:x1] = 1
-    soft = cv2.GaussianBlur(hard, (0, 0), max(4.0, w / 60))
+    soft = cv2.GaussianBlur(hard, (0, 0), max(6.0, w / 30))       # a wide edge: the room next to it isn't smeared
     return np.maximum(hard, soft).clip(0, 1)
 
 
