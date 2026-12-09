@@ -554,9 +554,16 @@ def _video_prompt(sh: dict, f: dict) -> str:
     bits = [f"{sh['text']} The {name}.", CAMERA[sh["camera"]], HOLD_STILL]
     if HAND_ACTION.search(sh["text"]):
         bits.append(VIDEO_PHYSICS)
+    # within the video model's limit: longer card facts made the prompt 1000+ characters and every clip of a
+    # storyboard was refused (2026-12-09). The facts go last first, the action, camera and shape rules never
+    while facts and len(" ".join(bits + ["The real product: " + "; ".join(facts) + "."])) > VIDEO_PROMPT_MAX:
+        facts.pop()
     if facts:
         bits.append("The real product: " + "; ".join(facts) + ".")
-    return " ".join(bits)
+    return " ".join(bits)[:VIDEO_PROMPT_MAX]
+
+
+VIDEO_PROMPT_MAX = 980     # the video models take 1000 characters; keep a margin
 
 
 OPEN_RX = re.compile(r"\b(open\w*|inside|into the|drops?|puts?|places?|takes? out|lid (stands|is) up)\b", re.I)

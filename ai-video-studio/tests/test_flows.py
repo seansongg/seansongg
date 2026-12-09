@@ -781,6 +781,21 @@ def test_a_close_up_of_closed_hardware_keeps_the_lessons_that_apply_for_any_prod
         products.delete(card["id"])
 
 
+def test_a_clip_prompt_stays_within_the_video_models_limit(client, photos):
+    """Longer card facts made the clip prompt 1000+ characters, and animating a whole storyboard was refused
+    (2026-12-09)."""
+    from app import products
+    card = products.save({"name": "Long latch card", "facts": [f"Latch detail {n}: " + "the chrome stays flat and bright, " * 4
+                                                                for n in range(8)]})
+    try:
+        sh = {"text": "Close-up: the latch, seen straight on", "camera": "Push in"}
+        p = recipes._video_prompt(sh, {"product_name": "key box", "product_card": card["id"]})
+        assert len(p) <= 1000 and p.startswith("Close-up: the latch") and recipes.CAMERA["Push in"] in p
+        assert "The real product: Latch detail 0" in p                    # the first facts are kept
+    finally:
+        products.delete(card["id"])
+
+
 def test_a_full_prompt_drops_lessons_one_sentence_at_a_time():
     p = recipes._fit_prompt([(0, "H" * 2860), (1, "Known mistakes to avoid: Keep A. Keep B. Drop C."), (2, "People line.")])
     assert "Keep A." in p and "Drop C" not in p and "People" not in p and len(p) <= recipes.PROMPT_MAX
