@@ -720,3 +720,21 @@ ol.vers li .fit,ol.vers li .sb-rmv{grid-column:2}
   /* the form first: an empty monitor filled the whole first screen of every create page */
   .wrap{grid-template-areas:"compose" "monitor" "runs" "history" "spend"}
 }
+@media(max-width:860px){
+  /* the logo, the language and the two kit buttons on one line, the tabs below it scrolling sideways with a fade
+     at the edge: the language switch took a row of its own and quality and brand kit couldn't be reached (2026-12-09) */
+  .top-in .brand{order:1}
+  .rail-foot{order:2;display:flex;align-items:center;gap:6px}
+  .rail-foot .kit-btn{display:inline-block;font-size:12px;padding:6px 8px}
+  .langsw{grid-template-columns:auto auto}
+  .langsw button{padding:6px 8px}
+  .tasks{order:3;scrollbar-width:none;-webkit-mask-image:linear-gradient(to right,#000 88%,transparent);mask-image:linear-gradient(to right,#000 88%,transparent)}
+  .tasks::-webkit-scrollbar{display:none}
+}
+@media(max-width:860px){
+  .top-in .brand{display:flex;flex-direction:row;flex-wrap:nowrap;align-items:center;gap:8px;flex:1;min-width:0;padding:0}
+  .rail-foot{flex:none}
+  .rail-foot .kit-btn{width:auto;white-space:nowrap}
+  .langsw{display:flex}
+  .langsw button{white-space:nowrap}
+}

@@ -837,7 +837,8 @@ function tplQuote() {
     try {
       const q = await post(`/api/templates/${S.tpl.id}/quote`, { fields: tplValues() });
       const miss = tplMissing();
-      $('tplQuote').innerHTML = `<b>about $${q.usd.toFixed(2)}</b> <span>${q.lines.map(l => `${esc(l.label)} ${Math.round(l.credits)} cr`).join(' · ')}</span>`
+      const tr = window.studioLang?.t || (x => x);       // each line on its own, so it can be said in Korean
+      $('tplQuote').innerHTML = `<b>about $${q.usd.toFixed(2)}</b> <span>${q.lines.map(l => `${esc(tr(l.label))} ${esc(tr(`${Math.round(l.credits)} cr`))}`).join(' · ')}</span>`
         + (miss.length ? `<span class="miss">Still needed: ${miss.map(esc).join(', ')}</span>` : '<span class="ready">Ready to run</span>');
       $('tplGo').disabled = miss.length > 0;
     } catch (x) { $('tplQuote').textContent = x.message; }
