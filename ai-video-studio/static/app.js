@@ -700,6 +700,7 @@ function pickTpl(id) {
     if (f.type === 'direction') return `<div class="direction"><p class="sub"><b>${esc(f.label)}</b> <span class="dir-what"></span></p>
       <span class="inline gap"><select class="dir-preset"></select><input class="dir-place" placeholder="Where (optional), e.g. a hallway console"><button type="button" class="btn ghost dir-fill">Fill the shots and look</button></span>
       <span class="inline gap"><label class="btn ghost dir-ad-btn">Copy the structure of an ad you like · free<input type="file" class="dir-ad" accept="video/*" hidden></label><small class="sub dir-ad-note"></small></span>
+      <span class="inline gap"><small class="sub">Screen recording? The ad runs from</small><input class="dir-ad-start num" type="number" min="0" step="0.1" placeholder="0" title="Seconds">–<input class="dir-ad-end num" type="number" min="0" step="0.1" placeholder="end" title="Seconds"><small class="sub">s (leave out the player and other screens)</small></span>
       <ul class="notes dir-notes"></ul></div>`;
     if (f.type === 'languages') return `<div class="langlines" data-id="${f.id}"><p class="sub">${esc(f.label)}</p><ul></ul><button type="button" class="linkbtn addlang">+ Add a language</button><template>${langOpts}</template></div>`;
     return `<label>${esc(f.label)}${req}<input data-id="${f.id}" placeholder="${esc(f.placeholder || '')}"></label>`;
@@ -749,7 +750,9 @@ $('tplFields').addEventListener('change', async e => {
   note.textContent = 'Reading the ad…';
   try {
     const a = await uploadFile(e.target.files[0]);
-    const r = await post('/api/structure', { video: a.id, product_name: tplValues().product_name || '' });
+    const st = parseFloat(box.querySelector('.dir-ad-start').value), en = parseFloat(box.querySelector('.dir-ad-end').value);
+    const r = await post('/api/structure', { video: a.id, product_name: tplValues().product_name || '',
+      start: st > 0 ? st : 0, end: en > 0 ? en : null });
     const sh = $('tplFields').querySelector('[data-id="shots"]'), lk = $('tplFields').querySelector('[data-id="look"]');
     if (sh.value.trim() && !confirm((window.studioLang?.t || (x => x))('Replace the shots and look you wrote with the ad\'s structure?'))) { note.textContent = ''; return; }
     sh.value = r.storyboard.shots; sh.rows = Math.max(sh.rows, r.analysis.shots.length + 1);

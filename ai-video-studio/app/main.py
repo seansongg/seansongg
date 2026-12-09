@@ -537,6 +537,8 @@ class DirFillReq(BaseModel):
 class StructureReq(BaseModel):
     video: str                        # asset id of the ad whose structure to copy
     product_name: str = Field("", max_length=200)
+    start: float = Field(0.0, ge=0)       # seconds: where the ad starts and ends in the video (a screen recording
+    end: float | None = Field(None, gt=0)  # has the player's buttons before it and other screens after it)
 
 
 @app.post("/api/structure")
@@ -546,7 +548,7 @@ async def copy_structure(req: StructureReq):
     if a["kind"] != "video":
         raise HTTPException(400, "Choose a video.")
     try:
-        an = await asyncio.to_thread(structure.analyse, Path(a["path"]))
+        an = await asyncio.to_thread(structure.analyse, Path(a["path"]), req.start, req.end)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
     return {"analysis": an, "storyboard": structure.to_storyboard(an, (req.product_name or "the product").strip())}

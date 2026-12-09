@@ -18,6 +18,7 @@ SAMPLE_FPS = 12
 W = 240
 MIN_SHOT = 0.4          # seconds: shorter "shots" are flashes or glitches, merged into their neighbour
 MIN_SHOT_EDGE = 0.8     # the first or last shot shorter than this is a fade, not a shot
+INLIERS = 0.6           # share of tracked points that must fit a step's move for it to count
 
 
 def _frames(video: Path):
@@ -42,6 +43,33 @@ def _change(hist, gray, i, j) -> float:
     return hd + float(np.abs(gray[i] - gray[j]).mean()) / 255
 
 
+DIP = 0.2              # a frame this dark next to lit shots on both sides is a dip to black between shots
+DIP_LIT = 3.0          # mean grey (0-255) the shots around it must reach, so a black screen isn't counted
+
+
+def _dips(lum: list[float], times: list[float]) -> list[float]:
+    """Dips to black: each shot lit up out of black and faded back into it. A dark watch ad cut this way changes
+    only a little from frame to frame (scores 0.01-0.04 against a cut's 0.13+), so 8 shots read as 4 (2026-12-09)."""
+    n, k, w = len(lum), round(1.5 * SAMPLE_FPS), 3
+    hits = []
+    for i in range(1, n - 1):
+        if lum[i] > min(lum[max(0, i - w):i + w + 1]):
+            continue
+        before, after = max(lum[max(0, i - k):i]), max(lum[i + 1:i + 1 + k])
+        lit = min(before, after)
+        if lit >= DIP_LIT and lum[i] <= DIP * lit:
+            hits.append(i)
+    out, run = [], []
+    for i in hits:                                                  # a run of black frames: one dip, at its middle
+        if run and times[i] - times[run[-1]] > 0.4:
+            out.append(times[run[len(run) // 2]])
+            run = []
+        run.append(i)
+    if run:
+        out.append(times[run[len(run) // 2]])
+    return out
+
+
 def cuts(frames) -> list[float]:
     """Times where a new shot starts (not counting 0): hard cuts, and dissolves that change the picture over half a
     second or more. A 1950s ad that changes scene mostly by dissolves came out as a 17 s shot and 0.1 s slivers
@@ -59,7 +87,14 @@ def cuts(frames) -> list[float]:
     slow = np.array([_change(hist, gray, max(0, i - k), min(n - 1, i + k)) for i in range(n)])
     found = []
     base = np.median(hard) + 1e-6
-    over = [i for i, sc in enumerate(hard, start=1) if sc > max(8 * base, 0.08)]   # a same-room cut scored 0.195; motion 0.02
+
+    def calm(j):
+        # the steadier of the two shots a cut joins, about a second each side: against the whole clip's typical
+        # change, a cut into a fast slide that filled most of the clip (0.23 against 0.12 a frame) was missed
+        a, b = hard[max(0, j - 1 - SAMPLE_FPS):j - 1], hard[j:j + SAMPLE_FPS]
+        sides = [float(np.median(s)) for s in (a, b) if len(s)]
+        return min([base] + sides) + 1e-6
+    over = [i for i, sc in enumerate(hard, start=1) if sc > max(8 * calm(i), 0.08)]   # a same-room cut scored 0.195; motion 0.02
     runs, cur = [], []
     for i in over:
         if cur and i - cur[-1] > 1:
@@ -88,6 +123,9 @@ def cuts(frames) -> list[float]:
     for r in regions:
         i = r[len(r) // 2]
         found.append((frames[i][0], float(slow[r].max()), False))
+    dips = _dips([float(g.mean()) for g in gray], [t for t, _ in frames])
+    for t in dips:
+        found.append((t, 1.0, True))
     found.sort()
     out = []
     for t, sc, is_hard in found:                                    # one transition, however it was found; a hard
@@ -95,7 +133,11 @@ def cuts(frames) -> list[float]:
             # two halves of one dissolve between scenes of similar colour (its middle looked least like either end)
             out[-1] = ((out[-1][0] + t) / 2, max(sc, out[-1][1]), False)
             continue
-        if out and t - out[-1][0] < 0.8:                            # cut's exact time wins over a dissolve's middle
+        # a cut then a dip to black are two shots down to MIN_SHOT (a 0.74 s macro between a cut and a dip was lost
+        # at 0.8, 2026-12-09). Two cuts that close, or a "cut" just after a dip, are mostly a splash or a shot lighting
+        # up out of black (a coffee ad split falling beans in two); a cut and a dissolve's middle are one transition
+        close = MIN_SHOT if out and out[-1][2] and out[-1][0] not in dips and t in dips else 0.8
+        if out and t - out[-1][0] < close:
             pt, psc, ph = out[-1]                                   # (it moved a cut 0.25 s early, 2026-12-09)
             if (is_hard and not ph) or (is_hard == ph and sc > psc):
                 out[-1] = (t, sc, is_hard)
@@ -123,8 +165,10 @@ def camera_move(frames, t0: float, t1: float) -> str:
         good = st.ravel() == 1
         if good.sum() < 12:
             continue
-        m, _ = cv2.estimateAffinePartial2D(pts[good], nxt[good], method=cv2.RANSAC, ransacReprojThreshold=1.5)
-        if m is None:
+        m, inl = cv2.estimateAffinePartial2D(pts[good], nxt[good], method=cv2.RANSAC, ransacReprojThreshold=1.5)
+        # most points must agree on the move: while light sweeps in or out of black, highlights slide over the metal
+        # and 5 of 30 points fit some wild move, which read slow, steady shots of a watch as handheld (2026-12-09)
+        if m is None or inl is None or int(inl.sum()) < max(10, INLIERS * int(good.sum())):
             continue
         sc = float(np.hypot(m[0, 0], m[1, 0]))
         # the shift of the picture's centre, after the scale about the top-left corner is taken out
@@ -169,8 +213,16 @@ def look(frames) -> dict:
     return m
 
 
-def analyse(video: Path) -> dict:
+def analyse(video: Path, start: float = 0.0, end: float | None = None) -> dict:
+    """start/end: the part of the video that is the ad. A phone screen recording of an ad also had the player's
+    buttons before it and the next-video screen and control centre after it, each read as a shot (2026-12-09)."""
     frames, dur = _frames(video)
+    start = max(0.0, float(start or 0.0))
+    stop = min(dur, float(end)) if end else dur
+    if stop - start < 1.0:
+        raise ValueError("The part to read is shorter than a second.")
+    frames = [(round(t - start, 4), f) for t, f in frames if start <= t <= stop]
+    dur = stop - start
     if len(frames) < 3:
         raise ValueError("The video is too short or couldn't be read.")
     cs = cuts(frames)

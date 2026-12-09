@@ -886,3 +886,6 @@ def test_copying_an_ads_structure_fills_a_storyboard(client, tmp_path):
     assert r.status_code == 200, r.text
     sb = r.json()["storyboard"]
     assert "grey key box" in sb["shots"] and sb["lengths"] == [1.5, 2.0, 2.0] and sb["look"]
+    r = client.post("/api/structure", json={"video": a["id"], "start": 1.5, "end": 5.5})   # only the ad's own part
+    assert r.status_code == 200 and r.json()["storyboard"]["lengths"] == [2.0, 2.0], r.text
+    assert client.post("/api/structure", json={"video": a["id"], "start": 2.0, "end": 2.5}).status_code == 400

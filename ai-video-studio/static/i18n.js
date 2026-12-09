@@ -121,6 +121,7 @@
     'A small nuance on this voice model; for a change you can hear, use the free tuning after (speed, pitch, warmth) or write [softly] or [whispers] into the script.': '이 음성 모델에서는 미묘한 차이만 나요. 확실히 바꾸려면 마무리 후 무료 조정(속도, 높낮이, 따뜻함)을 쓰거나, 문장에 [softly]나 [whispers]를 넣으세요.',
     'Sound effects on cuts and actions': '컷과 동작에 효과음',
     'Copy the structure of an ad you like · free': '좋아하는 광고 구조 따라 하기 · 무료', 'Reading the ad…': '광고를 읽는 중…', "Replace the shots and look you wrote with the ad's structure?": '작성한 샷과 룩을 이 광고의 구조로 바꿀까요?', 'Only the first 8 shots are used.': '앞의 8개 샷만 써요.',
+    'Screen recording? The ad runs from': '화면 녹화인가요? 광고 구간:', 's (leave out the player and other screens)': '초 (플레이어·다른 화면은 빼고)', 'end': '끝', 'Seconds': '초',
     'Motion problem': '움직임 문제', 'Worth a look': '확인 필요', 'No glitches': '튐 없음 (동작은 직접 확인)', 'Use this clip': '이 클립 사용', 'Picked': '선택됨', 'Frames': '프레임', 'Animating…': '영상 만드는 중…',
     'Approve stills to animate them.': '영상으로 만들 이미지를 승인하세요.', 'Make another still for this shot for about 7 credits?': '이 샷의 이미지를 하나 더 만들까요? 약 7크레딧이 들어요.',
     'Shots, one per line: what happens // camera move': '샷, 한 줄에 하나: 장면 // 카메라 무빙', 'Frame': '화면 비율', 'Seconds per shot': '샷당 초', 'People in the shots': '등장인물', 'Look (optional)': '룩 (선택)',

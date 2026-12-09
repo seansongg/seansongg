@@ -945,3 +945,82 @@ def test_a_dissolve_counts_as_one_transition_and_a_fade_in_is_not_a_shot(tmp_pat
     an = structure.analyse(tmp_path / "d.mp4")
     assert len(an["shots"]) == 2, an["shots"]
     assert abs(an["shots"][1]["start"] - 3.5) < 0.45, an["shots"]
+
+
+def _dark_ad(path, extra_ui=False):
+    """A dark watch-style ad: each still shot lights up out of black and fades back into it (dips to black), then a
+    short shot after a cut; optionally a bright player screen before it and an end screen after it."""
+    import cv2
+    rng = np.random.default_rng(5)
+    def scene():
+        img = np.zeros((568, 320, 3), np.uint8)
+        blob = cv2.resize(rng.integers(0, 255, (12, 8, 3)).astype(np.uint8), (160, 240), interpolation=cv2.INTER_CUBIC)
+        y, x = rng.integers(60, 268), rng.integers(20, 140)
+        img[y:y + 240, x:x + 160] = blob                                 # a lit object on black
+        return img
+    out = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 24, (320, 568))
+    if extra_ui:
+        ui = np.full((568, 320, 3), 200, np.uint8)
+        for _ in range(36):                                              # 1.5 s of a bright, still player screen
+            out.write(ui)
+    for _ in range(3):                                                   # three 1.5 s shots: fade up, hold, fade out
+        s = scene()
+        for i in range(36):
+            g = min(1.0, i / 10, (35 - i) / 10)
+            out.write((s * g).astype(np.uint8))
+    a, b = scene(), scene()
+    for i in range(18):                                                  # a cut into a 0.75 s shot that fades out
+        out.write(a)
+    for i in range(18):
+        out.write((b * min(1.0, (17 - i) / 6)).astype(np.uint8))
+    for i in range(24):
+        out.write((a * min(1.0, i / 6)).astype(np.uint8))
+    if extra_ui:
+        for _ in range(36):
+            out.write(np.full((568, 320, 3), 120, np.uint8))
+    out.release()
+    return path
+
+
+def test_a_dark_ad_that_dips_to_black_between_shots_is_read_shot_by_shot(tmp_path):
+    """A dark watch ad lights each shot out of black: frame-to-frame change stayed tiny, so 8 shots read as 4, and
+    a 0.74 s macro between a cut and a dip was merged away (2026-12-09)."""
+    from app import structure
+    an = structure.analyse(_dark_ad(tmp_path / "w.mp4"))
+    starts = [s["start"] for s in an["shots"]]
+    assert len(starts) == 6, an["shots"]
+    for want, got in zip([0, 1.5, 3.0, 4.5, 5.25, 6.0], starts):
+        assert abs(got - want) < 0.2, an["shots"]
+
+
+def test_a_screen_recordings_player_and_end_screens_can_be_left_out(tmp_path):
+    """A phone screen recording had the player's buttons before the ad and other screens after it, each read as a
+    shot (2026-12-09): the ad's own part can be given."""
+    from app import structure
+    p = _dark_ad(tmp_path / "w.mp4", extra_ui=True)
+    whole = structure.analyse(p)
+    assert len(whole["shots"]) == 8, whole["shots"]
+    an = structure.analyse(p, 1.5, 8.5)
+    assert len(an["shots"]) == 6 and abs(an["seconds"] - 7.0) < 0.05, an["shots"]
+    import pytest
+    with pytest.raises(ValueError):
+        structure.analyse(p, 3.0, 3.5)
+
+
+def test_light_sweeping_in_doesnt_make_a_steady_shot_handheld():
+    """Highlights sliding over metal as light swept in made 5 of 30 points fit a wild move, and slow, steady watch
+    shots read as handheld (2026-12-09). Only steps where most points agree count."""
+    import cv2
+    from app import structure
+    rng = np.random.default_rng(3)
+    base = cv2.resize(rng.integers(0, 255, (24, 16)).astype(np.uint8), (240, 426), interpolation=cv2.INTER_CUBIC)
+    frames = []
+    for i in range(24):                                                  # 2 s at 12 fps: steady, lit from black
+        g = min(1.0, (i + 1) / 8)
+        img = (base * g).astype(np.float32)
+        if i < 8:                                                        # while it lights up, glints jump around
+            for _ in range(25):
+                y, x = rng.integers(10, 416), rng.integers(10, 230)
+                cv2.circle(img, (int(x), int(y)), 3, 255, -1)
+        frames.append((i / 12, cv2.cvtColor(np.clip(img, 0, 255).astype(np.uint8), cv2.COLOR_GRAY2BGR)))
+    assert structure.camera_move(frames, 0.0, 2.0) == "Static"

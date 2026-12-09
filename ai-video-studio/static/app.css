@@ -676,3 +676,5 @@ ol.vers li .fit,ol.vers li .sb-rmv{grid-column:2}
 .tune-grid label { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .tune-grid input[type=range] { flex: 1; }
 .tune-grid output { width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+
+.direction input.num { width: 5.5em; }
