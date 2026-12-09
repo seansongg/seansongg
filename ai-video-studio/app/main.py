@@ -261,7 +261,7 @@ def config():
         ok, why = p.available()
         provs.append({"id": p.id, "name": p.name, "model": p.model, "tasks": sorted(p.tasks),
                       "available": ok, "reason": why, "options": p.options()})
-    return {"brand": get_brand(), "tasks": TASKS, "providers": provs, "ratios": RUNWAY["ratios"],
+    return {"studio": studio(), "brand": get_brand(), "tasks": TASKS, "providers": provs, "ratios": RUNWAY["ratios"],
             "formats": list(finishing.FORMATS), "review_available": picreview.available()}
 
 
@@ -738,15 +738,27 @@ def spend():
 BRAND_FILE = DATA / "brand.json"
 
 
+STUDIO_NAMES = {"Aurum", "Studio Desk"}     # the platform's own names, now and before 2026-12-08
+
+
+def studio() -> dict:
+    """The platform itself: its name in the app and in a file's "made with" record, and the app's own colours."""
+    return {"name": BRAND["name"], "tagline": BRAND["tagline"], "primary": BRAND["primary"], "accent": BRAND["accent"]}
+
+
 def brand() -> dict:
-    b = {**BRAND, "end_card_text": BRAND["name"], "disclosure_text": "AI-generated", "logo": None}
+    """The brand kit: the client brand the films are made for (name, logo, colours, fonts, people, pronunciations).
+    It used to hold the platform's name too, so a kit with Thorne & Vale's logo was named "Aurum", and naming it
+    Thorne & Vale would have renamed the app (2026-12-09). The platform is studio(); a kit never takes its name."""
+    b = {k: v for k, v in BRAND.items() if k in ("primary", "accent")}
+    b.update({"name": "", "end_card_text": "", "disclosure_text": "AI-generated", "logo": None})
     if BRAND_FILE.exists():
         b.update({k: v for k, v in json.loads(BRAND_FILE.read_text()).items() if v is not None})
-    # the product was called Studio Desk until 2026-12-08: a kit still on the old defaults follows the new name
-    old = {"name": "Studio Desk", "end_card_text": "Studio Desk", "tagline": "AI video studio"}
-    for k, v in old.items():
-        if b.get(k) == v:
-            b[k] = BRAND["tagline"] if k == "tagline" else BRAND["name"]
+    for k in ("name", "end_card_text"):           # the platform's name left in a kit was a default, not a brand
+        if b.get(k) in STUDIO_NAMES:
+            b[k] = ""
+    b.pop("tagline", None)
+    b["end_card_text"] = b.get("end_card_text") or b.get("name") or ""
     return b
 
 

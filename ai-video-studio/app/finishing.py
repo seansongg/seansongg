@@ -17,6 +17,9 @@ from pathlib import Path
 import numpy as np
 
 from . import media
+from .config import BRAND as _STUDIO
+
+STUDIO_NAME = _STUDIO["name"]
 
 FF = ["ffmpeg", "-v", "error", "-y"]
 FORMATS = {  # name -> (width, height); the sizes social platforms and ad servers ask for
@@ -95,7 +98,7 @@ def provenance(job: dict, brand: dict) -> dict:
     p = job.get("params", {})
     return {
         "ai_generated": True,
-        "generator": brand.get("name"),
+        "generator": STUDIO_NAME,         # the tool that made it, not the client brand it was made for
         "job_id": job["id"],
         "created_at": job.get("created_at"),
         "delivered_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),

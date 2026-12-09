@@ -447,17 +447,23 @@ def test_batch_results_come_back_by_ad_name_and_seed_the_next_batch(client, phot
     assert bad.status_code == 400 and "ads.csv" in bad.json()["detail"]
 
 
-def test_a_brand_kit_on_the_old_default_name_shows_the_new_product_name(client):
-    """The product was renamed from Studio Desk to Aurum (2026-12-08); kits that never changed the default follow it,
-    a client's own brand name is never touched."""
-    from app import main
+def test_the_platform_is_aurum_and_the_brand_kit_is_the_client_brand(client):
+    """The brand kit held the platform's name too: a kit with Thorne & Vale's logo was named "Aurum", and naming it
+    Thorne & Vale would have renamed the app (2026-12-09). The app is always Aurum; the kit is only the client brand."""
+    from app import finishing, main
     old = main.BRAND_FILE.read_text() if main.BRAND_FILE.exists() else None
     try:
         main.BRAND_FILE.write_text('{"name": "Studio Desk", "tagline": "AI video studio", "end_card_text": "Studio Desk"}')
         b = client.get("/api/brand").json()
-        assert (b["name"], b["tagline"], b["end_card_text"]) == ("Aurum", "Creative AI studio", "Aurum")
-        main.BRAND_FILE.write_text('{"name": "Thorne & Vale", "end_card_text": "Thorne & Vale"}')
-        assert client.get("/api/brand").json()["name"] == "Thorne & Vale"
+        assert (b["name"], b["end_card_text"]) == ("", "")              # the platform's old name was only a default
+        main.BRAND_FILE.write_text('{"name": "Aurum"}')
+        assert client.get("/api/brand").json()["name"] == ""
+        main.BRAND_FILE.write_text('{"name": "Thorne & Vale"}')
+        cfg = client.get("/api/config").json()
+        assert cfg["studio"]["name"] == "Aurum" and cfg["brand"]["name"] == "Thorne & Vale"
+        assert cfg["brand"]["end_card_text"] == "Thorne & Vale"          # the end card says the client brand
+        prov = finishing.provenance({"id": "j", "task_type": "mix", "provider": "local", "params": {}}, cfg["brand"])
+        assert prov["generator"] == "Aurum"                               # made with the platform, for the client
     finally:
         if old is None:
             main.BRAND_FILE.unlink(missing_ok=True)

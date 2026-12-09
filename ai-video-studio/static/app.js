@@ -27,10 +27,11 @@ const ICONS = (() => {
 
 async function boot() {
   S.cfg = await api('/api/config');
-  const b = S.cfg.brand;
-  $('brandName').textContent = b.name; $('brandTag').textContent = b.tagline; document.title = b.name;
-  document.documentElement.style.setProperty('--brand', b.primary);
-  document.documentElement.style.setProperty('--accent', b.accent);
+  // the app is always the studio (Aurum); the brand kit is the client brand the films are for (2026-12-09)
+  const st = S.cfg.studio || S.cfg.brand;
+  $('brandName').textContent = st.name; $('brandTag').textContent = st.tagline || ''; document.title = st.name;
+  document.documentElement.style.setProperty('--brand', st.primary);
+  document.documentElement.style.setProperty('--accent', st.accent);
   $('taskTabs').innerHTML = Object.entries(S.cfg.tasks).filter(([, t]) => !t.hidden).map(([id, t]) =>
     `<button type="button" data-mode="${esc(id)}" aria-pressed="false"><i class="ico" aria-hidden="true">${ICONS[id] || ICONS.default}</i><span>${esc(t.label)}</span></button>`).join('');
   $('taskTabs').addEventListener('click', e => { const b = e.target.closest('button[data-mode]'); if (b) setMode(b.dataset.mode); });
@@ -1688,8 +1689,6 @@ $('kSave').onclick = async () => {
       people_gender: $('kGender').value, people_age: $('kAge').value, people_style: $('kStyle').value,
       people_notes: $('kPeopleNotes').value.trim(), scene_look: $('kLook').value.trim(), pronunciations: $('kPron').value.trim(), auto_review: $('kReview').checked }) });
     S.brand = b; renderPeople(); renderBrandSwitches();
-    $('brandName').textContent = b.name; document.title = b.name;
-    document.documentElement.style.setProperty('--brand', b.primary); document.documentElement.style.setProperty('--accent', b.accent);
     $('kit').close();
   } catch (x) { $('kLogoName').textContent = x.message; }
 };
