@@ -14,6 +14,8 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
+import numpy as np
+
 from . import media
 
 FF = ["ffmpeg", "-v", "error", "-y"]
@@ -292,3 +294,37 @@ def mix(video: Path, out: Path, original: float, layers: list[dict], duck: bool)
               "alimiter=limit=0.95[aout]")
     _run(args + ["-filter_complex", ";".join(fc), "-map", "0:v", "-map", "[aout]", "-c:v", "copy",
                  "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out)], "Mix")
+
+
+MUSIC_DIP = 12.0        # dB below the track's usual level: a stretch this quiet inside the film is a hole
+MUSIC_DULL = -25.0      # dB: share of energy above 2 kHz under this sounds muffled (a good ad track: about -18)
+
+
+def music_problems(path: Path, seconds: float) -> list[str]:
+    """What is wrong with a music track for a film this long, in words; [] when it is fine. A 12 s track came back as
+    a quiet drone with one hit, no top end, fading to silence 2.5 s before the film ended, and nothing noticed
+    until the user called it bad (2026-12-09)."""
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-ac", "1", "-ar", "22050", "-f", "f32le", "-"],
+                         capture_output=True, timeout=120).stdout
+    x = np.frombuffer(raw, np.float32)
+    sr, out = 22050, []
+    if x.size < sr:
+        return ["the track is empty or too short."]
+    use = x[:int(sr * max(1.0, seconds))]
+    win = sr // 2
+    rms = np.array([20 * np.log10(np.sqrt(np.mean(use[i:i + win] ** 2)) + 1e-9) for i in range(0, len(use) - win + 1, win)])
+    if len(x) < sr * (seconds - 0.25):
+        out.append(f"it is {len(x) / sr:.1f} s long, shorter than the film ({seconds:.1f} s).")
+    if rms.size:
+        med = float(np.median(rms))
+        holes = [i * 0.5 for i, r in enumerate(rms) if r < med - MUSIC_DIP]
+        if holes:
+            out.append(f"it goes nearly silent from {holes[0]:.1f} s, inside the film.")
+        if float(np.percentile(rms, 90)) - float(np.percentile(rms, 10)) > 2 * MUSIC_DIP and not holes:
+            out.append("it is very uneven: long quiet stretches and a few loud hits.")
+    X = np.abs(np.fft.rfft(use * np.hanning(use.size))) ** 2
+    f = np.fft.rfftfreq(use.size, 1 / sr)
+    high = 10 * np.log10(X[f >= 2000].sum() / (X.sum() + 1e-12) + 1e-12)
+    if high < MUSIC_DULL:
+        out.append(f"it sounds muffled: almost nothing above 2 kHz ({high:.0f} dB; a crisp ad track is about -18 dB).")
+    return out

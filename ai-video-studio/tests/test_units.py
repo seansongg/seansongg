@@ -1129,4 +1129,25 @@ def test_a_copied_ads_tempo_and_a_dark_look_choose_the_films_music(tmp_path):
     assert structure.analyse(ad)["bpm"] is None                          # no sound, no tempo
     dark = recipes._music_brief({"look": "Dark, moody low-key studio, pure black background", "music_bpm": 129.9})
     assert "Dark" in dark and "piano" not in dark and "130 BPM" in dark
-    assert recipes._music_brief({"look": "Bright and airy"}) == recipes.FINISH_MUSIC
+    assert recipes._music_brief({"look": "Bright and airy"}) == recipes.FINISH_MUSIC + recipes.STEADY
+
+
+def test_music_that_goes_quiet_or_dull_inside_the_film_is_flagged(tmp_path):
+    """A 12 s track came back as a quiet drone with one hit, no top end, fading to silence 2.5 s before the film
+    ended; nothing noticed it until the user called it bad (2026-12-09)."""
+    import subprocess
+    from app import finishing, recipes
+    def make(name, expr):
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"anoisesrc=d=12:c=pink:a=0.3,{expr}",
+                        "-ar", "44100", str(tmp_path / name)], check=True)
+        return tmp_path / name
+    good = make("good.wav", "volume=1")
+    fading = make("fade.wav", "afade=t=out:st=8:d=2")
+    dull = make("dull.wav", "lowpass=f=900,lowpass=f=900,lowpass=f=900")
+    assert finishing.music_problems(good, 12) == []
+    assert any("silent" in w for w in finishing.music_problems(fading, 12))
+    assert any("muffled" in w for w in finishing.music_problems(dull, 12))
+    assert any("shorter than the film" in w for w in finishing.music_problems(good, 15))
+    brief = recipes._music_brief({"look": "Dark, low-key"})
+    assert "no fade-out" in brief and "bright top end" in brief and "minimal" not in brief
+    assert "No kick drum" in brief and "punchy" not in brief                # thudding bass read as cheap

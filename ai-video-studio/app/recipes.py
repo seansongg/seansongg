@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 import tempfile
 from pathlib import Path
 
-from . import aplus, assets, beats, router, direction, sfx, locate, media, motion_stats, perf, reframe, voice, lessons, listing, products, regions, review, social, store, metrics
+from . import aplus, assets, beats, finishing, router, direction, sfx, locate, media, motion_stats, perf, reframe, voice, lessons, listing, products, regions, review, social, store, metrics
 from .config import OUTPUTS
 from .providers.audio import DUB_LANGS
 
@@ -1121,9 +1121,16 @@ async def assemble(rid: str) -> dict:
 # ---------------------------------------------------------------- voiceover, music, captions, level
 
 FINISH_MUSIC = ("Calm, refined instrumental for a premium product film: soft felt piano, warm pads, a gentle pulse, "
-                "no vocals.")
-DARK_MUSIC = ("Dark, minimal cinematic instrumental for a luxury product reveal: a deep low pulse, subtle ticking "
-              "percussion, airy textures, restrained and precise, no vocals.")
+                "no kick drum or thumping bass, no vocals.")
+# no kick drum or booming bass: a thudding low pulse on every beat sounded cheap and dated to the user (2026-12-09)
+DARK_MUSIC = ("Dark, elegant modern instrumental for a luxury product film: pulsing staccato strings and a glassy synth "
+              "arpeggio, crisp light ticking percussion like a fine watch, a soft warm bass that stays in the "
+              "background, refined and precise. No kick drum, no thumping or booming bass, no vocals.")
+# "minimal, restrained, a deep low pulse" for 12 s came back as a quiet drone with one hit, no top end, fading to
+# silence 2.5 s before the film ended (2026-12-09): every brief now asks for a steady, full, bright track
+STEADY = (" It plays at full level from the first second with a steady groove to the very end: no intro, no build from "
+          "silence, no long pauses, no fade-out. A polished modern mix with a clear, bright top end.")
+MUSIC_EXTRA = 4         # seconds of music made beyond the film, so its own ending never falls inside the film
 DARK_LOOK = re.compile(r"\b(dark|moody|low-key|low key|black background|noir|shadowy)\b", re.I)
 
 
@@ -1136,7 +1143,9 @@ def _music_brief(f: dict) -> str:
         bpm = float(bpm) if bpm else None
     except (TypeError, ValueError):
         bpm = None
-    return brief[:-1] + f", about {round(bpm)} BPM." if bpm and 50 <= bpm <= 200 else brief
+    if bpm and 50 <= bpm <= 200:
+        brief = brief[:-1] + f", about {round(bpm)} BPM."
+    return brief + STEADY
 
 
 def _film_job(run: dict) -> dict:
@@ -1323,7 +1332,7 @@ def finish_quote(rid: str, script: str, music: bool, versions: list[dict] | None
         out.append({**it, "spoken": spoken, "fit": voice.fit(it["script"], secs, it["lang"])})
         credits += (ACT["audio_credits"]("tts", {"text": spoken}) if "audio_credits" in ACT else 0) or 0
     if music:
-        credits += (ACT["audio_credits"]("music", {"duration": max(5, round(secs))}) if "audio_credits" in ACT else 0) or 0
+        credits += (ACT["audio_credits"]("music", {"duration": max(5, round(secs) + MUSIC_EXTRA)}) if "audio_credits" in ACT else 0) or 0
     cues = _sfx_cues(rid, kind) if effects else []
     if cues:
         credits += sfx.credits(cues)
@@ -1366,8 +1375,8 @@ async def finish_film(rid: str, script: str, voice_name: str, music: bool, capti
         jobs["voice:" + it["key"]] = (await ACT["audio"]("tts", text=it["script"], voice=voice_name or "Serene", speed=it["fit"]["speed"],
                                                           language=it["lang"], project_code=code, **d))["id"]
     if music:
-        brief = _music_brief(get_run(rid)["fields"]) if kind == "run" else FINISH_MUSIC
-        jobs["music"] = (await ACT["audio"]("music", prompt=brief, duration=max(5, round(q["seconds"])), instrumental=True,
+        brief = _music_brief(get_run(rid)["fields"]) if kind == "run" else FINISH_MUSIC + STEADY
+        jobs["music"] = (await ACT["audio"]("music", prompt=brief, duration=max(5, round(q["seconds"]) + MUSIC_EXTRA), instrumental=True,
                                              project_code=code))["id"]
     sounds = {}
     for n, p in enumerate(dict.fromkeys(c["prompt"] for c in _sfx_cues(rid, kind)) if effects else []):
@@ -1489,6 +1498,12 @@ async def _finish_film(rid: str, kind: str = "run") -> None:
         if beat_note:
             for o in outs.values():
                 o["checks"].insert(0, {"level": "ok", "text": beat_note})
+        if js.get("music"):             # the music is listened to before it is called done
+            mp = Path(assets.get(js["music"]["inputs"]["result_asset"]["id"])["path"])
+            secs = media.probe(OUTPUTS / film["output_path"]).get("seconds") or 0
+            for why in await asyncio.to_thread(finishing.music_problems, mp, secs):
+                for o in outs.values():
+                    o["checks"].insert(0, {"level": "warn", "text": "Music: " + why})
         _set_target_state(kind, rid, lambda d: d[key].update(status="done", out=outs, mix=main["mix"], file=main["file"],
                                                              srt=main["srt"], level=main["level"], checks=main["checks"]))
     except Exception as e:  # noqa: BLE001
