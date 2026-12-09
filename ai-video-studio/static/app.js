@@ -761,6 +761,7 @@ $('tplFields').addEventListener('change', async e => {
     if (secSel) secSel.value = [...secSel.options].map(o => o.value).sort((x, y) => Math.abs(x - r.storyboard.shot_seconds) - Math.abs(y - r.storyboard.shot_seconds))[0];
     S.tplVals.shot_lengths = r.storyboard.lengths;
     S.tplVals.shot_fades = r.storyboard.fades || null;
+    S.tplVals.music_bpm = r.storyboard.music_bpm || null;
     note.innerHTML = [r.analysis.pace.text, r.analysis.look.text, r.storyboard.note].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join(' · ');
     dirCheck(); tplQuote();
   } catch (x) { note.textContent = x.message; }

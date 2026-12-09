@@ -1112,3 +1112,21 @@ def test_a_still_without_the_product_marked_is_moved_without_depth(tmp_path, mon
            "params": {"duration": 5, "camera": "Push in", "used": 1.2}}
     asyncio.run(still.StillMoveProvider().submit(job))
     assert seen == [False]
+
+
+def test_a_copied_ads_tempo_and_a_dark_look_choose_the_films_music(tmp_path):
+    """A dark black-studio film copied from a watch ad at 130 BPM got the calm felt-piano brief every film got
+    (2026-12-09)."""
+    import subprocess
+    from app import recipes, structure
+    ad = _three_shot_ad(tmp_path / "ad.mp4")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(ad), "-f", "lavfi", "-i",
+                    "aevalsrc='if(lt(mod(t\\,0.5)\\,0.03)\\,sin(2*PI*1000*t)\\,0)':s=44100:d=6", "-shortest",
+                    "-c:v", "copy", "-c:a", "aac", str(tmp_path / "ad_music.mp4")], check=True)
+    a = structure.analyse(tmp_path / "ad_music.mp4")
+    assert a["bpm"] and abs(a["bpm"] - 120) < 4, a["bpm"]
+    assert structure.to_storyboard(a)["music_bpm"] == a["bpm"]
+    assert structure.analyse(ad)["bpm"] is None                          # no sound, no tempo
+    dark = recipes._music_brief({"look": "Dark, moody low-key studio, pure black background", "music_bpm": 129.9})
+    assert "Dark" in dark and "piano" not in dark and "130 BPM" in dark
+    assert recipes._music_brief({"look": "Bright and airy"}) == recipes.FINISH_MUSIC

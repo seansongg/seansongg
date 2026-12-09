@@ -255,10 +255,30 @@ def analyse(video: Path, start: float = 0.0, end: float | None = None) -> dict:
         if b["fade"] in ("in", "both") and a["fade"] in ("", "in"):    # one fades out into that same black
             a["fade"] = "both" if a["fade"] == "in" else "out"
     lk = look(frames)
+    bpm = _tempo(video, start, stop)
     avg = dur / max(1, len(shots))
     pace = ("fast cutting" if avg < 1.5 else "steady cutting" if avg < 3.5 else "slow, lingering shots")
-    return {"seconds": round(dur, 2), "shots": shots, "look": lk,
+    return {"seconds": round(dur, 2), "shots": shots, "look": lk, "bpm": bpm,
             "pace": {"shots": len(shots), "average": round(avg, 2), "text": f"{pace}, {len(shots)} shots, {avg:.1f} s on average"}}
+
+
+def _tempo(video: Path, start: float, stop: float) -> float | None:
+    """The tempo of the ad's music (BPM), or None without a steady pulse or any sound. The film's music was a calm
+    piano brief whatever the ad it copied: a dark watch ad ran at 130 BPM (2026-12-09)."""
+    import subprocess
+    import tempfile
+    from . import beats
+    with tempfile.TemporaryDirectory() as d:
+        wav = Path(d) / "a.wav"
+        r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.2f}", "-t", f"{stop - start:.2f}", "-i", str(video),
+                            "-vn", "-ac", "1", "-ar", "44100", str(wav)], capture_output=True, timeout=120)
+        if r.returncode or not wav.exists() or wav.stat().st_size < 1000:
+            return None
+        try:
+            _, bpm = beats.beats(wav)
+        except Exception:  # noqa: BLE001 - no tempo is fine
+            return None
+    return round(bpm, 1) if bpm else None
 
 
 def to_storyboard(a: dict, product: str = "the product") -> dict:
@@ -270,5 +290,5 @@ def to_storyboard(a: dict, product: str = "the product") -> dict:
     fades = [s.get("fade", "") for s in a["shots"][:8]]
     return {"shots": "\n".join(lines), "look": look_text[0].upper() + look_text[1:],
             "shot_seconds": max(2, min(10, round(sum(secs) / max(1, len(secs))))), "lengths": secs,
-            "fades": fades if any(fades) else None,
+            "fades": fades if any(fades) else None, "music_bpm": a.get("bpm"),
             "note": ("Only the first 8 shots are used." if len(a["shots"]) > 8 else "")}

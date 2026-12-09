@@ -1122,6 +1122,21 @@ async def assemble(rid: str) -> dict:
 
 FINISH_MUSIC = ("Calm, refined instrumental for a premium product film: soft felt piano, warm pads, a gentle pulse, "
                 "no vocals.")
+DARK_MUSIC = ("Dark, minimal cinematic instrumental for a luxury product reveal: a deep low pulse, subtle ticking "
+              "percussion, airy textures, restrained and precise, no vocals.")
+DARK_LOOK = re.compile(r"\b(dark|moody|low-key|low key|black background|noir|shadowy)\b", re.I)
+
+
+def _music_brief(f: dict) -> str:
+    """The film's music follows its look and, when it copies an ad, that ad's tempo. A dark black-studio film got the
+    calm felt-piano brief every film got (2026-12-09)."""
+    brief = DARK_MUSIC if DARK_LOOK.search(f.get("look") or "") else FINISH_MUSIC
+    bpm = f.get("music_bpm")
+    try:
+        bpm = float(bpm) if bpm else None
+    except (TypeError, ValueError):
+        bpm = None
+    return brief[:-1] + f", about {round(bpm)} BPM." if bpm and 50 <= bpm <= 200 else brief
 
 
 def _film_job(run: dict) -> dict:
@@ -1351,7 +1366,8 @@ async def finish_film(rid: str, script: str, voice_name: str, music: bool, capti
         jobs["voice:" + it["key"]] = (await ACT["audio"]("tts", text=it["script"], voice=voice_name or "Serene", speed=it["fit"]["speed"],
                                                           language=it["lang"], project_code=code, **d))["id"]
     if music:
-        jobs["music"] = (await ACT["audio"]("music", prompt=FINISH_MUSIC, duration=max(5, round(q["seconds"])), instrumental=True,
+        brief = _music_brief(get_run(rid)["fields"]) if kind == "run" else FINISH_MUSIC
+        jobs["music"] = (await ACT["audio"]("music", prompt=brief, duration=max(5, round(q["seconds"])), instrumental=True,
                                              project_code=code))["id"]
     sounds = {}
     for n, p in enumerate(dict.fromkeys(c["prompt"] for c in _sfx_cues(rid, kind)) if effects else []):
