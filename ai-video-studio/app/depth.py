@@ -170,3 +170,58 @@ def estimate(image: Path, box=None) -> tuple[np.ndarray, str]:
         d = cv2.GaussianBlur(d, (0, 0), max(2.0, img.shape[1] / 160))
         np.save(cache, d)
     return d, how
+
+
+STUDIO_EDGE = 40         # mean grey of the picture's border under this: a dark studio, where photo matching fails
+FIND_MIN, FIND_MAX = 0.03, 0.80   # the found product's share of the frame: smaller is a speck, larger is a macro
+
+
+def find_in_studio(image: Path) -> list | None:
+    """The product in a dark-studio still: the nearest lit object (depth and light together), snapped to its outline.
+    Matching against the product photo found nothing in all 7 stills of a black-studio storyboard, so none was moved
+    in depth or followed by the checks (2026-12-09). None when the still isn't a dark studio or nothing clear stands out."""
+    img = cv2.imread(str(image), cv2.IMREAD_COLOR)
+    if img is None:
+        return None
+    h, w = img.shape[:2]
+    g = cv2.GaussianBlur(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (0, 0), max(2.0, w / 200))
+    b = max(4, min(h, w) // 25)
+    border = np.concatenate([g[:b].ravel(), g[-b:].ravel(), g[:, :b].ravel(), g[:, -b:].ravel()])
+    if float(border.mean()) > STUDIO_EDGE:
+        return None
+    try:
+        d, _ = estimate(image)
+    except Exception:  # noqa: BLE001
+        return None
+    lit = g > max(30.0, float(np.percentile(g, 60)) * 0.6)
+    near = d > float(np.percentile(d, 25))      # the lid top sits a little further back than the front: not the median
+    fg = (lit & near).astype(np.uint8)
+    fg = cv2.morphologyEx(fg, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(fg)
+    # a floor or table runs from one side of the frame to the other: the hero shot's lit floor was taken for the
+    # product (2026-12-09)
+    keep = [k for k in range(1, n) if not (stats[k, cv2.CC_STAT_LEFT] <= 1 and
+                                           stats[k, cv2.CC_STAT_LEFT] + stats[k, cv2.CC_STAT_WIDTH] >= w - 1)]
+    if not keep:
+        return None
+    k = max(keep, key=lambda i: stats[i, cv2.CC_STAT_AREA])
+    x, y, bw, bh, area = (int(v) for v in stats[k])
+    # the lid's top and the sides are their own regions (an edge or a step in depth between them): those touching
+    # the largest one belong to the same product, or the box left out the lid (2026-12-09)
+    pad = int(0.03 * max(w, h))
+    for i in keep:
+        if i == k or stats[i, cv2.CC_STAT_AREA] < 0.05 * area:
+            continue
+        xi, yi, wi, hi = (int(v) for v in stats[i, :4])
+        if xi <= x + bw + pad and xi + wi >= x - pad and yi <= y + bh + pad and yi + hi >= y - pad:
+            nx, ny = min(x, xi), min(y, yi)
+            bw, bh = max(x + bw, xi + wi) - nx, max(y + bh, yi + hi) - ny
+            x, y = nx, ny
+            area += int(stats[i, cv2.CC_STAT_AREA])
+    share = bw * bh / (w * h)
+    if not FIND_MIN <= share <= FIND_MAX or area < 0.4 * bw * bh * 0.5:
+        return None
+    box = [x / w, y / h, (x + bw) / w, (y + bh) / h]
+    if box[0] < 0.01 or box[2] > 0.99:      # cut by the frame: a close-up, where the product fills the picture (the
+        return None                         # first shot's lit lid edge ran off the side, 2026-12-09)
+    return refine_box(image, box) or box

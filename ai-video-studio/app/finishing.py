@@ -354,3 +354,59 @@ def music_problems(path: Path, seconds: float, start: float = 0.0, edges: tuple 
     if high < MUSIC_DULL:
         out.append(f"it sounds muffled: almost nothing above 2 kHz ({high:.0f} dB; a crisp ad track is about -18 dB).")
     return out
+
+
+CARD_SECONDS = 2.4       # the closing logo: long enough to read, short enough not to drag
+CARD_INK = (222, 222, 226)   # the logo in light silver on black (BGR)
+
+
+def reveal_card(logo: Path, w: int, h: int, seconds: float, out: Path, fps: int = 24) -> None:
+    """The closing logo on black, revealed by a key light coming in with a glint running over the letters, as the
+    shots before it were. The storyboard films ended on the last product shot, with no brand at all (2026-12-09)."""
+    import cv2
+    from .providers import still
+    im = cv2.imread(str(logo), cv2.IMREAD_UNCHANGED)
+    if im is None:
+        raise RuntimeError("Can't read the logo.")
+    if im.ndim == 3 and im.shape[2] == 4 and im[..., 3].min() < 250:
+        ink = im[..., 3].astype(np.float32) / 255                   # a logo with transparency: its own shape
+    else:                                                          # dark letters on a light ground (or the reverse)
+        g = cv2.cvtColor(im[..., :3] if im.ndim == 3 else cv2.cvtColor(im, cv2.COLOR_GRAY2BGR), cv2.COLOR_BGR2GRAY)
+        g = g.astype(np.float32) / 255
+        ink = 1 - g if float(np.median(g)) > 0.5 else g
+    ys, xs = np.nonzero(ink > 0.2)
+    if not len(xs):
+        raise RuntimeError("The logo is empty.")
+    ink = ink[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+    lw = int(w * 0.62)
+    lh = max(1, int(ink.shape[0] * lw / ink.shape[1]))
+    if lh > h * 0.3:
+        lh = int(h * 0.3)
+        lw = int(ink.shape[1] * lh / ink.shape[0])
+    ink = cv2.resize(ink, (lw, lh), interpolation=cv2.INTER_AREA)
+    canvas = np.zeros((h, w), np.float32)
+    x0, y0 = (w - lw) // 2, int(h * 0.46 - lh / 2)
+    canvas[y0:y0 + lh, x0:x0 + lw] = np.clip(ink, 0, 1)
+    color = np.array(CARD_INK, np.float32)
+    n = max(2, round(seconds * fps))
+    enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}", "-r", str(fps),
+                            "-i", "-", "-c:v", "libx264", "-crf", "17", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out)],
+                           stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        for i in range(n):
+            t = i / (n - 1)
+            light = still._sweep(w, h, min(1.0, t * 1.6), seconds)    # the light comes in, then the whole logo is lit
+            settle = min(1.0, max(0.0, (t - 0.35) / 0.4))
+            light = light + (1 - light) * settle * settle
+            glint = still._glint(w, h, t) * still.GLINT
+            fade = min(1.0, i / (fps * 0.4))
+            lit = canvas * fade
+            fr = lit[..., None] * color * light[..., None]
+            fr = 255 - (255 - fr) * (1 - (lit * glint)[..., None])
+            enc.stdin.write(fr.clip(0, 255).astype(np.uint8).tobytes())
+    finally:
+        enc.stdin.close()
+        err = enc.stderr.read().decode(errors="replace")
+        enc.wait()
+    if enc.returncode:
+        raise RuntimeError(f"Making the logo card failed: {err[-300:]}")

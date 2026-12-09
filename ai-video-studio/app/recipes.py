@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 import tempfile
 from pathlib import Path
 
-from . import aplus, assets, beats, finishing, router, direction, sfx, locate, media, motion_stats, perf, reframe, voice, lessons, listing, products, regions, review, social, store, metrics
+from . import aplus, assets, beats, depth, finishing, router, direction, sfx, locate, media, motion_stats, perf, reframe, voice, lessons, listing, products, regions, review, social, store, metrics
 from .config import OUTPUTS
 from .providers.audio import DUB_LANGS
 
@@ -797,6 +797,10 @@ def auto_mark(asset_id: str, product_photo: str, name: str, use_claude: bool) ->
     if r["sure"]:
         review.mark_box(asset_id, r["box"], by="auto-local")
         return {"by": "auto-local", "why": r["why"]}
+    b = depth.find_in_studio(scene)      # dark studio stills: the nearest lit object (photo matching found none)
+    if b:
+        review.mark_box(asset_id, list(b), by="auto-local")
+        return {"by": "auto-local", "why": "Found as the nearest lit object in a dark studio. Check it, and correct it if it's off."}
     if use_claude and review.available():
         b = review.locate(scene, Path(assets.get(product_photo)["path"]), name)
         if b:
@@ -1109,13 +1113,47 @@ async def assemble(rid: str) -> dict:
     # cuts, not dissolves: a dissolve between two similar frames reads as a mistake (2026-12-08)
     lengths = f.get("shot_lengths")           # copied from an ad's structure: each shot as long as there
     lengths = [float(x) for x in lengths][:len(shots)] if isinstance(lengths, list) and lengths else None
-    j = await ACT["sequence"]([sh["video"] for sh in shots], fmt, FILM_CUT, f.get("project_code", ""), lengths=lengths,
-                              fades=_shot_fades(f))
+    card = await asyncio.to_thread(_end_card, f, fmt)
+    ids, lens, fades = _with_card(f, [sh["video"] for sh in shots], lengths, card)
+    j = await ACT["sequence"](ids, fmt, FILM_CUT, f.get("project_code", ""), lengths=lens, fades=fades)
     with _run_lock(rid):
         run = get_run(rid)
         run["fields"]["_film"] = j["id"]
+        run["fields"]["_end_card"] = card
         _save(run)
     return get_run(rid)
+
+
+def _end_card(f: dict, fmt: str) -> str | None:
+    """A closing logo clip (a local job) when the brand kit has a logo and the run doesn't turn it off. Storyboard
+    films ended on the last product shot with no brand at all (2026-12-09)."""
+    if f.get("end_card") is False:
+        return None
+    brand, logo = ACT["brand"]()
+    if not logo:
+        return None
+    w, h = finishing.FORMATS.get(fmt, (1080, 1920))
+    job = store.create_job(task_type="end_card", provider="local", model="studio", params={"prompt": "Closing logo"},
+                           inputs={}, project_code=f.get("project_code") or None)
+    out = OUTPUTS / f"{job['id']}.mp4"
+    try:
+        finishing.reveal_card(Path(logo), w, h, finishing.CARD_SECONDS, out)
+    except Exception as e:  # noqa: BLE001 - a film without its card is still a film
+        store.update_job(job["id"], status="failed", error=str(e)[:300])
+        return None
+    store.update_job(job["id"], status="succeeded", progress=1, output_path=out.name, est_seconds=finishing.CARD_SECONDS)
+    return job["id"]
+
+
+def _with_card(f: dict, ids: list, lengths: list | None, card: str | None) -> tuple[list, list | None, list | None]:
+    """The clips to join with the closing logo last: it rises out of black, and gets its own length."""
+    fades = _shot_fades(f)
+    if not card:
+        return ids, lengths, fades
+    n = len(ids)
+    lens = (list(lengths) + [0.0] * n)[:n] if lengths else [0.0] * n
+    lens = [x if x else 99.0 for x in lens] + [finishing.CARD_SECONDS]
+    return ids + [card], lens, (list(fades or [""] * n) + [""] * n)[:n] + ["in"]
 
 
 # ---------------------------------------------------------------- voiceover, music, captions, level
@@ -1194,6 +1232,8 @@ def _film_path(run: dict, lengths: list[float] | None = None) -> list | None:
             secs = min(secs, lengths[n])
         tr = [x for x in (_clip_track(j) or []) if x.get("t", 0) < secs]
         clips.append({"seconds": secs, "track": tr})
+    if run["fields"].get("_end_card"):
+        clips.append({"seconds": finishing.CARD_SECONDS, "track": []})
     return reframe.film_path(clips, FILM_CUT)
 
 
@@ -1235,6 +1275,8 @@ def _film_segments(run: dict, lengths: list[float] | None = None) -> list[tuple[
             secs = min(secs, lengths[len(out)])
         out.append((t, t + secs, direction.shot_size(sh["text"]) or "medium"))
         t += max(0.0, secs - FILM_CUT)
+    if run["fields"].get("_end_card"):       # the closing logo: shown whole in every shape
+        out.append((t, t + finishing.CARD_SECONDS, "detail"))
     return out
 
 
@@ -1555,8 +1597,8 @@ async def _cut_on_beat(run: dict, film: dict, music_job: dict, music_from: float
     if not bpm or all(abs(a - b) < 0.05 for a, b in zip(lens, new)):
         return film, None, ("The music has no steady beat, so the cuts stay where they were." if not bpm else None)
     fmt = {"Vertical 9:16": "9:16", "Square 1:1": "1:1", "Wide 16:9": "16:9"}.get(run["fields"].get("ratio") or "Vertical 9:16", "9:16")
-    j = await ACT["sequence"]([sh["video"] for sh in shots], fmt, FILM_CUT, run["fields"].get("project_code", ""), lengths=new,
-                              fades=_shot_fades(run["fields"]))
+    ids, lens2, fades = _with_card(run["fields"], [sh["video"] for sh in shots], new, run["fields"].get("_end_card"))
+    j = await ACT["sequence"](ids, fmt, FILM_CUT, run["fields"].get("project_code", ""), lengths=lens2, fades=fades)
     cut = sum(a - b for a, b in zip(lens, new))
     return j, new, f"Cuts moved onto the music's beat ({bpm:.0f} BPM): the shots are {cut:.1f} s shorter in all."
 

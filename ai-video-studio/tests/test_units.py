@@ -1177,3 +1177,64 @@ def test_the_films_music_starts_at_the_tracks_steadiest_stretch(tmp_path):
                                                               "start": 0, "offset": off}], False)
     head = finishing._mono(tmp_path / "o.mp4")[:22050]
     assert float(np.sqrt(np.mean(head[5000:] ** 2))) > 0.02             # music from the first second, not a rise
+
+
+def _studio_still(path, product=(260, 560, 820, 1180), floor=True, bright=False):
+    """A dark studio still: a lit grey box with a chrome latch on black, and a lit strip of floor along the bottom."""
+    import cv2
+    rng = np.random.default_rng(2)
+    img = np.full((1920, 1080, 3), 200 if bright else 12, np.uint8)
+    if floor:
+        img[1400:] = 70                                                  # the floor, lit, from side to side
+    x0, y0, x1, y1 = product
+    suede = cv2.resize(rng.integers(120, 160, (20, 20)).astype(np.uint8), (x1 - x0, y1 - y0), interpolation=cv2.INTER_CUBIC)
+    img[y0:y1, x0:x1] = suede[..., None]
+    lx, ly = (x0 + x1) // 2, y0 + 120                                    # the latch: bright and dark bands, like chrome
+    for k in range(20):
+        img[ly + k * 6: ly + k * 6 + 6, lx - 50:lx + 50] = 250 if k % 2 == 0 else 25
+    cv2.imwrite(str(path), img)
+    return path
+
+
+def test_the_product_is_found_in_a_dark_studio_still_and_not_the_floor(tmp_path):
+    """Matching against the product photo found nothing in all 7 dark-studio stills; the first try at a fallback
+    took the hero shot's lit floor for the product (2026-12-09)."""
+    from app import depth
+    b = depth.find_in_studio(_studio_still(tmp_path / "s.png"))
+    assert b, "no box"
+    assert abs(b[0] - 260 / 1080) < 0.06 and abs(b[2] - 820 / 1080) < 0.06 and b[3] < 1400 / 1920, b
+    assert depth.find_in_studio(_studio_still(tmp_path / "b.png", bright=True)) is None      # not a dark studio
+    assert depth.find_in_studio(_studio_still(tmp_path / "c.png", product=(0, 300, 1080, 1500), floor=False)) is None
+
+
+def test_polished_metal_glints_as_the_light_passes_and_suede_does_not(tmp_path):
+    """Darkening a still dulled its chrome to paint; the first metal mask lit suede seams and box outlines too."""
+    import cv2
+    from app.providers import still
+    img = cv2.imread(str(_studio_still(tmp_path / "s.png")))
+    m = still.metal_mask(img)
+    assert m[690:780, 500:580].mean() > 0.5                              # the latch
+    assert m[900:1150, 300:780].mean() < 0.02 and m[540:580, 300:400].mean() < 0.05   # suede, the box's top edge
+    u = (540 * 0.8 + 735 * 0.6) / (1080 * 0.8 + 1920 * 0.6)              # when the glint is over the latch
+    t = (u + 0.1) / 1.2
+    lit = [still._grade(img, x, True, True, 2.0)[690:780, 500:580].astype(float).mean() for x in (t, min(1.0, t + 0.45))]
+    assert lit[0] > lit[1] + 15, lit
+
+
+def test_a_film_ends_on_the_brand_logo_revealed_by_light(tmp_path):
+    """Storyboard films ended on the last product shot with no brand at all (2026-12-09)."""
+    import cv2
+    from app import finishing, media
+    logo = np.full((120, 600, 3), 255, np.uint8)
+    cv2.putText(logo, "THORNE", (20, 90), cv2.FONT_HERSHEY_SIMPLEX, 3, (20, 20, 20), 8)
+    cv2.imwrite(str(tmp_path / "logo.png"), logo)
+    finishing.reveal_card(tmp_path / "logo.png", 540, 960, 2.0, tmp_path / "c.mp4")
+    assert abs(media.probe(tmp_path / "c.mp4")["seconds"] - 2.0) < 0.1
+    cap = cv2.VideoCapture(str(tmp_path / "c.mp4"))
+    frames = []
+    while True:
+        ok, f = cap.read()
+        if not ok:
+            break
+        frames.append(f)
+    assert frames[0].mean() < 2 and frames[-1].max() > 180 and frames[-1].mean() < 60   # light letters on black

@@ -173,11 +173,52 @@ def _sweep(ow: int, oh: int, t: float, seconds: float = 2.0) -> np.ndarray:
     return SWEEP_AMBIENT + (1 - SWEEP_AMBIENT) * np.exp(-((u - c) / SWEEP_WIDTH) ** 2)
 
 
+GLINT = 0.85             # how bright a glint on polished metal gets as the light passes over it
+METAL_WHITE = 205        # a highlight on polished metal is near white ...
+METAL_RANGE = 130        # ... with a deep reflection within a few pixels
+GLINT_WIDTH = 0.06       # the glint's width (share of the diagonal): far narrower than the key light
+
+
+def metal_mask(fr: np.ndarray) -> np.ndarray:
+    """Where the picture is polished metal (0-1): colourless, bright and sharp-edged, unlike soft suede or a matte
+    wall. Darkening a still dulled its chrome to what read as paint (2026-12-09)."""
+    hsv = cv2.cvtColor(fr, cv2.COLOR_BGR2HSV)
+    v = hsv[..., 2]
+    k = np.ones((7, 7), np.uint8)
+    hi, lo = cv2.dilate(v, k), cv2.erode(v, k)
+    # a mirror finish puts near-white highlights right beside deep reflections; a suede seam or a box's outline on
+    # black has an edge but no near-white (they lit up like chrome at first, 2026-12-09)
+    seed = ((hsv[..., 1] < 50) & (hi >= METAL_WHITE) & ((hi.astype(np.int16) - lo) > METAL_RANGE)).astype(np.uint8)
+    if seed.sum() < 20:
+        return np.zeros(v.shape, np.float32)
+    # hardware is one cluster of highlights; stray specks along a lit seam are not metal (they flashed, 2026-12-09)
+    reach = max(15, min(v.shape) // 25)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(cv2.dilate(seed, np.ones((reach, reach), np.uint8)))
+    if n > 1:
+        big = st[1:, cv2.CC_STAT_AREA].max()
+        hh, ww = v.shape
+        inside = lambda i: (st[i, 0] > 0 and st[i, 1] > 0 and st[i, 0] + st[i, 2] < ww and st[i, 1] + st[i, 3] < hh)
+        keep = np.isin(lab, [i for i in range(1, n) if st[i, cv2.CC_STAT_AREA] >= 0.5 * big and inside(i)])
+        seed = seed * keep
+    m = cv2.dilate(seed, np.ones((9, 9), np.uint8)).astype(np.float32) * (v > 60)
+    return cv2.GaussianBlur(m.astype(np.float32), (0, 0), 2)
+
+
+def _glint(ow: int, oh: int, t: float) -> np.ndarray:
+    """A narrow streak of light crossing the frame once over the shot, the way a highlight runs over chrome."""
+    yy, xx = np.mgrid[0:oh, 0:ow].astype(np.float32)
+    u = (xx * 0.8 + yy * 0.6) / (ow * 0.8 + oh * 0.6)
+    return np.exp(-((u - (-0.1 + 1.2 * t)) / GLINT_WIDTH) ** 2)
+
+
 def _grade(fr: np.ndarray, t: float, light: bool, sweep: bool, seconds: float = 2.0) -> np.ndarray:
-    """The clip's light at time t (0-1): the soft window band, or with sweep a key light coming in."""
+    """The clip's light at time t (0-1): the soft window band, or with sweep a key light coming in and a glint
+    running over the polished metal."""
     oh, ow = fr.shape[:2]
     if sweep:
-        return (fr.astype(np.float32) * _sweep(ow, oh, t, seconds)[..., None]).clip(0, 255).astype(np.uint8)
+        out = fr.astype(np.float32) * _sweep(ow, oh, t, seconds)[..., None]
+        g = (metal_mask(fr) * _glint(ow, oh, t) * GLINT)[..., None]
+        return (255 - (255 - out) * (1 - g)).clip(0, 255).astype(np.uint8)          # screen: highlights, not paint
     if light:
         band = _light(ow, oh, t)[..., None] * LIGHT
         return (255 - (255 - fr.astype(np.float32)) * (1 - band)).clip(0, 255).astype(np.uint8)   # screen blend

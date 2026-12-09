@@ -544,6 +544,19 @@ def test_an_ads_light_and_lengths_reach_the_free_clips_and_the_film(client, phot
     cap.set(cv2.CAP_PROP_POS_FRAMES, 14)
     ok2, mid = cap.read()
     assert ok and ok2 and first.mean() < 0.3 * mid.mean()                # the first shot rises out of black
+    # with a logo in the brand kit, the film ends on it (storyboard films had no brand at all, 2026-12-09)
+    from app import finishing, media
+    logo = np.full((100, 500, 3), 255, np.uint8)
+    cv2.putText(logo, "BRAND", (20, 75), cv2.FONT_HERSHEY_SIMPLEX, 2.5, (20, 20, 20), 6)
+    lp = path.parent / "test_logo.png"
+    cv2.imwrite(str(lp), logo)
+    brand0 = recipes.ACT["brand"]
+    monkeypatch.setitem(recipes.ACT, "brand", lambda: (brand0()[0], lp))
+    assert client.post(f"/api/runs/{rid}/assemble").status_code == 200
+    run = client.get(f"/api/runs/{rid}").json()
+    assert run["fields"].get("_end_card")
+    film2 = recipes.OUTPUTS / store.get_job(run["fields"]["_film"])["output_path"]
+    assert abs(media.probe(film2)["seconds"] - (1.2 + 2.5 + finishing.CARD_SECONDS)) < 0.25
 
 
 def test_finished_film_gets_voice_said_right_music_level_and_captions(client, photos):
