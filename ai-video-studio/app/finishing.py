@@ -162,8 +162,10 @@ def last_frame(src: Path, out: Path) -> None:
     _run(FF + ["-sseof", "-0.15", "-i", str(src), "-frames:v", "1", "-q:v", "2", str(out)], "Last frame")
 
 
-FADE_IN_MAX = 0.6       # seconds a shot takes to rise out of black (the watch ad's took about half a second)
-FADE_OUT_MAX = 0.5
+# a shot rises out of black and is cut soon after it falls: the watch ad fell to black in 0-0.33 s; ours took
+# 0.5-0.75 s, so every shot came on and went off like a pulse (2026-12-09)
+FADE_IN_MAX = 0.35      # seconds a shot takes to rise out of black (the light coming in does the rest)
+FADE_OUT_MAX = 0.18
 
 
 def sequence(clips: list[Path], out: Path, size: tuple[int, int], crossfade: float,
@@ -186,9 +188,9 @@ def sequence(clips: list[Path], out: Path, size: tuple[int, int], crossfade: flo
         fd = (fades or [])[i] if i < len(fades or []) else ""
         fx = ""
         if fd in ("in", "both"):
-            fx += f",fade=t=in:st=0:d={min(FADE_IN_MAX, durs[i] * 0.45):.3f}"
+            fx += f",fade=t=in:st=0:d={min(FADE_IN_MAX, durs[i] * 0.3):.3f}"
         if fd in ("out", "both"):
-            d_out = min(FADE_OUT_MAX, durs[i] * 0.35)
+            d_out = min(FADE_OUT_MAX, durs[i] * 0.15)
             fx += f",fade=t=out:st={max(0.0, durs[i] - d_out):.3f}:d={d_out:.3f}"
         fc.append(f"[t{i}]trim=0:{durs[i]:.3f},setpts=PTS-STARTPTS{fx}[v{i}]")
         vlabels.append(f"v{i}")

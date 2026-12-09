@@ -154,24 +154,30 @@ STRETCH = 4.0            # the shift is smoothed over this many times its size, 
 LIGHT = 0.10             # strength of the soft band of light that passes over the picture
 
 
-SWEEP_AMBIENT = 0.28     # a sweeping key light: what the rest of the picture keeps while the light is elsewhere
-SWEEP_WIDTH = 0.30       # the lit band's width, as a share of the frame's diagonal
+SWEEP_AMBIENT = 0.30     # a key light coming in: what the rest of the picture keeps while the light is elsewhere
+SWEEP_WIDTH = 0.38       # the lit band's width, as a share of the frame's diagonal
+SWEEP_REST = 0.6         # where the light comes to rest at the shot's end (share of the diagonal: on the product)
+SWEEP_SPEED = 0.4        # how far it travels per second at most: crossing the whole frame in each 1.1 s shot came
+                         # and went like a flash and read as cheap (2026-12-09); the watch ad's light builds slowly
 
 
-def _sweep(ow: int, oh: int, t: float) -> np.ndarray:
-    """A hard key light crossing the frame once: the picture lights up where it passes. The watch ad this copies
-    revealed every shot with a moving light out of black; our stills held one even light (2026-12-09)."""
+def _sweep(ow: int, oh: int, t: float, seconds: float = 2.0) -> np.ndarray:
+    """A key light moving in and coming to rest on the product: the picture brightens where it arrives and stays lit
+    to the cut. The watch ad this copies revealed every shot this way; a light crossing and leaving each shot pulsed
+    on and off (2026-12-09)."""
     yy, xx = np.mgrid[0:oh, 0:ow].astype(np.float32)
     u = (xx * 0.8 + yy * 0.6) / (ow * 0.8 + oh * 0.6)
-    c = -0.2 + 1.4 * t
+    travel = min(0.9, SWEEP_SPEED * max(0.3, seconds))
+    e = 1 - (1 - t) ** 2                                       # eases to a stop
+    c = SWEEP_REST - travel * (1 - e)
     return SWEEP_AMBIENT + (1 - SWEEP_AMBIENT) * np.exp(-((u - c) / SWEEP_WIDTH) ** 2)
 
 
-def _grade(fr: np.ndarray, t: float, light: bool, sweep: bool) -> np.ndarray:
-    """The clip's light at time t (0-1): the soft window band, or with sweep a key light crossing the picture."""
+def _grade(fr: np.ndarray, t: float, light: bool, sweep: bool, seconds: float = 2.0) -> np.ndarray:
+    """The clip's light at time t (0-1): the soft window band, or with sweep a key light coming in."""
     oh, ow = fr.shape[:2]
     if sweep:
-        return (fr.astype(np.float32) * _sweep(ow, oh, t)[..., None]).clip(0, 255).astype(np.uint8)
+        return (fr.astype(np.float32) * _sweep(ow, oh, t, seconds)[..., None]).clip(0, 255).astype(np.uint8)
     if light:
         band = _light(ow, oh, t)[..., None] * LIGHT
         return (255 - (255 - fr.astype(np.float32)) * (1 - band)).clip(0, 255).astype(np.uint8)   # screen blend
@@ -287,7 +293,7 @@ def render(image: Path, out: Path, ratio: str, seconds: float, camera: str, box=
                 fg = cv2.remap(img, sx, sy, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)          # the camera move only
                 a = cv2.remap(alpha, sx, sy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)[..., None]
                 fr = (fg * a + bg * (1 - a)).astype(np.uint8)
-            fr = _grade(fr, t, light, sweep)
+            fr = _grade(fr, t, light, sweep, seconds)
             enc.stdin.write(fr.tobytes())
     finally:
         enc.stdin.close()
@@ -320,7 +326,7 @@ def product_drift(clip: Path, image: Path, ratio: str, seconds: float, camera: s
         ref = cv2.warpAffine(img, np.float32([[s, 0, ow / 2 - cx * s], [0, s, oh / 2 - cy * s]]), (ow, oh), flags=cv2.INTER_CUBIC,
                              borderMode=cv2.BORDER_REFLECT)
         # the same light as the clip, or the light moving reads as the product moving
-        ref = _grade(ref, i / max(1, n - 1), light, sweep)
+        ref = _grade(ref, i / max(1, n - 1), light, sweep, seconds)
         a, b = (cv2.cvtColor(cv2.resize(x, (ow // 2, oh // 2)), cv2.COLOR_BGR2GRAY) for x in (ref, f))
         fl = cv2.calcOpticalFlowFarneback(a, b, None, 0.5, 3, 15, 3, 5, 1.2, 0)
         x0, y0 = int((box[0] * w - cx) * s / 2 + ow / 4) + 4, int((box[1] * h - cy) * s / 2 + oh / 4) + 4

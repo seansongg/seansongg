@@ -1014,7 +1014,9 @@ def test_a_film_can_rise_out_of_and_fall_into_black_per_shot(tmp_path):
             break
         lum.append(float(f.mean()))
     assert abs(secs - 2.4) < 0.05
-    assert lum[0] < 40 and lum[14] > 200 and lum[27] < 60 and min(lum[30:]) > 200, [round(x) for x in lum]
+    assert lum[0] < 40 and lum[14] > 200 and lum[28] < 80 and min(lum[30:]) > 200, [round(x) for x in lum]
+    # it falls to black only at the very end, as the ad did (0-0.33 s); ours took 0.5-0.75 s and pulsed (2026-12-09)
+    assert lum[23] > 200, [round(x) for x in lum]
 
 
 def test_a_free_move_fits_the_length_used_and_can_sweep_light_across(tmp_path):
@@ -1037,8 +1039,11 @@ def test_a_free_move_fits_the_length_used_and_can_sweep_light_across(tmp_path):
         frames.append(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY).astype(np.float32))
     top = [float(f[:300].mean()) for f in frames]
     bottom = [float(f[-300:].mean()) for f in frames]
-    assert max(top) > 1.8 * min(top) and max(bottom) > 1.8 * min(bottom)     # each part lights up and darkens again
-    assert int(np.argmax(top)) < int(np.argmax(bottom))                       # the light travels from top to bottom
+    assert max(bottom) > 1.5 * min(bottom)                                    # the light moves across the picture
+    assert int(np.argmax(top)) < int(np.argmax(bottom))                       # from top to bottom
+    # and comes to rest instead of crossing and leaving: one that left every 1.1 s shot read as a cheap flash
+    whole = [float(f.mean()) for f in frames]
+    assert whole[-1] >= 0.9 * max(whole), [round(x) for x in whole]
 
 
 def test_a_screen_recordings_player_and_end_screens_can_be_left_out(tmp_path):
