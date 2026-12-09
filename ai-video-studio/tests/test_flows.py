@@ -721,6 +721,8 @@ def test_any_video_can_be_finished_and_two_voices_never_stack(client, photos):
     fin = wait_until(lambda: (lambda x: x["finished"] if (x.get("finished") or {}).get("status") in ("done", "failed") else None)(
         client.get(f"/api/jobs/{clip}/finish").json()), 120)
     assert fin["status"] == "done" and store.get_job(clip)["inputs"]["finish"]["original"] == 0.3
+    # a music-only film remixes for free too (it was refused for having no voiceover, 2026-12-09)
+    assert client.post(f"/api/jobs/{clip}/finish/tune", json={"tone": {}}).status_code == 200
 
 
 

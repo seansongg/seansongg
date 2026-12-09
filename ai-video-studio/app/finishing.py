@@ -268,8 +268,13 @@ def mix(video: Path, out: Path, original: float, layers: list[dict], duck: bool)
     voice_label = None
     for i, l in enumerate(layers, 1):
         delay = int(max(0.0, float(l.get("start") or 0)) * 1000)
-        chain = f"[{i}:a]aresample=48000,atrim=0:{dur:.3f},adelay={delay}|{delay},volume={float(l.get('volume', 1)):.2f}"
+        off = max(0.0, float(l.get("offset") or 0))
+        chain = (f"[{i}:a]aresample=48000,atrim={off:.3f}:{off + dur:.3f},asetpts=PTS-STARTPTS,adelay={delay}|{delay},"
+                 f"volume={float(l.get('volume', 1)):.2f}")
         if l["kind"] == "music":
+            # music rose out of silence for 5 s and faded from 12 s whatever its brief said (2026-12-09): it is
+            # evened out over time, enters softly where it was cut in, and fades at the film's end
+            chain += ",dynaudnorm=f=200:g=11:m=6" + (",afade=t=in:d=0.4" if off > 0 else "")
             chain += f",afade=t=out:st={max(0.0, dur - 1.5):.3f}:d=1.5"
         if l["kind"] == "voice" and duck and any(x["kind"] == "music" for x in layers):
             fc.append(chain + f",asplit=2[v{i}][vk{i}]")
@@ -300,17 +305,36 @@ MUSIC_DIP = 12.0        # dB below the track's usual level: a stretch this quiet
 MUSIC_DULL = -25.0      # dB: share of energy above 2 kHz under this sounds muffled (a good ad track: about -18)
 
 
-def music_problems(path: Path, seconds: float) -> list[str]:
+def music_window(path: Path, seconds: float) -> float:
+    """Where in a track the film's music starts: the stretch as long as the film whose quietest moments are loudest
+    (seconds from its start). A 16 s track spent 5 s rising out of silence and its last 4 s fading (2026-12-09)."""
+    x = _mono(path)
+    sr = 22050
+    step = sr // 4
+    rms = np.array([20 * np.log10(np.sqrt(np.mean(x[i:i + step] ** 2)) + 1e-9) for i in range(0, max(1, len(x) - step + 1), step)])
+    n = max(1, int(round(seconds * 4)))
+    if rms.size <= n:
+        return 0.0
+    scores = [float(np.percentile(rms[k:k + n], 10)) for k in range(0, rms.size - n + 1)]
+    return round(int(np.argmax(scores)) / 4, 2)
+
+
+def _mono(path: Path) -> np.ndarray:
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-ac", "1", "-ar", "22050", "-f", "f32le", "-"],
+                         capture_output=True, timeout=120).stdout
+    return np.frombuffer(raw, np.float32)
+
+
+def music_problems(path: Path, seconds: float, start: float = 0.0) -> list[str]:
     """What is wrong with a music track for a film this long, in words; [] when it is fine. A 12 s track came back as
     a quiet drone with one hit, no top end, fading to silence 2.5 s before the film ended, and nothing noticed
     until the user called it bad (2026-12-09)."""
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-ac", "1", "-ar", "22050", "-f", "f32le", "-"],
-                         capture_output=True, timeout=120).stdout
-    x = np.frombuffer(raw, np.float32)
+    x = _mono(path)
     sr, out = 22050, []
     if x.size < sr:
         return ["the track is empty or too short."]
-    use = x[:int(sr * max(1.0, seconds))]
+    use = x[int(sr * start):int(sr * (start + max(1.0, seconds)))]
+    x = x[int(sr * start):]
     win = sr // 2
     rms = np.array([20 * np.log10(np.sqrt(np.mean(use[i:i + win] ** 2)) + 1e-9) for i in range(0, len(use) - win + 1, win)])
     if len(x) < sr * (seconds - 0.25):

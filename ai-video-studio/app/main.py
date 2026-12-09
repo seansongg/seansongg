@@ -165,6 +165,7 @@ class MixLayer(BaseModel):
     kind: str = Field(pattern="^(voice|music|sfx)$")
     volume: float = Field(1.0, ge=0, le=2)
     start: float = Field(0, ge=0)
+    offset: float = Field(0, ge=0, le=600)   # seconds into the sound to start from (music: its steadiest part)
 
 
 class MixReq(BaseModel):

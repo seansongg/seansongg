@@ -1393,7 +1393,8 @@ async def finish_film(rid: str, script: str, voice_name: str, music: bool, capti
 
 async def _finish_one(film: dict, it: dict, vjob: dict | None, mjob: dict | None, captions: bool,
                       shapes: list[str] | None = None, path: list | None = None, original: float = 0.0,
-                      segments: list | None = None, tone: dict | None = None, extra: list | None = None) -> dict:
+                      segments: list | None = None, tone: dict | None = None, extra: list | None = None,
+                      music_from: float = 0.0) -> dict:
     lead = 0.4
     layers = []
     if vjob:
@@ -1405,7 +1406,8 @@ async def _finish_one(film: dict, it: dict, vjob: dict | None, mjob: dict | None
         layers.append({"asset": vid, "kind": "voice", "volume": 1.0, "start": lead})
     if mjob:
         under = (tone or {}).get("music", 0.35)
-        layers.append({"asset": mjob["inputs"]["result_asset"]["id"], "kind": "music", "volume": under if vjob else 0.8})
+        layers.append({"asset": mjob["inputs"]["result_asset"]["id"], "kind": "music", "volume": under if vjob else 0.8,
+                       "offset": music_from})
     layers += extra or []
     mix = await ACT["mix"](film["id"], layers, original)
     level_out = OUTPUTS / f"{mix['id']}_level.mp4"
@@ -1470,9 +1472,13 @@ async def _finish_film(rid: str, kind: str = "run") -> None:
             return fail("The " + " and ".join(k.replace("voice:main", "voice").replace("voice:", "voice in ") for k in bad)
                         + " didn't come through; nothing was changed.")
         film = _target_film(kind, rid)
-        lengths, beat_note = None, None
+        lengths, beat_note, music_from = None, None, 0.0
+        if js.get("music"):             # the steadiest stretch of the track, not its rise and fade
+            mp = Path(assets.get(js["music"]["inputs"]["result_asset"]["id"])["path"])
+            music_from = await asyncio.to_thread(finishing.music_window, mp,
+                                                 media.probe(OUTPUTS / film["output_path"]).get("seconds") or 0)
         if kind == "run" and get_run(rid)["recipe"] == "storyboard_film" and js.get("music") and fin.get("beat_cuts", True):
-            film, lengths, beat_note = await _cut_on_beat(get_run(rid), film, js["music"])
+            film, lengths, beat_note = await _cut_on_beat(get_run(rid), film, js["music"], music_from)
         extra = []
         for c in _sfx_cues(rid, kind, lengths) if fin.get("effects") else []:
             sj = js.get(fin["effects"].get(c["prompt"], ""))
@@ -1487,7 +1493,7 @@ async def _finish_film(rid: str, kind: str = "run") -> None:
         for it in fin["items"]:
             outs[it["key"]] = await _finish_one(film, it, js.get("voice:" + it["key"]), js.get("music"), fin["captions"],
                                                 fin.get("shapes"), path, fin.get("original", 0.0), segments, fin.get("tone"),
-                                                extra)
+                                                extra, music_from)
         main = outs.get("main") or next(iter(outs.values()))
         if beat_note:
             for o in outs.values():
@@ -1495,7 +1501,7 @@ async def _finish_film(rid: str, kind: str = "run") -> None:
         if js.get("music"):             # the music is listened to before it is called done
             mp = Path(assets.get(js["music"]["inputs"]["result_asset"]["id"])["path"])
             secs = media.probe(OUTPUTS / film["output_path"]).get("seconds") or 0
-            for why in await asyncio.to_thread(finishing.music_problems, mp, secs):
+            for why in await asyncio.to_thread(finishing.music_problems, mp, secs, music_from):
                 for o in outs.values():
                     o["checks"].insert(0, {"level": "warn", "text": "Music: " + why})
         _set_target_state(kind, rid, lambda d: d[key].update(status="done", out=outs, mix=main["mix"], file=main["file"],
@@ -1511,8 +1517,8 @@ async def retune(rid: str, tone: dict, kind: str = "run") -> dict:
     fin = _target_state(kind, rid)
     if not fin or fin.get("status") != "done":
         raise ValueError("Finish the film first; tuning reuses its voice and music.")
-    if not any(k.startswith("voice:") for k in fin.get("jobs") or {}):
-        raise ValueError("This film has no voiceover to tune.")
+    if not any(k.startswith("voice:") or k == "music" for k in fin.get("jobs") or {}):
+        raise ValueError("This film has no voiceover or music to tune.")       # a music-only film remixes too
     key = "_finish" if kind == "run" else "finish"
     _set_target_state(kind, rid, lambda d: d[key].update(status="running", tone=voice.tune_settings(tone), error=None))
     t = asyncio.create_task(_finish_film(rid, kind))
@@ -1532,7 +1538,7 @@ def tune_preview(rid: str, tone: dict, kind: str = "run", seconds: float = 6.0) 
     return f"/files/outputs/{out.name}"
 
 
-async def _cut_on_beat(run: dict, film: dict, music_job: dict) -> tuple[dict, list | None, str | None]:
+async def _cut_on_beat(run: dict, film: dict, music_job: dict, music_from: float = 0.0) -> tuple[dict, list | None, str | None]:
     """Join the shots again with each cut moved back onto the music's nearest beat (free). Returns the film to
     finish, the shot lengths used and a note; the joined film unchanged when the music has no steady pulse."""
     shots = run["fields"].get("_shots") or []
@@ -1541,6 +1547,7 @@ async def _cut_on_beat(run: dict, film: dict, music_job: dict) -> tuple[dict, li
         return film, None, None
     mpath = Path(assets.get(music_job["inputs"]["result_asset"]["id"])["path"])
     bt, bpm = await asyncio.to_thread(beats.beats, mpath)
+    bt = [t - music_from for t in bt if t >= music_from]        # the film's music starts this far into the track
     lens = [media.probe(OUTPUTS / j["output_path"]).get("seconds") or 0 for j in jobs]
     if _shot_lengths(run):
         lens = [min(a, b) for a, b in zip(lens, _shot_lengths(run) + [99.0] * len(lens))]

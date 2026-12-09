@@ -1154,3 +1154,21 @@ def test_music_that_goes_quiet_or_dull_inside_the_film_is_flagged(tmp_path):
     assert "no fade-out" in brief and "bright top end" in brief and "minimal" not in brief
     for b in (brief, recipes._music_brief({"look": "Bright"})):
         assert "no staccato, no repeated pulsing notes" in b.lower() and "pulse," not in b and "punchy" not in b
+
+
+def test_the_films_music_starts_at_the_tracks_steadiest_stretch(tmp_path):
+    """A 16 s track rose out of silence for 5 s and faded from 12 s whatever its brief said (2026-12-09)."""
+    import subprocess
+    from app import finishing
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "anoisesrc=d=16:c=pink:a=0.3",
+                    "-af", "afade=t=in:d=5,afade=t=out:st=12:d=4", "-ar", "44100", str(tmp_path / "m.wav")], check=True)
+    off = finishing.music_window(tmp_path / "m.wav", 6.0)
+    assert 4.5 <= off <= 6.5, off
+    assert finishing.music_problems(tmp_path / "m.wav", 6.0, off) == []
+    assert any("silent" in w for w in finishing.music_problems(tmp_path / "m.wav", 6.0, 0.0))
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=black:size=320x568:rate=24", "-t", "6",
+                    "-pix_fmt", "yuv420p", str(tmp_path / "v.mp4")], check=True)
+    finishing.mix(tmp_path / "v.mp4", tmp_path / "o.mp4", 0, [{"path": tmp_path / "m.wav", "kind": "music", "volume": 0.8,
+                                                              "start": 0, "offset": off}], False)
+    head = finishing._mono(tmp_path / "o.mp4")[:22050]
+    assert float(np.sqrt(np.mean(head[5000:] ** 2))) > 0.02             # music from the first second, not a rise

@@ -14,7 +14,8 @@ async def run_mix(parent: dict, layers: list[dict], original: float, duck: bool,
     resolved = []
     for l in layers:
         a = assets.get(l["asset"])
-        resolved.append({"path": a["path"], "kind": l["kind"], "volume": l.get("volume", 1), "start": l.get("start", 0)})
+        resolved.append({"path": a["path"], "kind": l["kind"], "volume": l.get("volume", 1), "start": l.get("start", 0),
+                         "offset": l.get("offset", 0)})
     params = {"prompt": label or ("Sound mix: " + ", ".join(l["kind"] for l in layers)),
               "layers": layers, "original": original, "duck": duck, "base": parent["id"], **(extra_params or {})}
     job = store.create_job(task_type="mix", provider="local", model="ffmpeg", params=params,
