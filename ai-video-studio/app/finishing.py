@@ -163,17 +163,21 @@ def last_frame(src: Path, out: Path) -> None:
 
 
 def sequence(clips: list[Path], out: Path, size: tuple[int, int], crossfade: float,
-             music: Path | None, keep_clip_sound: bool) -> float:
-    """Join clips (each fitted to size) with crossfades. Returns the length in seconds."""
+             music: Path | None, keep_clip_sound: bool, lengths: list[float] | None = None) -> float:
+    """Join clips (each fitted to size) with crossfades. Returns the length in seconds. With lengths, only the start
+    of each clip is used (cuts moved onto the music's beat)."""
     w, h = size
     durs = [media.probe(c).get("seconds") or 0 for c in clips]
+    if lengths:
+        durs = [min(d, l) if l else d for d, l in zip(durs, list(lengths) + [None] * len(durs))]
     xf = max(0.0, min(crossfade, *(d / 3 for d in durs))) if len(clips) > 1 else 0.0
     args = FF[:]
     for c in clips:
         args += ["-i", str(c)]
     fc, vlabels = [], []
     for i in range(len(clips)):
-        fc.append(_fit("blur", w, h, f"{i}:v", f"v{i}"))
+        fc.append(_fit("blur", w, h, f"{i}:v", f"t{i}"))
+        fc.append(f"[t{i}]trim=0:{durs[i]:.3f},setpts=PTS-STARTPTS[v{i}]")
         vlabels.append(f"v{i}")
     # chain xfades
     cur, t = vlabels[0], durs[0]
@@ -196,10 +200,12 @@ def sequence(clips: list[Path], out: Path, size: tuple[int, int], crossfade: flo
                   f"afade=t=out:st={max(0.0, total - 1.5):.3f}:d=1.5[aout]")
         amap = ["-map", "[aout]", "-c:a", "aac", "-b:a", "192k"]
     elif keep_clip_sound and all(media.probe(c).get("has_audio") for c in clips):
-        cur_a = "0:a"
+        for i in range(len(clips)):           # each clip's sound cut to the same length as its picture
+            fc.append(f"[{i}:a]atrim=0:{durs[i]:.3f},asetpts=PTS-STARTPTS[s{i}]")
+        cur_a = "s0"
         for i in range(1, len(clips)):
             na = f"a{i}"
-            fc.append(f"[{cur_a}][{i}:a]" + (f"acrossfade=d={xf}" if xf > 0 else "concat=n=2:v=0:a=1") + f"[{na}]")
+            fc.append(f"[{cur_a}][s{i}]" + (f"acrossfade=d={xf}" if xf > 0 else "concat=n=2:v=0:a=1") + f"[{na}]")
             cur_a = na
         amap = ["-map", f"[{cur_a}]", "-c:a", "aac", "-b:a", "192k"]
     args += ["-filter_complex", ";".join(fc), "-map", "[vout]", *amap, "-c:v", "libx264", "-crf", "17",

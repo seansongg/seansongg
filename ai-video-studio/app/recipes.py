@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 import tempfile
 from pathlib import Path
 
-from . import aplus, assets, direction, locate, media, motion_stats, perf, reframe, voice, lessons, listing, products, regions, review, social, store, metrics
+from . import aplus, assets, beats, direction, locate, media, motion_stats, perf, reframe, voice, lessons, listing, products, regions, review, social, store, metrics
 from .config import OUTPUTS
 from .providers.audio import DUB_LANGS
 
@@ -1067,15 +1067,19 @@ SHAPES = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080), "16:9"
 _job_lock = threading.Lock()
 
 
-def _film_path(run: dict) -> list | None:
-    """The product's path through the joined film, from each picked clip's motion check."""
+def _film_path(run: dict, lengths: list[float] | None = None) -> list | None:
+    """The product's path through the joined film, from each picked clip's motion check. With lengths (shots
+    trimmed to land on the beat), each clip's path stops where its shot does."""
     clips = []
-    for sh in run["fields"].get("_shots") or []:
+    for n, sh in enumerate(run["fields"].get("_shots") or []):
         j = store.get_job(sh.get("video")) if sh.get("video") else None
         if not j:
             return None
         secs = media.probe(OUTPUTS / j["output_path"]).get("seconds") or 0
-        clips.append({"seconds": secs, "track": _clip_track(j)})
+        if lengths and n < len(lengths):
+            secs = min(secs, lengths[n])
+        tr = [x for x in (_clip_track(j) or []) if x.get("t", 0) < secs]
+        clips.append({"seconds": secs, "track": tr})
     return reframe.film_path(clips, FILM_CUT)
 
 
@@ -1090,7 +1094,7 @@ def _clip_track(j: dict) -> list | None:
     return (j["inputs"].get("vcheck") or {}).get("track")
 
 
-def _film_segments(run: dict) -> list[tuple[float, float, str]] | None:
+def _film_segments(run: dict, lengths: list[float] | None = None) -> list[tuple[float, float, str]] | None:
     """Each shot's time in the joined film and its size (wide, close, detail...), so each shape version can treat
     shots one by one: one macro shot used to send the whole film to a blurred fill (2026-12-08)."""
     out, t = [], 0.0
@@ -1099,6 +1103,8 @@ def _film_segments(run: dict) -> list[tuple[float, float, str]] | None:
         if not j:
             return None
         secs = media.probe(OUTPUTS / j["output_path"]).get("seconds") or 0
+        if lengths and len(out) < len(lengths):
+            secs = min(secs, lengths[len(out)])
         out.append((t, t + secs, direction.shot_size(sh["text"]) or "medium"))
         t += max(0.0, secs - FILM_CUT)
     return out
@@ -1307,16 +1313,22 @@ async def _finish_film(rid: str, kind: str = "run") -> None:
             return fail("The " + " and ".join(k.replace("voice:main", "voice").replace("voice:", "voice in ") for k in bad)
                         + " didn't come through; nothing was changed.")
         film = _target_film(kind, rid)
+        lengths, beat_note = None, None
+        if kind == "run" and get_run(rid)["recipe"] == "storyboard_film" and js.get("music") and fin.get("beat_cuts", True):
+            film, lengths, beat_note = await _cut_on_beat(get_run(rid), film, js["music"])
         path, segments = None, None
         if fin.get("shapes"):
-            path = await asyncio.to_thread(_film_path, get_run(rid)) if kind == "run" else await asyncio.to_thread(_job_path, film)
+            path = await asyncio.to_thread(_film_path, get_run(rid), lengths) if kind == "run" else await asyncio.to_thread(_job_path, film)
             if kind == "run" and get_run(rid)["recipe"] == "storyboard_film":
-                segments = await asyncio.to_thread(_film_segments, get_run(rid))
+                segments = await asyncio.to_thread(_film_segments, get_run(rid), lengths)
         outs = {}
         for it in fin["items"]:
             outs[it["key"]] = await _finish_one(film, it, js.get("voice:" + it["key"]), js.get("music"), fin["captions"],
                                                 fin.get("shapes"), path, fin.get("original", 0.0), segments, fin.get("tone"))
         main = outs.get("main") or next(iter(outs.values()))
+        if beat_note:
+            for o in outs.values():
+                o["checks"].insert(0, {"level": "ok", "text": beat_note})
         _set_target_state(kind, rid, lambda d: d[key].update(status="done", out=outs, mix=main["mix"], file=main["file"],
                                                              srt=main["srt"], level=main["level"], checks=main["checks"]))
     except Exception as e:  # noqa: BLE001
@@ -1349,6 +1361,25 @@ def tune_preview(rid: str, tone: dict, kind: str = "run", seconds: float = 6.0) 
     out = OUTPUTS / f"preview_{vj['id']}_{uuid.uuid4().hex[:6]}.mp3"
     voice.tune(Path(assets.get(vj["inputs"]["result_asset"]["id"])["path"]), out, tone, seconds)
     return f"/files/outputs/{out.name}"
+
+
+async def _cut_on_beat(run: dict, film: dict, music_job: dict) -> tuple[dict, list | None, str | None]:
+    """Join the shots again with each cut moved back onto the music's nearest beat (free). Returns the film to
+    finish, the shot lengths used and a note; the joined film unchanged when the music has no steady pulse."""
+    shots = run["fields"].get("_shots") or []
+    jobs = [store.get_job(sh.get("video")) for sh in shots]
+    if not jobs or any(j is None for j in jobs):
+        return film, None, None
+    mpath = Path(assets.get(music_job["inputs"]["result_asset"]["id"])["path"])
+    bt, bpm = await asyncio.to_thread(beats.beats, mpath)
+    lens = [media.probe(OUTPUTS / j["output_path"]).get("seconds") or 0 for j in jobs]
+    new = beats.snap_cuts(lens, bt)
+    if not bpm or all(abs(a - b) < 0.05 for a, b in zip(lens, new)):
+        return film, None, ("The music has no steady beat, so the cuts stay where they were." if not bpm else None)
+    fmt = {"Vertical 9:16": "9:16", "Square 1:1": "1:1", "Wide 16:9": "16:9"}.get(run["fields"].get("ratio") or "Vertical 9:16", "9:16")
+    j = await ACT["sequence"]([sh["video"] for sh in shots], fmt, FILM_CUT, run["fields"].get("project_code", ""), lengths=new)
+    cut = sum(a - b for a, b in zip(lens, new))
+    return j, new, f"Cuts moved onto the music's beat ({bpm:.0f} BPM): the shots are {cut:.1f} s shorter in all."
 
 
 def finished_view(fin: dict | None) -> dict | None:

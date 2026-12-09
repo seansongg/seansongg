@@ -840,3 +840,34 @@ def test_the_studio_catches_its_own_broken_depth_clip(tmp_path, monkeypatch):
     monkeypatch.setattr(still, "MAX_SHIFT", 0.05)
     monkeypatch.setattr(still, "DOLLY", 0.08)
     assert "torn" in still.depth_problem(run(), 0.0)
+
+
+def test_beats_are_found_and_cuts_move_back_onto_them(tmp_path):
+    """Cuts on the beat feel edited. A whole number of frames per beat drifted 0.3 s over 15 s at 120 BPM, and beats
+    timed from the start of each window came 0.07 s early (2026-12-09)."""
+    import subprocess
+    from app import beats
+    run = lambda *a: subprocess.run(["ffmpeg", "-v", "error", "-y", *a], check=True)
+    run("-f", "lavfi", "-i", "sine=frequency=880:duration=0.05", str(tmp_path / "c.wav"))
+    run("-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", "0.45", str(tmp_path / "g.wav"))
+    (tmp_path / "l.txt").write_text("".join(f"file '{tmp_path}/c.wav'\nfile '{tmp_path}/g.wav'\n" for _ in range(30)))
+    run("-f", "concat", "-safe", "0", "-i", str(tmp_path / "l.txt"), "-ar", "44100", str(tmp_path / "k.wav"))
+    bt, bpm = beats.beats(tmp_path / "k.wav")
+    assert abs(bpm - 120) < 1.5
+    assert max(abs(x - round(x * 2) / 2) for x in bt) < 0.042           # within a frame of every click
+    new = beats.snap_cuts([5.0, 5.0, 5.0], [0.5 * k for k in range(40)])
+    assert new == [5.0, 5.0, 5.0]                                        # already on the beat
+    new = beats.snap_cuts([4.8, 4.8], [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0])
+    assert new == [4.0, 4.0]                                             # cut back onto 4.0, then end on 8.0
+    assert beats.snap_cuts([3.0], [0.0, 2.0, 4.0]) == [3.0]              # never shorter than 2.5 s
+
+
+def test_a_sequence_uses_only_the_lengths_asked_for(tmp_path):
+    import subprocess
+    from app import finishing, media
+    for n in range(2):
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x568:rate=24", "-f", "lavfi",
+                        "-i", "sine=frequency=440", "-t", "3", "-pix_fmt", "yuv420p", "-shortest", str(tmp_path / f"{n}.mp4")], check=True)
+    secs = finishing.sequence([tmp_path / "0.mp4", tmp_path / "1.mp4"], tmp_path / "o.mp4", (320, 568), 0, None, True, [2.0, 2.5])
+    m = media.probe(tmp_path / "o.mp4")
+    assert abs(secs - 4.5) < 0.05 and abs(m["seconds"] - 4.5) < 0.15

@@ -204,6 +204,7 @@ class SequenceReq(BaseModel):
     music: str | None = None          # asset id of an audio or video file
     keep_sound: bool = True
     project_code: str = ""
+    lengths: list[float] | None = None  # seconds of each clip to use (cuts moved onto the beat)
 
 
 class BrandReq(BaseModel):
@@ -857,7 +858,7 @@ async def make_sequence(req: SequenceReq):
     out = OUTPUTS / f"{job['id']}.mp4"
     try:
         secs = await asyncio.to_thread(finishing.sequence, clips, out, finishing.FORMATS[req.format],
-                                       req.crossfade, music, req.keep_sound)
+                                       req.crossfade, music, req.keep_sound, req.lengths)
     except RuntimeError as e:
         store.update_job(job["id"], status="failed", error=str(e)[:500])
         raise HTTPException(500, str(e)) from e
@@ -1177,7 +1178,8 @@ recipes.bind({
         router.choose(router.read_need(text, camera, secs, ratio, image=True, sound=sound, priority=priority), PROVIDERS),
     "video_model": lambda: pick("image_to_video").model,
     "audio": lambda kind, **kw: make_audio(AudioReq(kind=kind, **kw)),
-    "sequence": lambda ids, fmt, xf, project="": make_sequence(SequenceReq(clips=ids, format=fmt, crossfade=xf, project_code=project)),
+    "sequence": lambda ids, fmt, xf, project="", lengths=None:
+        make_sequence(SequenceReq(clips=ids, format=fmt, crossfade=xf, project_code=project, lengths=lengths)),
     "mix": lambda jid, layers, original=1.0: mix_audio(jid, MixReq(original=original, layers=[MixLayer(**l) for l in layers])),
     "deliver": lambda jid, formats: deliver(jid, DeliverReq(formats=formats)),
     "localise": lambda jid, lang, text: localise(jid, LocaliseReq(lang=lang, text=text)),

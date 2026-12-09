@@ -123,6 +123,12 @@ the product couldn't be measured apart from a box sitting on a table, so they ar
 product layer is its own outline and the table moves with the room; the pivot is the table where the product
 stands, so the box doesn't slide on it.
 
+## Cutting on the beat
+Once a storyboard film's music is made, its beats are found (spectral flux, steady pulse by autocorrelation,
+60-180 BPM; within a frame on a 120 BPM click track) and each cut is moved back onto the nearest beat within a
+second, never stretching a shot and keeping each at least 2.5 s; the shots are joined again and finished from
+that. Music without a steady pulse leaves the cuts alone and says so. Free.
+
 ## Measuring it
 **Quality** (top of the app) counts every picture made, fixed, undone, reported or checked: usable on the first
 try, usable in the end, tries and fixes per picture, credits per usable picture, the commonest mistakes and how
