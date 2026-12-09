@@ -518,11 +518,12 @@ SHOT_RULES = [
     (r"\b(closes|closing|close (the|its|it))\b.{0,40}\b(fasten\w*|lock\w*|latch\w*|clasp\w*)\b",
      "One still can't both close and fasten: it shows a half-closed lid with the latch done up. Make the still the "
      "closed lid, the latch already fastened, the hand resting on it (a clip can't animate the press either)."),
-    # camera angle words only: "lit from the side" is light, not where the camera stands
-    (r"\b(close-?up|macro|detail)\b.{0,80}\b(three-quarter|3/4|at an angle|angled|side view|in profile|oblique)\b"
-     r"|\b(three-quarter|3/4|at an angle|angled|side view|in profile|oblique)\b.{0,80}\b(close-?up|macro|detail)\b",
-     "Close-ups of a part from an angle make the model invent its sides: a latch seen at an angle grew a hinge column "
-     "(2026-12-09). Show the part straight on, the way its reference close-up shows it."),
+    # camera angle words only: "lit from the side" is light, not where the camera stands. Any shot size: a medium
+    # "side view" showed the latch at an angle and it grew a hinge column too (2026-12-09)
+    (r"\b(three-quarter|3/4|at an angle|angled|side view|in profile|oblique)\b",
+     "Seen from an angle, hardware known only from straight-on photos gets invented sides: a latch seen at an angle "
+     "grew a hinge column, twice (2026-12-09). Show the hardware straight on, or turn it out of view (the plain side "
+     "of the product)."),
     (r"\b(then|after that|and then|before)\b",
      "A still shows one moment. Split a sequence of actions into separate shots."),
     (r"\b(press\w*|push\w*|snap\w*|click\w*|turn\w*|twist\w*|clip\w*|unclip\w*|fasten\w*|unfasten\w*|flip\w*)\b.{0,40}"
@@ -1054,10 +1055,16 @@ async def animate(rid: str, takes: int = 1, only: list[int] | None = None, compa
         r = _shot_route(f, sh)
         runs = [r["pick"]] * takes + ([r["runner_up"]] if compare and r.get("runner_up") else [])
         made[i] = []
+        lens, fades = f.get("shot_lengths") or [], _shot_fades(f) or []
+        free = {}
+        if i < len(lens) and lens[i]:
+            free["used"] = float(lens[i])                 # the free move fits the length the film uses
+        if i < len(fades) and fades[i]:
+            free["sweep"] = True                          # the ad revealed this shot with light out of black
         for o in runs:
             j = await ACT["generate"](prompt, image=sh["key"], duration=o["seconds"], ratio=o["ratio"],
                                       project_code=f.get("project_code", ""), board=f.get("board") or None, camera=sh["camera"],
-                                      provider=o["provider"], audio=o["audio"])
+                                      provider=o["provider"], audio=o["audio"], **(free if o["provider"] == "still" else {}))
             made[i].append(j["id"])
     with _run_lock(rid):
         run = get_run(rid)
@@ -1102,7 +1109,8 @@ async def assemble(rid: str) -> dict:
     # cuts, not dissolves: a dissolve between two similar frames reads as a mistake (2026-12-08)
     lengths = f.get("shot_lengths")           # copied from an ad's structure: each shot as long as there
     lengths = [float(x) for x in lengths][:len(shots)] if isinstance(lengths, list) and lengths else None
-    j = await ACT["sequence"]([sh["video"] for sh in shots], fmt, FILM_CUT, f.get("project_code", ""), lengths=lengths)
+    j = await ACT["sequence"]([sh["video"] for sh in shots], fmt, FILM_CUT, f.get("project_code", ""), lengths=lengths,
+                              fades=_shot_fades(f))
     with _run_lock(rid):
         run = get_run(rid)
         run["fields"]["_film"] = j["id"]
@@ -1180,6 +1188,13 @@ def _clip_track(j: dict) -> list | None:
         except Exception:  # noqa: BLE001
             pass
     return (j["inputs"].get("vcheck") or {}).get("track")
+
+
+def _shot_fades(f: dict) -> list[str] | None:
+    """Each shot's rise out of / fall into black, copied from an ad's structure, if any."""
+    fd = f.get("shot_fades")
+    n = len(f.get("_shots") or [])
+    return [str(x or "") for x in fd][:n] if isinstance(fd, list) and any(fd) else None
 
 
 def _shot_lengths(run: dict) -> list[float] | None:
@@ -1508,7 +1523,8 @@ async def _cut_on_beat(run: dict, film: dict, music_job: dict) -> tuple[dict, li
     if not bpm or all(abs(a - b) < 0.05 for a, b in zip(lens, new)):
         return film, None, ("The music has no steady beat, so the cuts stay where they were." if not bpm else None)
     fmt = {"Vertical 9:16": "9:16", "Square 1:1": "1:1", "Wide 16:9": "16:9"}.get(run["fields"].get("ratio") or "Vertical 9:16", "9:16")
-    j = await ACT["sequence"]([sh["video"] for sh in shots], fmt, FILM_CUT, run["fields"].get("project_code", ""), lengths=new)
+    j = await ACT["sequence"]([sh["video"] for sh in shots], fmt, FILM_CUT, run["fields"].get("project_code", ""), lengths=new,
+                              fades=_shot_fades(run["fields"]))
     cut = sum(a - b for a, b in zip(lens, new))
     return j, new, f"Cuts moved onto the music's beat ({bpm:.0f} BPM): the shots are {cut:.1f} s shorter in all."
 

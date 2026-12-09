@@ -154,6 +154,30 @@ STRETCH = 4.0            # the shift is smoothed over this many times its size, 
 LIGHT = 0.10             # strength of the soft band of light that passes over the picture
 
 
+SWEEP_AMBIENT = 0.28     # a sweeping key light: what the rest of the picture keeps while the light is elsewhere
+SWEEP_WIDTH = 0.30       # the lit band's width, as a share of the frame's diagonal
+
+
+def _sweep(ow: int, oh: int, t: float) -> np.ndarray:
+    """A hard key light crossing the frame once: the picture lights up where it passes. The watch ad this copies
+    revealed every shot with a moving light out of black; our stills held one even light (2026-12-09)."""
+    yy, xx = np.mgrid[0:oh, 0:ow].astype(np.float32)
+    u = (xx * 0.8 + yy * 0.6) / (ow * 0.8 + oh * 0.6)
+    c = -0.2 + 1.4 * t
+    return SWEEP_AMBIENT + (1 - SWEEP_AMBIENT) * np.exp(-((u - c) / SWEEP_WIDTH) ** 2)
+
+
+def _grade(fr: np.ndarray, t: float, light: bool, sweep: bool) -> np.ndarray:
+    """The clip's light at time t (0-1): the soft window band, or with sweep a key light crossing the picture."""
+    oh, ow = fr.shape[:2]
+    if sweep:
+        return (fr.astype(np.float32) * _sweep(ow, oh, t)[..., None]).clip(0, 255).astype(np.uint8)
+    if light:
+        band = _light(ow, oh, t)[..., None] * LIGHT
+        return (255 - (255 - fr.astype(np.float32)) * (1 - band)).clip(0, 255).astype(np.uint8)   # screen blend
+    return fr
+
+
 def _light(ow: int, oh: int, t: float) -> np.ndarray:
     """A soft diagonal band of window light, crossing the frame once over the clip."""
     yy, xx = np.mgrid[0:oh, 0:ow].astype(np.float32)
@@ -181,7 +205,7 @@ def depth_problem(stats: dict, drift: float) -> str:
 
 
 def render(image: Path, out: Path, ratio: str, seconds: float, camera: str, box=None, depth: bool = True,
-           light: bool = True, stats: dict | None = None) -> str:
+           light: bool = True, stats: dict | None = None, sweep: bool = False) -> str:
     """Write the clip; returns a note when the move had to change to keep the product whole. With depth, near
     things move more than far ones as the camera moves (the product stays put: it is the focus), and a soft band
     of light passes over the picture, so a still reads as filmed rather than slid (2026-12-08)."""
@@ -263,9 +287,7 @@ def render(image: Path, out: Path, ratio: str, seconds: float, camera: str, box=
                 fg = cv2.remap(img, sx, sy, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)          # the camera move only
                 a = cv2.remap(alpha, sx, sy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)[..., None]
                 fr = (fg * a + bg * (1 - a)).astype(np.uint8)
-            if light:
-                band = _light(ow, oh, t)[..., None] * LIGHT
-                fr = (255 - (255 - fr.astype(np.float32)) * (1 - band)).clip(0, 255).astype(np.uint8)   # screen blend
+            fr = _grade(fr, t, light, sweep)
             enc.stdin.write(fr.tobytes())
     finally:
         enc.stdin.close()
@@ -276,7 +298,8 @@ def render(image: Path, out: Path, ratio: str, seconds: float, camera: str, box=
     return note
 
 
-def product_drift(clip: Path, image: Path, ratio: str, seconds: float, camera: str, box, light: bool = True) -> float:
+def product_drift(clip: Path, image: Path, ratio: str, seconds: float, camera: str, box, light: bool = True,
+                  sweep: bool = False) -> float:
     """How far the product moved from a plain camera move, in output pixels (optical flow inside the mark)."""
     if not box:
         return 0.0
@@ -296,9 +319,8 @@ def product_drift(clip: Path, image: Path, ratio: str, seconds: float, camera: s
         s = ow / ww
         ref = cv2.warpAffine(img, np.float32([[s, 0, ow / 2 - cx * s], [0, s, oh / 2 - cy * s]]), (ow, oh), flags=cv2.INTER_CUBIC,
                              borderMode=cv2.BORDER_REFLECT)
-        if light:                     # the same light as the clip, or the light band reads as the product moving
-            band = _light(ow, oh, i / max(1, n - 1))[..., None] * LIGHT
-            ref = (255 - (255 - ref.astype(np.float32)) * (1 - band)).clip(0, 255).astype(np.uint8)
+        # the same light as the clip, or the light moving reads as the product moving
+        ref = _grade(ref, i / max(1, n - 1), light, sweep)
         a, b = (cv2.cvtColor(cv2.resize(x, (ow // 2, oh // 2)), cv2.COLOR_BGR2GRAY) for x in (ref, f))
         fl = cv2.calcOpticalFlowFarneback(a, b, None, 0.5, 3, 15, 3, 5, 1.2, 0)
         x0, y0 = int((box[0] * w - cx) * s / 2 + ow / 4) + 4, int((box[1] * h - cy) * s / 2 + oh / 4) + 4
@@ -331,16 +353,20 @@ class StillMoveProvider(Provider):
         inp, p = job["inputs"], job["params"]
         box = inp.get("vcheck_box") or review.marked_box(inp.get("asset"))
         out = OUTPUTS / f"still_{job['id']}_{uuid.uuid4().hex[:6]}.mp4"
-        args = (Path(inp["image"]), out, p.get("ratio") or "720:1280", float(p.get("duration") or 5),
-                p.get("camera") or "Static", box)
+        # a shot used for only part of the clip (an ad's 1.1 s shot) is made that long, so the whole camera move
+        # shows: a 5 s clip cut to 1.1 s showed a fifth of its move and read as a still (2026-12-09)
+        used = float(p.get("used") or 0)
+        secs = used if used >= 0.5 else float(p.get("duration") or 5)
+        sweep = bool(p.get("sweep"))
+        args = (Path(inp["image"]), out, p.get("ratio") or "720:1280", secs, p.get("camera") or "Static", box)
         st: dict = {}
-        note = await asyncio.to_thread(render, *args, p.get("depth", True), p.get("light", True), st)
+        note = await asyncio.to_thread(render, *args, p.get("depth", True), p.get("light", True), st, sweep)
         if p.get("depth", True):
             # the studio checks its own depth clip before anyone sees it: three were found broken by eye (2026-12-09)
-            drift = await asyncio.to_thread(product_drift, out, *args[0:1], *args[2:], p.get("light", True))
+            drift = await asyncio.to_thread(product_drift, out, *args[0:1], *args[2:], p.get("light", True), sweep)
             why = depth_problem(st, drift)
             if why:
-                note = await asyncio.to_thread(render, *args, False, p.get("light", True))
+                note = await asyncio.to_thread(render, *args, False, p.get("light", True), None, sweep)
                 note = (note + " " if note else "") + f"Depth was left out of this clip: {why}; it is a plain camera move."
         tid = "still_" + job["id"]
         _tasks[tid] = {"output": str(out), "at": time.time(), "note": note}

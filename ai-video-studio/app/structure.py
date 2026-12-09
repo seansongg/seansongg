@@ -197,6 +197,24 @@ def camera_move(frames, t0: float, t1: float) -> str:
     return "Tilt up"
 
 
+FADE_DARK = 0.25       # a shot's first or last frames this dark against its brightest moment rise or fall from black
+
+
+def fade(frames, t0: float, t1: float) -> str:
+    """'in', 'out', 'both' or '': whether the shot lights up out of black and fades back into it. A dark watch ad
+    did this in every shot; copied as plain cuts between evenly lit stills it read as a slideshow (2026-12-09)."""
+    lum = [float(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY).mean()) for t, f in frames if t0 <= t < t1]
+    if len(lum) < 4:
+        return ""
+    peak = max(lum)
+    if peak < 3:
+        return ""
+    edge = max(1, len(lum) // 8)
+    fin = min(lum[:edge]) <= FADE_DARK * peak            # a cut lands on a dip's darkest frame, so the edge's darkest
+    fout = min(lum[-edge:]) <= FADE_DARK * peak
+    return "both" if fin and fout else "in" if fin else "out" if fout else ""
+
+
 def look(frames) -> dict:
     """Brightness, contrast, saturation and warmth, measured and in words."""
     px = np.concatenate([f.reshape(-1, 3) for _, f in frames[::max(1, len(frames) // 24)]]).astype(np.float32)
@@ -231,7 +249,11 @@ def analyse(video: Path, start: float = 0.0, end: float | None = None) -> dict:
     for t0, t1 in zip(bounds, bounds[1:]):
         if t1 - t0 < 0.05:
             continue
-        shots.append({"start": t0, "end": t1, "seconds": round(t1 - t0, 2), "camera": camera_move(frames, t0, t1)})
+        shots.append({"start": t0, "end": t1, "seconds": round(t1 - t0, 2), "camera": camera_move(frames, t0, t1),
+                      "fade": fade(frames, t0, t1)})
+    for a, b in zip(shots, shots[1:]):        # the dark frames between two shots fall to the later one: the earlier
+        if b["fade"] in ("in", "both") and a["fade"] in ("", "in"):    # one fades out into that same black
+            a["fade"] = "both" if a["fade"] == "in" else "out"
     lk = look(frames)
     avg = dur / max(1, len(shots))
     pace = ("fast cutting" if avg < 1.5 else "steady cutting" if avg < 3.5 else "slow, lingering shots")
@@ -245,6 +267,8 @@ def to_storyboard(a: dict, product: str = "the product") -> dict:
              for i, s in enumerate(a["shots"][:8])]
     look_text = f"{a['look']['text']}; {a['pace']['text']}."
     secs = [s["seconds"] for s in a["shots"][:8]]
+    fades = [s.get("fade", "") for s in a["shots"][:8]]
     return {"shots": "\n".join(lines), "look": look_text[0].upper() + look_text[1:],
             "shot_seconds": max(2, min(10, round(sum(secs) / max(1, len(secs))))), "lengths": secs,
+            "fades": fades if any(fades) else None,
             "note": ("Only the first 8 shots are used." if len(a["shots"]) > 8 else "")}

@@ -85,6 +85,8 @@ class GenReq(BaseModel):
     camera: str | None = Field(None, max_length=40)   # the named camera move, kept for what the studio learns
     priority: str = "balanced"        # Auto only: balanced (cost of a usable clip), cheapest, best
     compare: bool = False             # Auto only: also one take on the runner-up model, side by side
+    used: float | None = Field(None, ge=0.3, le=15)   # free still move only: seconds of the clip the film uses
+    sweep: bool = False               # free still move only: a key light crosses the picture (an ad revealed by light)
 
 
 class EditReq(BaseModel):
@@ -206,6 +208,7 @@ class SequenceReq(BaseModel):
     keep_sound: bool = True
     project_code: str = ""
     lengths: list[float] | None = None  # seconds of each clip to use (cuts moved onto the beat)
+    fades: list[str] | None = None      # per clip: 'in', 'out', 'both' or '' (rise from / fall into black)
 
 
 class BrandReq(BaseModel):
@@ -422,6 +425,7 @@ async def generate(req: GenReq):
     if req.brand:
         text = text.rstrip(". ") + ". " + listing.brand_prompt(brand(), short=True)
     params = {"prompt": text[:1000], "brand": req.brand, "duration": duration, "camera": req.camera,
+              **({"used": req.used} if req.used else {}), **({"sweep": True} if req.sweep else {}),
               "ratio": ratio, "audio": audio, "board": board["name"] if board else None}
     if route:
         params["route"] = {"why": route["why"], "priority": req.priority,
@@ -879,7 +883,7 @@ async def make_sequence(req: SequenceReq):
     out = OUTPUTS / f"{job['id']}.mp4"
     try:
         secs = await asyncio.to_thread(finishing.sequence, clips, out, finishing.FORMATS[req.format],
-                                       req.crossfade, music, req.keep_sound, req.lengths)
+                                       req.crossfade, music, req.keep_sound, req.lengths, req.fades)
     except RuntimeError as e:
         store.update_job(job["id"], status="failed", error=str(e)[:500])
         raise HTTPException(500, str(e)) from e
@@ -1192,15 +1196,15 @@ def runway_balance():
 
 recipes.bind({
     "generate": lambda prompt, image=None, duration=5, ratio="720:1280", project_code="", board=None, brand=False, camera=None,
-                       provider="auto", audio=None, priority="balanced":
+                       provider="auto", audio=None, priority="balanced", used=None, sweep=False:
         generate(GenReq(prompt=prompt, image=image, duration=duration, ratio=ratio, project_code=project_code, board=board,
-                        brand=brand, camera=camera, provider=provider, audio=audio, priority=priority)),
+                        brand=brand, camera=camera, provider=provider, audio=audio, priority=priority, used=used, sweep=sweep)),
     "route": lambda text, camera, secs, ratio, priority="balanced", sound=None:
         router.choose(router.read_need(text, camera, secs, ratio, image=True, sound=sound, priority=priority), PROVIDERS),
     "video_model": lambda: pick("image_to_video").model,
     "audio": lambda kind, **kw: make_audio(AudioReq(kind=kind, **kw)),
-    "sequence": lambda ids, fmt, xf, project="", lengths=None:
-        make_sequence(SequenceReq(clips=ids, format=fmt, crossfade=xf, project_code=project, lengths=lengths)),
+    "sequence": lambda ids, fmt, xf, project="", lengths=None, fades=None:
+        make_sequence(SequenceReq(clips=ids, format=fmt, crossfade=xf, project_code=project, lengths=lengths, fades=fades)),
     "mix": lambda jid, layers, original=1.0: mix_audio(jid, MixReq(original=original, layers=[MixLayer(**l) for l in layers])),
     "deliver": lambda jid, formats: deliver(jid, DeliverReq(formats=formats)),
     "localise": lambda jid, lang, text: localise(jid, LocaliseReq(lang=lang, text=text)),

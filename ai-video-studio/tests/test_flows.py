@@ -517,6 +517,35 @@ def test_storyboard_spends_video_only_on_approved_stills_and_joins_the_picked_cl
     assert film["status"] == "succeeded"
 
 
+def test_an_ads_light_and_lengths_reach_the_free_clips_and_the_film(client, photos, monkeypatch):
+    """Copied from a dark watch ad: shots lit out of black, 1.1-3.8 s long. The free clips were made 5 s with one even
+    light and joined with plain cuts, so the film read as a slideshow (2026-12-09)."""
+    import cv2
+    f = {"product_photo": photos["product"]["id"], "product_name": "grey key box", "project_code": "TEST",
+         "shots": "Close-up: the closed box // Push in\nHero shot: the closed box // Pull back", "shot_seconds": "4",
+         "shot_lengths": [1.2, 2.5], "shot_fades": ["both", ""]}
+    monkeypatch.setattr(recipes.regions, "near_copy", lambda a, b, limit=15.0: False)   # test stills look alike
+    rid = wait_run(client, client.post("/api/templates/storyboard_film/run", json={"fields": f}).json()["id"])["id"]
+    for i in range(2):
+        assert client.post(f"/api/runs/{rid}/shots/{i}", json={"approve": True}).status_code == 200
+    assert client.post(f"/api/runs/{rid}/animate", json={"takes": 1, "priority": "free"}).status_code == 200
+    run = wait_until(lambda: (lambda x: x if all(v["status"] == "done" for s in x["fields"]["_shots"] for v in s["videos"]) else None)(
+        client.get(f"/api/runs/{rid}").json()), 120)
+    jobs = [store.get_job(s["videos"][0]["job"]) for s in run["fields"]["_shots"]]
+    assert jobs[0]["params"].get("used") == 1.2 and jobs[0]["params"].get("sweep") is True
+    assert jobs[1]["params"].get("used") == 2.5 and not jobs[1]["params"].get("sweep")
+    for i, s in enumerate(run["fields"]["_shots"]):
+        client.post(f"/api/runs/{rid}/shots/{i}", json={"video": s["videos"][0]["job"]})
+    assert client.post(f"/api/runs/{rid}/assemble").status_code == 200
+    film = wait_until(lambda: (lambda x: x if (x.get("film") or {}).get("url") else None)(client.get(f"/api/runs/{rid}").json()), 120)["film"]
+    path = recipes.OUTPUTS / film["url"].rsplit("/", 1)[-1]
+    cap = cv2.VideoCapture(str(path))
+    ok, first = cap.read()
+    cap.set(cv2.CAP_PROP_POS_FRAMES, 14)
+    ok2, mid = cap.read()
+    assert ok and ok2 and first.mean() < 0.3 * mid.mean()                # the first shot rises out of black
+
+
 def test_finished_film_gets_voice_said_right_music_level_and_captions(client, photos):
     from app import main
     old = main.BRAND_FILE.read_text() if main.BRAND_FILE.exists() else None
@@ -776,6 +805,7 @@ def test_a_close_up_of_closed_hardware_keeps_the_lessons_that_apply_for_any_prod
         warn = recipes.shot_warnings("Close-up of the latch from a low three-quarter angle")
         assert any("straight on" in w for w in warn)
         assert not any("straight on" in w for w in recipes.shot_warnings("Close-up: the latch, lit from the side"))
+        assert any("straight on" in w for w in recipes.shot_warnings("Side view: the closed box in profile"))
     finally:
         lessons.remove(specific["id"])
         products.delete(card["id"])

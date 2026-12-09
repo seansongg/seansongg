@@ -162,10 +162,16 @@ def last_frame(src: Path, out: Path) -> None:
     _run(FF + ["-sseof", "-0.15", "-i", str(src), "-frames:v", "1", "-q:v", "2", str(out)], "Last frame")
 
 
+FADE_IN_MAX = 0.6       # seconds a shot takes to rise out of black (the watch ad's took about half a second)
+FADE_OUT_MAX = 0.5
+
+
 def sequence(clips: list[Path], out: Path, size: tuple[int, int], crossfade: float,
-             music: Path | None, keep_clip_sound: bool, lengths: list[float] | None = None) -> float:
+             music: Path | None, keep_clip_sound: bool, lengths: list[float] | None = None,
+             fades: list[str] | None = None) -> float:
     """Join clips (each fitted to size) with crossfades. Returns the length in seconds. With lengths, only the start
-    of each clip is used (cuts moved onto the music's beat)."""
+    of each clip is used (cuts moved onto the music's beat). fades: per clip 'in', 'out', 'both' or '': the clip
+    rises out of black and/or falls back into it, as the ad it copies did."""
     w, h = size
     durs = [media.probe(c).get("seconds") or 0 for c in clips]
     if lengths:
@@ -177,7 +183,14 @@ def sequence(clips: list[Path], out: Path, size: tuple[int, int], crossfade: flo
     fc, vlabels = [], []
     for i in range(len(clips)):
         fc.append(_fit("blur", w, h, f"{i}:v", f"t{i}"))
-        fc.append(f"[t{i}]trim=0:{durs[i]:.3f},setpts=PTS-STARTPTS[v{i}]")
+        fd = (fades or [])[i] if i < len(fades or []) else ""
+        fx = ""
+        if fd in ("in", "both"):
+            fx += f",fade=t=in:st=0:d={min(FADE_IN_MAX, durs[i] * 0.45):.3f}"
+        if fd in ("out", "both"):
+            d_out = min(FADE_OUT_MAX, durs[i] * 0.35)
+            fx += f",fade=t=out:st={max(0.0, durs[i] - d_out):.3f}:d={d_out:.3f}"
+        fc.append(f"[t{i}]trim=0:{durs[i]:.3f},setpts=PTS-STARTPTS{fx}[v{i}]")
         vlabels.append(f"v{i}")
     # chain xfades
     cur, t = vlabels[0], durs[0]

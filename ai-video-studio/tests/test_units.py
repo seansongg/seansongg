@@ -991,6 +991,54 @@ def test_a_dark_ad_that_dips_to_black_between_shots_is_read_shot_by_shot(tmp_pat
     assert len(starts) == 6, an["shots"]
     for want, got in zip([0, 1.5, 3.0, 4.5, 5.25, 6.0], starts):
         assert abs(got - want) < 0.2, an["shots"]
+    # each lit shot rises out of black and falls back: copied as plain cuts it read as a slideshow (2026-12-09)
+    assert [s["fade"] for s in an["shots"][:3]] == ["both", "both", "both"], an["shots"]
+    assert structure.to_storyboard(an)["fades"][:3] == ["both", "both", "both"]
+    assert structure.to_storyboard(structure.analyse(_three_shot_ad(tmp_path / "a.mp4")))["fades"] is None
+
+
+def test_a_film_can_rise_out_of_and_fall_into_black_per_shot(tmp_path):
+    import subprocess
+    import cv2
+    from app import finishing
+    for n in range(2):
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=white:size=320x568:rate=24", "-t", "3",
+                        "-pix_fmt", "yuv420p", str(tmp_path / f"{n}.mp4")], check=True)
+    secs = finishing.sequence([tmp_path / "0.mp4", tmp_path / "1.mp4"], tmp_path / "o.mp4", (320, 568), 0, None, False,
+                              [1.2, 1.2], ["both", ""])
+    cap = cv2.VideoCapture(str(tmp_path / "o.mp4"))
+    lum = []
+    while True:
+        ok, f = cap.read()
+        if not ok:
+            break
+        lum.append(float(f.mean()))
+    assert abs(secs - 2.4) < 0.05
+    assert lum[0] < 40 and lum[14] > 200 and lum[27] < 60 and min(lum[30:]) > 200, [round(x) for x in lum]
+
+
+def test_a_free_move_fits_the_length_used_and_can_sweep_light_across(tmp_path):
+    """A 5 s free clip cut to an ad's 1.1 s showed a fifth of its camera move; and the ad revealed each shot with a
+    moving light, which the even still never did (2026-12-09)."""
+    import cv2
+    from app import media
+    from app.providers import still
+    rng = np.random.default_rng(4)
+    img = cv2.resize(rng.integers(90, 200, (24, 14, 3)).astype(np.uint8), (720, 1280), interpolation=cv2.INTER_CUBIC)
+    cv2.imwrite(str(tmp_path / "s.png"), img)
+    still.render(tmp_path / "s.png", tmp_path / "c.mp4", "720:1280", 1.2, "Static", None, False, True, None, True)
+    assert abs(media.probe(tmp_path / "c.mp4")["seconds"] - 1.2) < 0.1
+    cap = cv2.VideoCapture(str(tmp_path / "c.mp4"))
+    frames = []
+    while True:
+        ok, f = cap.read()
+        if not ok:
+            break
+        frames.append(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY).astype(np.float32))
+    top = [float(f[:300].mean()) for f in frames]
+    bottom = [float(f[-300:].mean()) for f in frames]
+    assert max(top) > 1.8 * min(top) and max(bottom) > 1.8 * min(bottom)     # each part lights up and darkens again
+    assert int(np.argmax(top)) < int(np.argmax(bottom))                       # the light travels from top to bottom
 
 
 def test_a_screen_recordings_player_and_end_screens_can_be_left_out(tmp_path):
