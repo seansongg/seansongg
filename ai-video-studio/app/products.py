@@ -94,19 +94,28 @@ def refs(card: dict | None, limit: int = MAX_REFS) -> list[dict]:
     return out
 
 
-def prompt(card: dict | None, with_refs: list[dict] | None = None) -> str:
-    """Sentences for the generation prompt: the true facts, the part photos and what never to show."""
+INSIDE = re.compile(r"\b(lining|linings|inside|inner|interior)\b", re.I)
+# hardware is on the outside: a fact naming it ("fastened, no lining visible") still applies to a closed shot
+OUTSIDE = re.compile(r"\b(latch\w*|clasp\w*|buckle\w*|zip\w*|hinge\w*|handle\w*|strap\w*|button\w*|fasten\w*)\b", re.I)
+
+
+def prompt(card: dict | None, with_refs: list[dict] | None = None, closed: bool = False) -> str:
+    """Sentences for the generation prompt: the true facts, the part photos and what never to show. closed: the
+    shot shows the product shut, so facts and colours only about its inside are left out; they filled the prompt
+    and crowded out the lessons that apply (2026-12-09)."""
     if not card:
         return ""
     bits = []
-    facts = list(card.get("facts") or [])
+    inside_only = lambda t: bool(closed and INSIDE.search(t) and not OUTSIDE.search(t))
+    facts = [x for x in (card.get("facts") or []) if not inside_only(x)]
     if card.get("size"):
         facts.append(f"outer size {card['size']}")
     if facts:
         bits.append("Facts about the real product that the picture must respect: " + "; ".join(f.rstrip(".") for f in facts) + ".")
-    if card.get("colours"):
+    colours = [c for c in (card.get("colours") or []) if not inside_only(c["part"])]
+    if colours:
         bits.append("Exact colours, measured from the real product; match them and don't exaggerate them: "
-                    + "; ".join(f"{c['part']} {c['hex']} ({c['name']})" for c in card["colours"]) + ".")
+                    + "; ".join(f"{c['part']} {c['hex']} ({c['name']})" for c in colours) + ".")
     if with_refs:
         bits.append("Close-up reference photos of the real parts, copy them exactly: "
                     + "; ".join(f"{r['tag']} = {r['part']}" for r in with_refs) + ".")

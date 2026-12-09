@@ -737,6 +737,53 @@ def test_a_closed_shot_is_drawn_from_closed_photos_not_the_open_main_photo(clien
         products.delete(card["id"])
 
 
+def test_a_close_up_of_closed_hardware_keeps_the_lessons_that_apply_for_any_product(client, photos):
+    """Two close-ups of a fastened latch came back with screws and a square plate (a fact named the base plate's screws,
+    seen only open) and with a hinge column on one side (seen at an angle; the only close-up is straight on). The
+    lessons that apply were crowded out by a full card, inside-only facts, a hands lesson in a shot with no one and the
+    ad's cutting pace in the look; and the prompt named an open photo that wasn't sent (2026-12-09). Any product."""
+    from app import lessons, products
+    card = products.save({"name": "Bag card", "size": "30 x 20 x 10 cm",
+                          "facts": ["Buckle: a flat brass plate with one pin, fastened over the strap",
+                                    "Inner lining: soft green cotton with a small pocket inside, " + "seen only when open, " * 6,
+                                    "Interior: two compartments divided by a padded wall, " + "seen only when open, " * 6]
+                                   + [f"Fact {n}: the leather stays exactly as in the photos, " * 2 for n in range(9)],
+                          "colours": [{"part": "inner lining", "hex": "#335533", "name": "green"},
+                                      {"part": "outer leather", "hex": "#553322", "name": "brown"}],
+                          "avoid": ["A curved buckle"],
+                          "photos": [{"asset": photos["step2"]["id"], "part": "bag open, flap up"},
+                                     {"asset": photos["step0"]["id"], "part": "buckle, closed"},
+                                     {"asset": photos["step1"]["id"], "part": "bag closed, front"}]})
+    specific = lessons.add("Buckle pin drawn twice", "Is there one pin?", "The buckle has exactly one pin.", product=card["id"])
+    try:
+        f = {"product_photo": photos["step1"]["id"], "product_card": card["id"], "product_name": "leather bag",
+             "look": "Dark studio, black background; steady cutting, 8 shots, 1.8 s on average",
+             "_shots": [{"text": "Wide shot: the bag on a table", "camera": "Push in", "key": photos["step1"]["id"]},
+                        {"text": "Close-up: the brass buckle on the flap", "camera": "Static", "key": None}]}
+        p = recipes._keyframe_prompt(1, f, {})
+        assert len(p) <= recipes.PROMPT_MAX
+        assert "hides its fixings" in p and "straight-on angle" in p      # the general lessons for hardware up close
+        assert "exactly one pin" in p                                     # the product's own lesson survives first
+        assert "five fingers" not in p and "cutting" not in p             # nothing about hands or film pace
+        assert "green" not in p and "compartments" not in p               # the inside of a closed product
+        assert "bag open, flap up" not in p and "buckle, closed" in p     # only the photos that are sent
+        assert "outer leather #553322" in p
+        assert "five fingers" not in recipes._keyframe_prompt(1, {**f, "product_card": None}, {})   # room, still no hands
+        assert "five fingers" in recipes._keyframe_prompt(1, {**f, "product_card": None, "_shots": [f["_shots"][0], {
+            "text": "Close-up: a hand rests on the buckle", "camera": "Static", "key": None}]}, {})
+        warn = recipes.shot_warnings("Close-up of the latch from a low three-quarter angle")
+        assert any("straight on" in w for w in warn)
+        assert not any("straight on" in w for w in recipes.shot_warnings("Close-up: the latch, lit from the side"))
+    finally:
+        lessons.remove(specific["id"])
+        products.delete(card["id"])
+
+
+def test_a_full_prompt_drops_lessons_one_sentence_at_a_time():
+    p = recipes._fit_prompt([(0, "H" * 2860), (1, "Known mistakes to avoid: Keep A. Keep B. Drop C."), (2, "People line.")])
+    assert "Keep A." in p and "Drop C" not in p and "People" not in p and len(p) <= recipes.PROMPT_MAX
+
+
 def test_a_black_studio_storyboard_keeps_its_look_and_takes_no_room_from_a_dark_first_still(client, photos, tmp_path):
     """8 black-studio stills (2026-12-09): the look was dropped for length from every prompt, a near-black first still
     was sent as the place so the model invented a wooden table and a wall, and a lid macro that said neither open nor

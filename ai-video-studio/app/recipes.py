@@ -518,6 +518,11 @@ SHOT_RULES = [
     (r"\b(closes|closing|close (the|its|it))\b.{0,40}\b(fasten\w*|lock\w*|latch\w*|clasp\w*)\b",
      "One still can't both close and fasten: it shows a half-closed lid with the latch done up. Make the still the "
      "closed lid, the latch already fastened, the hand resting on it (a clip can't animate the press either)."),
+    # camera angle words only: "lit from the side" is light, not where the camera stands
+    (r"\b(close-?up|macro|detail)\b.{0,80}\b(three-quarter|3/4|at an angle|angled|side view|in profile|oblique)\b"
+     r"|\b(three-quarter|3/4|at an angle|angled|side view|in profile|oblique)\b.{0,80}\b(close-?up|macro|detail)\b",
+     "Close-ups of a part from an angle make the model invent its sides: a latch seen at an angle grew a hinge column "
+     "(2026-12-09). Show the part straight on, the way its reference close-up shows it."),
     (r"\b(then|after that|and then|before)\b",
      "A still shows one moment. Split a sequence of actions into separate shots."),
     (r"\b(press\w*|push\w*|snap\w*|click\w*|turn\w*|twist\w*|clip\w*|unclip\w*|fasten\w*|unfasten\w*|flip\w*)\b.{0,40}"
@@ -620,6 +625,10 @@ def parse_shots(text: str) -> list[dict]:
     return out
 
 
+# how a film is cut means nothing to a still picture; an ad's copied structure put it in the look (2026-12-09)
+PACE = re.compile(r"[;,]?\s*\b(fast|steady|slow)\b[^;]*?\b(cutting|shots)\b[^;]*", re.I)
+
+
 def _keyframe_prompt(i: int, f: dict, brand: dict) -> str:
     sh = f["_shots"][i]
     name = f["product_name"].strip()
@@ -630,6 +639,11 @@ def _keyframe_prompt(i: int, f: dict, brand: dict) -> str:
             f"exactly the product in the reference, composed so the camera can move ({sh['camera'].lower()}).")
     if fr := direction.framing(sh["text"]):      # without a size every still came out the same mid-shot (2026-12-08)
         head += " " + fr
+    if card and card.get("photos") and direction.shot_size(sh["text"]) in ("close", "detail"):
+        # the model only knows a part from its close-up: seen from another angle it invented a hinge column and a
+        # block-thick latch (2026-12-09)
+        head += (" Show any part that has a close-up reference photo from that photo's straight-on angle, so its shape "
+                 "is copied, not imagined.")
     state = _shot_state(sh["text"], card)
     main_open = f.get("product_photo") in {p["asset"] for p in _state_photos(card, "open")}
     if state == "closed":
@@ -649,8 +663,19 @@ def _keyframe_prompt(i: int, f: dict, brand: dict) -> str:
     # with a person reference the photo shows who it is, so the written people line goes first when space runs out
     # the look is what the person asked for: never dropped for length. It was ranked below the lessons and dropped
     # from all 8 stills of a black-studio storyboard, which then came back on a wooden table and before a wall (2026-12-09)
-    return _fit_prompt([(0, head), (0, look), (4 if pr else 2, people), (1, lessons.guards(f.get("product_card"))), (0, person),
-                        (0, products.prompt(card, products.refs(card)) if card else "")])
+    # lessons that can't apply to this picture make room for those that can (the prompt is full with a real card)
+    skip = ((() if pr or router.HANDS.search(sh["text"]) else ("hands",))
+            + (("open-state", "state-physics") if state == "closed" else ()))      # the closed sentence above says it
+    look = PACE.sub("", look).strip().rstrip(";,").rstrip(".") + "."
+    return _fit_prompt([(0, head), (0, look), (4 if pr else 2, people), (1, lessons.guards(f.get("product_card"), skip)), (0, person),
+                        (0, products.prompt(card, _sent_parts(i, f, card), closed=state == "closed") if card else "")])
+
+
+def _sent_parts(i: int, f: dict, card: dict) -> list[dict]:
+    """The card's part photos as they are actually sent with shot i, under the tags they are sent with. The prompt
+    listed "part2 = box open, lid up" while closed shots were sent no open photo and other tags (2026-12-09)."""
+    parts = {p["asset"]: p["part"] for p in card.get("photos", [])}
+    return [{"tag": r["tag"], "part": parts[r["asset"]]} for r in _keyframe_refs(i, f) if r["asset"] in parts]
 
 
 def _keyframe_refs(i: int, f: dict) -> list[dict]:
@@ -1908,7 +1933,14 @@ def _fit_prompt(parts: list[tuple[int, str]]) -> str:
     keep = [p for p in parts if p[1]]
     while len(" ".join(t for _, t in keep)) > PROMPT_MAX and any(pr > 0 for pr, _ in keep):
         worst = max(range(len(keep)), key=lambda i: keep[i][0])
-        keep.pop(worst)
+        pr, text = keep[worst]
+        cut = text.rstrip().rfind(". ", 0, len(text.rstrip()) - 1)
+        if cut > 0 and ": " in text[:cut]:
+            # a list of sentences (the lessons) loses its last one first, not all at once: a full card dropped every
+            # lesson, the hard-won product ones included (2026-12-09)
+            keep[worst] = (pr, text[:cut + 1])
+        else:
+            keep.pop(worst)
     return " ".join(t for _, t in keep)[:PROMPT_MAX]
 
 

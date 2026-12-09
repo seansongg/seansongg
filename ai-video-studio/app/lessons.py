@@ -21,9 +21,22 @@ _lock = threading.Lock()
 BUILTIN = [
     {"id": "hardware-shape", "title": "Hardware drawn differently from the real part",
      "guard": "Hardware exactly as in the close-ups: nothing bent, curled or protruding.",
-     "check": "Does every piece of hardware (latch, clasp, hinge) match the reference close-ups in shape and "
-              "proportion, with no curved, protruding or tongue-like part the real one lacks?",
+     "check": "Does every piece of hardware (latch, clasp, hinge) match the reference close-ups part by part: the same "
+              "outline and bottom edge, the same thickness (as flat as the real one), the same left-right symmetry, the "
+              "same number and place of knuckles, and no curved, protruding or tongue-like part the real one lacks?",
      "from": "A U-shaped latch bending toward the camera; a chrome lip sticking out under the thumb."},
+    {"id": "hidden-fixings", "title": "Screws or plates the real product hides",
+     "guard": "Screws, rivets and mounting plates show only where the reference photos show them: fastened hardware hides its fixings.",
+     "check": "Are screws, rivets, mounting plates and extra bands drawn only where the reference photos of this state "
+              "show them (none on hardware that hides them when fastened)?",
+     "from": "A fact naming the screws of the base plate (seen only with the lid open) put two screws and a square "
+             "plate on the fastened latch in two close-ups (2026-12-09)."},
+    {"id": "part-angle", "title": "A part's unseen sides invented",
+     "guard": "A part seen up close keeps the outline, thickness and symmetry of its reference close-up; nothing is added at its sides.",
+     "check": "Seen up close, does each part keep its reference close-up's outline, thickness and left-right symmetry, "
+              "with no hinge column, ledge or block added at a side the photo doesn't show?",
+     "from": "A latch seen at an angle grew a hinge column on one side and stood out like a block; the only close-up "
+             "was straight on (2026-12-09)."},
     {"id": "open-state", "title": "Hardware drawn wrong when the product is open",
      "guard": "Open, the hardware still looks like the real part: nothing stands up like a handle.",
      "check": "When the product is shown open, does its hardware still look like the real part (no loop or tab standing up like a handle, no invented pieces)?",
@@ -96,12 +109,17 @@ def remove(lid: str) -> None:
 
 
 def applicable(product: str | None) -> list[dict]:
-    """Built-in lessons plus reported ones for everything or for this product."""
-    return BUILTIN + [x for x in _load() if not x.get("product") or x.get("product") == product]
+    """Reported lessons for this product, then for everything, then the built-in ones: the most specific first, so a
+    prompt short of room keeps them (see recipes._fit_prompt, which trims sentences from the end)."""
+    rep = _load()
+    return ([x for x in rep if product and x.get("product") == product] + [x for x in rep if not x.get("product")]
+            + BUILTIN)
 
 
-def guards(product: str | None) -> str:
-    g = [x["guard"] for x in applicable(product) if x.get("guard")]
+def guards(product: str | None, skip: tuple = ()) -> str:
+    """The lessons' prompt sentences; skip: lesson ids that can't apply to this picture (hands in a shot with no one
+    in it), so the prompt keeps room for the ones that can."""
+    g = [x["guard"] for x in applicable(product) if x.get("guard") and x["id"] not in skip]
     return ("Known mistakes to avoid: " + " ".join(g)) if g else ""
 
 
