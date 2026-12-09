@@ -59,20 +59,35 @@ def _stand_in(img: np.ndarray, box) -> np.ndarray:
     return d
 
 
-def product_mask(image: Path, box) -> np.ndarray | None:
-    """Where the product is held rigid (1), from its marked box with a margin, feathered outward only. Giving the
-    box's front and its lid different depths bent its edges, and an exact cut-out missed a side face and left a
-    ghost edge (2026-12-08): the whole marked area moves as one piece; only what's around it gets depth."""
+def product_layer(image: Path, box, d: np.ndarray | None) -> np.ndarray | None:
+    """The product as its own layer (1 = product), so the room can slide behind it. Holding a margin around the
+    product still made a vase above the box shear where the margin ended (2026-12-09); a real camera shows the
+    background passing behind. Inside the marked box (plus a little room), what sits at the product's depth is
+    the product (with the table it stands on); the wall and anything behind it is background."""
     if not box:
         return None
     h, w = cv2.imread(str(image), cv2.IMREAD_GRAYSCALE).shape[:2]
-    mx, my = 0.03 * w, 0.03 * h
-    x0, y0 = int(max(0, box[0] * w - mx)), int(max(0, box[1] * h - my))
-    x1, y1 = int(min(w, box[2] * w + mx)), int(min(h, box[3] * h + my))
-    hard = np.zeros((h, w), np.float32)
-    hard[y0:y1, x0:x1] = 1
-    soft = cv2.GaussianBlur(hard, (0, 0), max(6.0, w / 30))       # a wide edge: the room next to it isn't smeared
-    return np.maximum(hard, soft).clip(0, 1)
+    x0, y0, x1, y1 = int(box[0] * w), int(box[1] * h), int(box[2] * w), int(box[3] * h)
+    mx, my = int(0.02 * w), int(0.02 * h)
+    rect = np.zeros((h, w), np.uint8)
+    rect[max(0, y0 - my):min(h, y1 + my), max(0, x0 - mx):min(w, x1 + mx)] = 1
+    if d is None:
+        layer = rect
+    else:
+        core = d[y0 + (y1 - y0) // 4:y1 - (y1 - y0) // 4, x0 + (x1 - x0) // 4:x1 - (x1 - x0) // 4]
+        dm = float(np.median(core)) if core.size else float(np.median(d[y0:y1, x0:x1]))
+        near = (np.abs(d - dm) < 0.15).astype(np.uint8) | (d > dm).astype(np.uint8)    # at the product's depth or nearer
+        tight = np.zeros((h, w), np.uint8)
+        tight[y0:y1, x0:x1] = 1                       # the marked box is always the product (a lid edge fell out)
+        layer = (rect & near) | tight
+        layer = cv2.morphologyEx(layer, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
+        n, lab, stats, _ = cv2.connectedComponentsWithStats(layer)
+        cy, cx = (y0 + y1) // 2, (x0 + x1) // 2
+        keep = lab[cy, cx] if n > 1 and lab[cy, cx] else (1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA])) if n > 1 else 0)
+        layer = (lab == keep).astype(np.uint8) if keep else rect
+        if layer.sum() < 0.4 * max(1, (x1 - x0) * (y1 - y0)):                    # depth disagrees: use the box
+            layer = rect
+    return cv2.GaussianBlur(layer.astype(np.float32), (0, 0), 1.2)
 
 
 def estimate(image: Path, box=None) -> tuple[np.ndarray, str]:

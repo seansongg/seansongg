@@ -740,3 +740,37 @@ def test_depth_starts_from_the_approved_still_and_never_tears_a_thin_object(tmp_
     rows = [np.flatnonzero(dark[y, :]) for y in range(150, 550, 20)]
     widths = [r.max() - r.min() + 1 for r in rows if r.size]
     assert widths and max(widths) < 3 * min(widths) + 4                # the stem stays a stem: not smeared or split
+
+
+def test_the_room_slides_behind_the_product_without_bending_what_stands_behind_it(tmp_path, monkeypatch):
+    """A vase standing behind the box sheared where the product's held margin ended (2026-12-09): its top moved,
+    its foot near the box didn't. The room must slide behind the product as one piece."""
+    import cv2
+    from app import depth
+    from app.providers import still
+    img = np.full((1376, 768, 3), 235, np.uint8)
+    img[420:700, 300:312] = 40                                         # a thin stem behind the box, down to its lid
+    img[700:950, 200:560] = 120                                        # the product
+    img[950:, :] = 170                                                 # the table
+    dmap = np.full((1376, 768), 0.2, np.float32)                       # the wall and the stem: far
+    dmap[700:950, 200:560] = 0.8                                       # the product: near
+    dmap[950:, :] = 0.85
+    monkeypatch.setattr(depth, "estimate", lambda image, box=None: (cv2.GaussianBlur(dmap, (0, 0), 3), "test"))
+    cv2.imwrite(str(tmp_path / "s.png"), img)
+    box = [200 / 768, 700 / 1376, 560 / 768, 950 / 1376]
+    still.render(tmp_path / "s.png", tmp_path / "c.mp4", "720:1280", 2, "Slide sideways", box, depth=True, light=False)
+    cap = cv2.VideoCapture(str(tmp_path / "c.mp4"))
+    cap.set(cv2.CAP_PROP_POS_FRAMES, 47)
+    ok, last = cap.read()
+    g = cv2.cvtColor(last, cv2.COLOR_BGR2GRAY)
+    frames, _ = still.plan(768, 1376, 720, 1280, "Slide sideways", 48, box)
+    cx, cy, ww = frames[47]
+    s = 720 / ww
+    top = int((700 - cy) * s + 640)                                    # the box's lid in this frame
+    centres = []
+    for y in range(top - 240, top - 6, 8):
+        xs = np.flatnonzero(g[y, :] < 100)
+        if xs.size:
+            centres.append(xs.mean())
+    assert ok and len(centres) > 10
+    assert max(centres) - min(centres) < 3, (min(centres), max(centres))   # straight all the way down to the lid

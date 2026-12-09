@@ -189,11 +189,14 @@ def render(image: Path, out: Path, ratio: str, seconds: float, camera: str, box=
             pc = ((bx0 + bx1) / 2, (by0 + by1) / 2)
         else:
             dm, pc = 0.5, (w / 2, h / 2)
-        rel = (d - dm).astype(np.float32)
-        pm = depth_mod.product_mask(image, box)
-        if pm is None:
-            pm = np.zeros_like(rel)
-        rel *= (1 - pm)                                        # the product is one rigid piece: never bent
+        # the product is its own rigid layer on top; the room behind it is filled in and slides behind it
+        alpha = depth_mod.product_layer(image, box, d)
+        if alpha is None:
+            alpha = np.zeros(d.shape, np.float32)
+        hole = cv2.dilate((alpha > 0.05).astype(np.uint8), np.ones((9, 9), np.uint8))
+        bg_img = cv2.inpaint(img, hole, 5, cv2.INPAINT_TELEA) if hole.any() else img
+        d8 = cv2.inpaint((d * 255).astype(np.uint8), hole, 5, cv2.INPAINT_TELEA) if hole.any() else (d * 255).astype(np.uint8)
+        rel = (d8.astype(np.float32) / 255 - dm).astype(np.float32)             # the room's depth, also behind the product
         z0, z1, dx, dy, _ = MOVES.get(camera, MOVES["Static"])
         first = frames[0]
     gx, gy = np.meshgrid(np.arange(ow, dtype=np.float32), np.arange(oh, dtype=np.float32))
@@ -226,9 +229,10 @@ def render(image: Path, out: Path, ratio: str, seconds: float, camera: str, box=
                 if big > 0.05:      # spread the shift out so a thin object against a far wall bends, never tears
                     sig = max(3.0, STRETCH * big * s)
                     ox, oy = cv2.GaussianBlur(ox, (0, 0), sig), cv2.GaussianBlur(oy, (0, 0), sig)
-                    keep = 1 - cv2.remap(pm, sx, sy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
-                    ox, oy = ox * keep, oy * keep                                  # ... and never onto the product
-                fr = cv2.remap(img, sx + ox, sy + oy, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)
+                bg = cv2.remap(bg_img, sx + ox, sy + oy, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)
+                fg = cv2.remap(img, sx, sy, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)          # the camera move only
+                a = cv2.remap(alpha, sx, sy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)[..., None]
+                fr = (fg * a + bg * (1 - a)).astype(np.uint8)
             if light:
                 band = _light(ow, oh, t)[..., None] * LIGHT
                 fr = (255 - (255 - fr.astype(np.float32)) * (1 - band)).clip(0, 255).astype(np.uint8)   # screen blend
