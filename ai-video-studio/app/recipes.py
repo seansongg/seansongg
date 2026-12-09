@@ -1120,32 +1120,26 @@ async def assemble(rid: str) -> dict:
 
 # ---------------------------------------------------------------- voiceover, music, captions, level
 
-FINISH_MUSIC = ("Calm, refined instrumental for a premium product film: soft felt piano, warm pads, a gentle pulse, "
-                "no kick drum or thumping bass, no vocals.")
-# no kick drum or booming bass: a thudding low pulse on every beat sounded cheap and dated to the user (2026-12-09)
-DARK_MUSIC = ("Dark, elegant modern instrumental for a luxury product film: pulsing staccato strings and a glassy synth "
-              "arpeggio, crisp light ticking percussion like a fine watch, a soft warm bass that stays in the "
-              "background, refined and precise. No kick drum, no thumping or booming bass, no vocals.")
+FINISH_MUSIC = ("Calm, refined instrumental for a premium product film: soft felt piano, warm pads, flowing and "
+                "legato. No staccato, no repeated pulsing notes, no kick drum or thumping bass, no vocals.")
+# no pulse at all: a thudding low pulse, then staccato notes on every beat, sounded cheap and dated to the user; they
+# chose sustained ambient texture (2026-12-09)
+DARK_MUSIC = ("Sustained, evolving ambient textures for a luxury product film: long airy pads, soft shimmering highlights "
+              "like light passing over polished metal, a slow deep warmth underneath. Legato and continuous: no "
+              "staccato, no repeated pulsing notes, no drums, no vocals.")
 # "minimal, restrained, a deep low pulse" for 12 s came back as a quiet drone with one hit, no top end, fading to
-# silence 2.5 s before the film ended (2026-12-09): every brief now asks for a steady, full, bright track
-STEADY = (" It plays at full level from the first second with a steady groove to the very end: no intro, no build from "
-          "silence, no long pauses, no fade-out. A polished modern mix with a clear, bright top end.")
+# silence 2.5 s before the film ended (2026-12-09): every brief now asks for a full, bright track throughout
+STEADY = (" It sounds full from the first second and stays full to the very end: no intro, no build from silence, no "
+          "long pauses, no fade-out. A polished modern mix with a clear, bright top end.")
 MUSIC_EXTRA = 4         # seconds of music made beyond the film, so its own ending never falls inside the film
 DARK_LOOK = re.compile(r"\b(dark|moody|low-key|low key|black background|noir|shadowy)\b", re.I)
 
 
 def _music_brief(f: dict) -> str:
-    """The film's music follows its look and, when it copies an ad, that ad's tempo. A dark black-studio film got the
-    calm felt-piano brief every film got (2026-12-09)."""
-    brief = DARK_MUSIC if DARK_LOOK.search(f.get("look") or "") else FINISH_MUSIC
-    bpm = f.get("music_bpm")
-    try:
-        bpm = float(bpm) if bpm else None
-    except (TypeError, ValueError):
-        bpm = None
-    if bpm and 50 <= bpm <= 200:
-        brief = brief[:-1] + f", about {round(bpm)} BPM."
-    return brief + STEADY
+    """The film's music follows its look: a dark black-studio film got the calm felt-piano brief every film got
+    (2026-12-09). The copied ad's tempo is not asked for: with one the model wrote a pulse on every beat, which the
+    user found cheap; cuts still move onto the music's own beat when it has one."""
+    return (DARK_MUSIC if DARK_LOOK.search(f.get("look") or "") else FINISH_MUSIC) + STEADY
 
 
 def _film_job(run: dict) -> dict:

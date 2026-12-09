@@ -1128,7 +1128,9 @@ def test_a_copied_ads_tempo_and_a_dark_look_choose_the_films_music(tmp_path):
     assert structure.to_storyboard(a)["music_bpm"] == a["bpm"]
     assert structure.analyse(ad)["bpm"] is None                          # no sound, no tempo
     dark = recipes._music_brief({"look": "Dark, moody low-key studio, pure black background", "music_bpm": 129.9})
-    assert "Dark" in dark and "piano" not in dark and "130 BPM" in dark
+    assert "ambient" in dark and "piano" not in dark
+    # no tempo and no pulse: a pulse on every beat, then staccato notes, read as cheap to the user (2026-12-09)
+    assert "BPM" not in dark and "groove" not in dark
     assert recipes._music_brief({"look": "Bright and airy"}) == recipes.FINISH_MUSIC + recipes.STEADY
 
 
@@ -1150,4 +1152,5 @@ def test_music_that_goes_quiet_or_dull_inside_the_film_is_flagged(tmp_path):
     assert any("shorter than the film" in w for w in finishing.music_problems(good, 15))
     brief = recipes._music_brief({"look": "Dark, low-key"})
     assert "no fade-out" in brief and "bright top end" in brief and "minimal" not in brief
-    assert "No kick drum" in brief and "punchy" not in brief                # thudding bass read as cheap
+    for b in (brief, recipes._music_brief({"look": "Bright"})):
+        assert "no staccato, no repeated pulsing notes" in b.lower() and "pulse," not in b and "punchy" not in b
