@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 import tempfile
 from pathlib import Path
 
-from . import aplus, assets, beats, direction, sfx, locate, media, motion_stats, perf, reframe, voice, lessons, listing, products, regions, review, social, store, metrics
+from . import aplus, assets, beats, router, direction, sfx, locate, media, motion_stats, perf, reframe, voice, lessons, listing, products, regions, review, social, store, metrics
 from .config import OUTPUTS
 from .providers.audio import DUB_LANGS
 
@@ -573,6 +573,35 @@ def _state_photos(card: dict | None, state: str) -> list[dict]:
     return [p for p in (card or {}).get("photos", []) if re.search(rf"\b{state}\b", p["part"], re.I)]
 
 
+def _shot_state(text: str, card: dict | None) -> str | None:
+    """A shot that doesn't say the product is open shows it closed, when the card has closed photos. A lid macro that
+    said neither was sent the open-box photo, whose lid clasp faces up, and came back with a second latch on the lid
+    (2026-12-09)."""
+    return shot_state(text) or ("closed" if _state_photos(card, "closed") else None)
+
+
+PLACE_LIT = 0.25       # share of a still's pixels brighter than black: below it there is no room to copy
+
+
+def _place(i: int, f: dict) -> str | None:
+    """The first still as the place reference (room, table, light) for shot i, if it shows a place. A near-black
+    first still (light catching only the lid's edge) was sent as the place, and the model invented a wooden table and
+    a grey wall for two of the black-studio shots (2026-12-09)."""
+    if i <= 0:
+        return None
+    key = (f["_shots"][0] or {}).get("key")
+    path = _asset_path(key)
+    if not path:
+        return key
+    try:
+        import numpy as np
+        from PIL import Image
+        g = np.asarray(Image.open(path).convert("L").resize((96, 96)))
+        return key if float((g > 40).mean()) >= PLACE_LIT else None
+    except Exception:  # noqa: BLE001 - an unreadable still is still a reference
+        return key
+
+
 def shot_warnings(text: str) -> list[str]:
     """Wording that makes still pictures go wrong, learnt from real failures."""
     return [why for rx, why in SHOT_RULES if re.search(rx, text, re.I)]
@@ -601,7 +630,7 @@ def _keyframe_prompt(i: int, f: dict, brand: dict) -> str:
             f"exactly the product in the reference, composed so the camera can move ({sh['camera'].lower()}).")
     if fr := direction.framing(sh["text"]):      # without a size every still came out the same mid-shot (2026-12-08)
         head += " " + fr
-    state = shot_state(sh["text"])
+    state = _shot_state(sh["text"], card)
     main_open = f.get("product_photo") in {p["asset"] for p in _state_photos(card, "open")}
     if state == "closed":
         head += (" In this shot the product is fully closed: the lid sits flush on the base with no gap, nothing of the inside "
@@ -612,13 +641,15 @@ def _keyframe_prompt(i: int, f: dict, brand: dict) -> str:
     pr = f.get("person_ref") and f.get("person_ref") != sh.get("key")    # never a shot's own still as its reference
     person = ("Any hands or arms belong to the same person as in the person reference photo: same skin, watch and sleeves "
               "(or bare forearm)." if pr else "")
-    place = i > 0 and (f["_shots"][0] or {}).get("key")
+    place = _place(i, f)
     if place:
         person += (" Unless this shot happens somewhere else (outdoors, at a car), it is the same room, the same table "
                    "surface and the same light as the place reference photo. Take only the room, surface and light from "
                    "it: this shot has its own camera distance and angle, never the place photo's framing.")
     # with a person reference the photo shows who it is, so the written people line goes first when space runs out
-    return _fit_prompt([(0, head), (3, look), (4 if pr else 2, people), (1, lessons.guards(f.get("product_card"))), (0, person),
+    # the look is what the person asked for: never dropped for length. It was ranked below the lessons and dropped
+    # from all 8 stills of a black-studio storyboard, which then came back on a wooden table and before a wall (2026-12-09)
+    return _fit_prompt([(0, head), (0, look), (4 if pr else 2, people), (1, lessons.guards(f.get("product_card"))), (0, person),
                         (0, products.prompt(card, products.refs(card)) if card else "")])
 
 
@@ -627,7 +658,7 @@ def _keyframe_refs(i: int, f: dict) -> list[dict]:
     open ones (an open photo taught the model a raised lining and a split latch, 2026-12-08)."""
     sh = f["_shots"][i]
     card = products.get(f.get("product_card"))
-    state = shot_state(sh["text"])
+    state = _shot_state(sh["text"], card)
     other = {"open": "closed", "closed": "open"}.get(state)
     same = _state_photos(card, state) if state else []
     opposite = {p["asset"] for p in _state_photos(card, other)} if other else set()
@@ -648,7 +679,7 @@ def _keyframe_refs(i: int, f: dict) -> list[dict]:
     pr = f.get("person_ref")
     if pr and pr != sh.get("key"):
         refs.append({"asset": pr, "tag": "person", "person": True})
-    place = (f["_shots"][0] or {}).get("key") if i > 0 else None
+    place = _place(i, f)
     if place and place not in (pr, sh.get("key")):      # the first still sets the room, table and light for the rest
         refs.append({"asset": place, "tag": "place", "person": True})
     return refs
@@ -687,8 +718,10 @@ async def run_storyboard(ctx: Ctx, f: dict) -> None:
             echoes.append(i + 1)
         f["_shots"][i]["found"] = await asyncio.to_thread(auto_mark, aid, f["product_photo"], f["product_name"].strip(), use_claude)
         metrics.log("made", rid=ctx.run["id"], key=f"shot{i}", asset=aid, credits=metrics.job_credits(j["id"]), source="keyframe", used=True)
-    if not f.get("person_ref") and f["_shots"]:
-        f["person_ref"] = f["_shots"][0]["key"]       # the first keyframe sets the person and place for the rest
+    # the first keyframe sets the person for the rest, when a shot shows one: a near-black product macro became the
+    # "person" reference for every remake of a storyboard with no people in it (2026-12-09)
+    if not f.get("person_ref") and f["_shots"] and any(router.HANDS.search(sh["text"]) for sh in f["_shots"]):
+        f["person_ref"] = f["_shots"][0]["key"]
     _save(ctx.run)
     ctx.done(s, "Review the keyframes: pick, remake or approve each one, then animate the approved shots."
              + (f" Shot {', '.join(map(str, echoes))} came back as a copy of the first still: make another still for it."

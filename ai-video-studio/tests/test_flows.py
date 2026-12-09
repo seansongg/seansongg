@@ -737,6 +737,51 @@ def test_a_closed_shot_is_drawn_from_closed_photos_not_the_open_main_photo(clien
         products.delete(card["id"])
 
 
+def test_a_black_studio_storyboard_keeps_its_look_and_takes_no_room_from_a_dark_first_still(client, photos, tmp_path):
+    """8 black-studio stills (2026-12-09): the look was dropped for length from every prompt, a near-black first still
+    was sent as the place so the model invented a wooden table and a wall, and a lid macro that said neither open nor
+    closed was sent the open-box photo and drew a second latch on the lid."""
+    from PIL import Image
+    from app import products
+    dark = tmp_path / "dark.png"
+    img = np.zeros((400, 300, 3), np.uint8)
+    img[60:64, 40:260] = 180                                             # only a thin lit edge on black
+    Image.fromarray(img).save(dark)
+    dark_id = assets.register(dark)["id"]
+    card = products.save({"name": "Long card", "size": "19 x 12 x 7 cm",
+                          "facts": [f"Fact {n}: " + "the suede and the chrome stay exactly as in the photos, " * 3 for n in range(20)],
+                          "avoid": ["A curved U-shaped latch loop", "Visible stitching"],
+                          "photos": [{"asset": photos["step2"]["id"], "part": "box open, lid up"},
+                                     {"asset": photos["step0"]["id"], "part": "latch, closed"},
+                                     {"asset": photos["step1"]["id"], "part": "box closed, front"}]})
+    try:
+        look = "Dark low-key studio, pure black background, one hard light"
+        f = {"product_photo": photos["step1"]["id"], "product_card": card["id"], "product_name": "key box", "look": look,
+             "_shots": [{"text": "Macro detail: the lid's top edge", "camera": "Push in", "key": dark_id},
+                        {"text": "Macro detail: the seamless suede on the lid", "camera": "Pull back", "key": None}]}
+        p = recipes._keyframe_prompt(1, f, {})
+        assert look in p and len(p) <= recipes.PROMPT_MAX                # the look survives a card that fills the budget
+        assert "nothing of the inside" in p                              # neither open nor closed said: closed
+        refs = [r["asset"] for r in recipes._keyframe_refs(1, f)]
+        assert photos["step2"]["id"] not in refs                         # never the open-box photo
+        assert dark_id not in refs and "same table surface" not in p     # no room to copy from a black frame
+        f["_shots"][0]["key"] = photos["step1"]["id"]                    # a lit first still is the place again
+        assert photos["step1"]["id"] in [r["asset"] for r in recipes._keyframe_refs(1, f) if r["tag"] == "place"] \
+            or "same table surface" in recipes._keyframe_prompt(1, f, {})
+        assert recipes._shot_state("A hand drops the key into the open box", card) == "open"
+    finally:
+        products.delete(card["id"])
+
+
+def test_a_storyboard_without_people_has_no_person_reference(client, photos):
+    """A near-black product macro became the 'person' reference for a storyboard with no people (2026-12-09)."""
+    f = {"product_photo": photos["product"]["id"], "product_name": "grey key box", "project_code": "TEST",
+         "shots": "Wide shot: the closed box on a console // Push in\nMacro detail: the latch // Static", "shot_seconds": "4"}
+    run = wait_run(client, client.post("/api/templates/storyboard_film/run", json={"fields": f}).json()["id"])
+    assert run["status"] == "done", run.get("error")
+    assert not run["fields"].get("person_ref")
+
+
 def test_a_storyboard_still_can_be_fixed_in_part_and_the_fix_waits_to_be_picked(client, photos):
     """A car key came out with a car maker's logo; only the key is repainted, and the result is a new take."""
     import base64
