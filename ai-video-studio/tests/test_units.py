@@ -809,3 +809,34 @@ def test_a_table_edge_beside_the_product_stays_straight_and_a_wall_coloured_lid_
     assert ok and len(rows) > 20
     steps = np.abs(np.diff(rows))
     assert steps.max() < 3, steps.max()                                 # the edge has no break anywhere along it
+
+
+def test_the_studio_catches_its_own_broken_depth_clip(tmp_path, monkeypatch):
+    """Three broken depth clips were found only by the user's eye (2026-12-09). With the product not held as its
+    own layer, the check must see the product move; with the shift unsmoothed, it must see the tear."""
+    import cv2
+    from app import depth
+    from app.providers import still
+    rng = np.random.default_rng(3)
+    img = cv2.resize(rng.integers(60, 200, (40, 24, 3)).astype(np.uint8), (768, 1376), interpolation=cv2.INTER_CUBIC)
+    img[700:950, 200:560] = cv2.resize(rng.integers(0, 255, (12, 16, 3)).astype(np.uint8), (360, 250), interpolation=cv2.INTER_NEAREST)
+    dmap = np.full((1376, 768), 0.2, np.float32)
+    dmap[700:950, 200:560] = np.linspace(0.6, 0.9, 250)[:, None]        # a product whose top and front differ in depth
+    dmap[950:, :] = 0.9
+    dmap[300:700, 380:392] = 0.9                                        # and something thin, near, against the wall
+    monkeypatch.setattr(depth, "estimate", lambda image, box=None: (cv2.GaussianBlur(dmap, (0, 0), 2), "test"))
+    cv2.imwrite(str(tmp_path / "s.png"), img)
+    box = [200 / 768, 700 / 1376, 560 / 768, 950 / 1376]
+    run = lambda: (lambda st: (still.render(tmp_path / "s.png", tmp_path / "c.mp4", "720:1280", 2, "Push in", box, True, True, st), st)[1])({})
+    st = run()
+    assert still.depth_problem(st, still.product_drift(tmp_path / "c.mp4", tmp_path / "s.png", "720:1280", 2, "Push in", box)) == ""
+    monkeypatch.setattr(depth, "product_layer", lambda image, box, d=None: None)
+    st = run()
+    drift = still.product_drift(tmp_path / "c.mp4", tmp_path / "s.png", "720:1280", 2, "Push in", box)
+    assert still.depth_problem(st, drift) == "the product moved", drift
+    monkeypatch.undo()
+    monkeypatch.setattr(depth, "estimate", lambda image, box=None: (cv2.GaussianBlur(dmap, (0, 0), 2), "test"))
+    monkeypatch.setattr(still, "STRETCH", 0.0)
+    monkeypatch.setattr(still, "MAX_SHIFT", 0.05)
+    monkeypatch.setattr(still, "DOLLY", 0.08)
+    assert "torn" in still.depth_problem(run(), 0.0)

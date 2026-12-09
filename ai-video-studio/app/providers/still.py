@@ -162,8 +162,26 @@ def _light(ow: int, oh: int, t: float) -> np.ndarray:
     return np.exp(-((u - c) / 0.18) ** 2)
 
 
+# The studio checks its own depth clips: three were found broken only by the user's eye (2026-12-09). Measured on
+# the real clips: product drift 0.08-0.2 px when right, 1.1 px when the product wasn't its own layer; stretch
+# 0.06-0.22 when right, 2.5 when a thin object tore. A seam check (a surface beside the product moving) could not
+# tell a broken table edge (2.4 px) from a box sitting on a table (2.9 px), so seams are prevented by design
+# instead: the product layer is its own outline and the table always moves with the room.
+STRETCH_MAX = 0.5        # the room's shift may change by at most this many pixels per pixel
+PRODUCT_FLOW = 0.5       # the product may drift at most this many pixels from a plain camera move
+
+
+def depth_problem(stats: dict, drift: float) -> str:
+    """Why a depth clip can't be used, or '' when it can."""
+    if drift > PRODUCT_FLOW:
+        return "the product moved"
+    if stats.get("stretch", 0.0) > STRETCH_MAX:
+        return "something thin would have torn"
+    return ""
+
+
 def render(image: Path, out: Path, ratio: str, seconds: float, camera: str, box=None, depth: bool = True,
-           light: bool = True) -> str:
+           light: bool = True, stats: dict | None = None) -> str:
     """Write the clip; returns a note when the move had to change to keep the product whole. With depth, near
     things move more than far ones as the camera moves (the product stays put: it is the focus), and a soft band
     of light passes over the picture, so a still reads as filmed rather than slid (2026-12-08)."""
@@ -193,6 +211,14 @@ def render(image: Path, out: Path, ratio: str, seconds: float, camera: str, box=
         alpha = depth_mod.product_layer(image, box, d)
         if alpha is None:
             alpha = np.zeros(d.shape, np.float32)
+        else:
+            # the pivot is where the product meets what it stands on: there a real camera shows no movement. Pivoting
+            # on the product's front let the table slide 3.7 px under the box (2026-12-09)
+            pa = (alpha > 0.5).astype(np.uint8)
+            under = cv2.dilate(pa, np.ones((15, 3), np.uint8), anchor=(1, 14)) - pa     # just below its outline
+            under = under > 0
+            if under.sum() > 20:
+                dm = float(np.median(d[under]))
         hole = cv2.dilate((alpha > 0.05).astype(np.uint8), np.ones((9, 9), np.uint8))
         bg_img = cv2.inpaint(img, hole, 5, cv2.INPAINT_TELEA) if hole.any() else img
         d8 = cv2.inpaint((d * 255).astype(np.uint8), hole, 5, cv2.INPAINT_TELEA) if hole.any() else (d * 255).astype(np.uint8)
@@ -229,6 +255,10 @@ def render(image: Path, out: Path, ratio: str, seconds: float, camera: str, box=
                 if big > 0.05:      # spread the shift out so a thin object against a far wall bends, never tears
                     sig = max(3.0, STRETCH * big * s)
                     ox, oy = cv2.GaussianBlur(ox, (0, 0), sig), cv2.GaussianBlur(oy, (0, 0), sig)
+                if stats is not None:          # how much the picture was bent: the clip is checked after it is made
+                    gxx, gyy = np.gradient(ox), np.gradient(oy)
+                    st = float(np.percentile(np.hypot(np.hypot(*gxx), np.hypot(*gyy)), 99.9))
+                    stats["stretch"] = max(stats.get("stretch", 0.0), st)
                 bg = cv2.remap(bg_img, sx + ox, sy + oy, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)
                 fg = cv2.remap(img, sx, sy, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)          # the camera move only
                 a = cv2.remap(alpha, sx, sy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)[..., None]
@@ -244,6 +274,39 @@ def render(image: Path, out: Path, ratio: str, seconds: float, camera: str, box=
     if enc.returncode:
         raise RuntimeError(f"Making the clip failed: {err[-300:]}")
     return note
+
+
+def product_drift(clip: Path, image: Path, ratio: str, seconds: float, camera: str, box, light: bool = True) -> float:
+    """How far the product moved from a plain camera move, in output pixels (optical flow inside the mark)."""
+    if not box:
+        return 0.0
+    img = cv2.imread(str(image))
+    h, w = img.shape[:2]
+    ow, oh = _size(ratio)
+    n = max(2, round(seconds * FPS))
+    frames, _ = plan(w, h, ow, oh, camera, n, box)
+    cap = cv2.VideoCapture(str(clip))
+    worst = 0.0
+    for i in np.linspace(0, n - 1, 5).round().astype(int):
+        cap.set(cv2.CAP_PROP_POS_FRAMES, int(i))
+        ok, f = cap.read()
+        if not ok:
+            continue
+        cx, cy, ww = frames[i]
+        s = ow / ww
+        ref = cv2.warpAffine(img, np.float32([[s, 0, ow / 2 - cx * s], [0, s, oh / 2 - cy * s]]), (ow, oh), flags=cv2.INTER_CUBIC,
+                             borderMode=cv2.BORDER_REFLECT)
+        if light:                     # the same light as the clip, or the light band reads as the product moving
+            band = _light(ow, oh, i / max(1, n - 1))[..., None] * LIGHT
+            ref = (255 - (255 - ref.astype(np.float32)) * (1 - band)).clip(0, 255).astype(np.uint8)
+        a, b = (cv2.cvtColor(cv2.resize(x, (ow // 2, oh // 2)), cv2.COLOR_BGR2GRAY) for x in (ref, f))
+        fl = cv2.calcOpticalFlowFarneback(a, b, None, 0.5, 3, 15, 3, 5, 1.2, 0)
+        x0, y0 = int((box[0] * w - cx) * s / 2 + ow / 4) + 4, int((box[1] * h - cy) * s / 2 + oh / 4) + 4
+        x1, y1 = int((box[2] * w - cx) * s / 2 + ow / 4) - 4, int((box[3] * h - cy) * s / 2 + oh / 4) - 4
+        core = fl[max(0, y0):max(0, y1), max(0, x0):max(0, x1)]
+        if core.size:
+            worst = max(worst, float(np.median(np.hypot(core[..., 0], core[..., 1]))) * 2)
+    return worst
 
 
 class StillMoveProvider(Provider):
@@ -268,9 +331,17 @@ class StillMoveProvider(Provider):
         inp, p = job["inputs"], job["params"]
         box = inp.get("vcheck_box") or review.marked_box(inp.get("asset"))
         out = OUTPUTS / f"still_{job['id']}_{uuid.uuid4().hex[:6]}.mp4"
-        note = await asyncio.to_thread(render, Path(inp["image"]), out, p.get("ratio") or "720:1280",
-                                       float(p.get("duration") or 5), p.get("camera") or "Static", box,
-                                       p.get("depth", True), p.get("light", True))
+        args = (Path(inp["image"]), out, p.get("ratio") or "720:1280", float(p.get("duration") or 5),
+                p.get("camera") or "Static", box)
+        st: dict = {}
+        note = await asyncio.to_thread(render, *args, p.get("depth", True), p.get("light", True), st)
+        if p.get("depth", True):
+            # the studio checks its own depth clip before anyone sees it: three were found broken by eye (2026-12-09)
+            drift = await asyncio.to_thread(product_drift, out, *args[0:1], *args[2:], p.get("light", True))
+            why = depth_problem(st, drift)
+            if why:
+                note = await asyncio.to_thread(render, *args, False, p.get("light", True))
+                note = (note + " " if note else "") + f"Depth was left out of this clip: {why}; it is a plain camera move."
         tid = "still_" + job["id"]
         _tasks[tid] = {"output": str(out), "at": time.time(), "note": note}
         return tid
