@@ -685,7 +685,7 @@ async function tplSetup() {
 }
 $('tplCards').addEventListener('click', e => { const b = e.target.closest('button[data-id]'); if (b) pickTpl(b.dataset.id); });
 function pickTpl(id) {
-  S.tpl = S.tpls.find(t => t.id === id); S.tplVals = {};
+  S.tpl = S.tpls.find(t => t.id === id); S.tplVals = {}; S.tplBatch = [];
   for (const b of $('tplCards').querySelectorAll('button')) b.classList.toggle('on', b.dataset.id === id);
   $('tplBody').hidden = false; $('tplWhat').textContent = S.tpl.what; $('tplErr').hidden = true;
   const voices = (S.cfg.providers.find(p => p.tasks.includes('tts') && p.available && p.id !== 'mock') || S.cfg.providers.find(p => p.tasks.includes('tts')))?.options?.tts?.voices || ['Maya'];
@@ -693,7 +693,7 @@ function pickTpl(id) {
   const langOpts = Object.entries(langs).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('');
   const field = f => {
     const req = f.required ? ' <small>(required)</small>' : '';
-    if (f.type === 'image' || f.type === 'video') return `<label class="drop wide tf" data-id="${f.id}"><input type="file" accept="${f.type === 'image' ? 'image/jpeg,image/png,image/webp' : 'video/*'}"><span class="drop-text"><b>${esc(f.label)}${req}</b><small class="tf-name">Choose a file</small></span></label>`;
+    if (f.type === 'image' || f.type === 'video') return `<label class="drop wide tf" data-id="${f.id}"><input type="file" ${S.tpl?.batch === f.id ? 'multiple' : ''} accept="${f.type === 'image' ? 'image/jpeg,image/png,image/webp' : 'video/*'}"><span class="drop-text"><b>${esc(f.label)}${req}</b><small class="tf-name">Choose a file</small></span></label>`;
     if (f.type === 'scenes') return `<fieldset class="scene-pick" data-id="${f.id}"><legend class="sub">${esc(f.label)}</legend><div class="sp-grid">Loading…</div></fieldset>`;
     if (f.type === 'textarea') return `<label>${esc(f.label)}${req}<textarea rows="${f.id === 'hooks' ? 4 : 2}" data-id="${f.id}" placeholder="${esc(f.placeholder || '')}"></textarea></label>`;
     if (f.type === 'select') return `<label>${esc(f.label)}<select data-id="${f.id}">${f.options.map(o => `<option>${esc(o)}</option>`).join('')}</select></label>`;
@@ -862,7 +862,17 @@ function tplMissing() {
 }
 $('tplFields').addEventListener('change', async e => {
   const drop = e.target.closest('.tf');
-  if (drop && e.target.files?.[0]) {
+  if (drop && e.target.files?.length > 1 && S.tpl?.batch === drop.dataset.id) {
+    // several videos: each uploaded, then each made with the same settings, one after another
+    const files = [...e.target.files], name = drop.querySelector('.tf-name'); S.tplBatch = [];
+    for (const [k, f] of files.entries()) {
+      name.textContent = `Uploading ${k + 1} of ${files.length}…`;
+      try { S.tplBatch.push((await uploadFile(f)).id); } catch (x) { name.textContent = `${f.name}: ${x.message}`; S.tplBatch = []; return; }
+    }
+    S.tplVals[drop.dataset.id] = S.tplBatch[0];
+    name.textContent = `${files.length} videos: each made with these settings, one after another`;
+  } else if (drop && e.target.files?.[0]) {
+    if (S.tpl?.batch === drop.dataset.id) S.tplBatch = [];
     const f = e.target.files[0]; drop.querySelector('.tf-name').textContent = 'Uploading…';
     try { const a = await uploadFile(f); S.tplVals[drop.dataset.id] = a.id; drop.querySelector('.tf-name').textContent = `${f.name}${a.seconds ? ` · ${Number(a.seconds).toFixed(1)} s` : ''}`; }
     catch (x) { drop.querySelector('.tf-name').textContent = x.message; }
@@ -878,7 +888,12 @@ $('tplFields').addEventListener('click', e => { if (e.target.classList.contains(
 $('tplForm').addEventListener('submit', async e => {
   e.preventDefault(); $('tplErr').hidden = true;
   $('tplGo').disabled = true; $('tplGo').textContent = 'Starting…';
-  try { await post(`/api/templates/${S.tpl.id}/run`, { fields: tplValues() }); await refreshRuns(); $('runsPanel').scrollIntoView({ behavior: 'smooth' }); }
+  try {
+    const batch = S.tpl.batch && (S.tplBatch || []).length > 1 ? S.tplBatch : null;
+    for (const id of batch || [null]) await post(`/api/templates/${S.tpl.id}/run`, { fields: id ? { ...tplValues(), [S.tpl.batch]: id } : tplValues() });
+    S.tplBatch = [];
+    await refreshRuns(); $('runsPanel').scrollIntoView({ behavior: 'smooth' });
+  }
   catch (x) { $('tplErr').textContent = x.message; $('tplErr').hidden = false; }
   $('tplGo').disabled = false; $('tplGo').textContent = 'Run template';
 });

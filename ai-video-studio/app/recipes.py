@@ -113,10 +113,26 @@ class Ctx:
             waited += POLL
 
 
+# recipes that work this computer hard (YouTube edits: recognition, cutting, encoding) run one at a time; several
+# videos dropped in together wait their turn instead of slowing each other down
+_heavy: dict[int, asyncio.Semaphore] = {}       # one queue per event loop (tests run several)
+
+
 async def _go(run: dict, recipe: dict) -> None:
     ctx = Ctx(run)
     try:
-        await recipe["run"](ctx, run["fields"])
+        if recipe.get("heavy"):
+            sem = _heavy.setdefault(id(asyncio.get_running_loop()), asyncio.Semaphore(1))
+            if sem.locked():
+                w = ctx.step("Waiting: the video before this one is being made")
+                async with sem:
+                    ctx.done(w)
+                    await recipe["run"](ctx, run["fields"])
+            else:
+                async with sem:
+                    await recipe["run"](ctx, run["fields"])
+        else:
+            await recipe["run"](ctx, run["fields"])
         run["status"] = "done"
     except Exception as e:  # noqa: BLE001 - show the reason on the run card
         msg = getattr(e, "detail", None) or str(e)
@@ -3289,6 +3305,8 @@ RECIPES = {
              "fields": ["thumbnails", "thumb_title", "suggest_shorts", "short_start", "short_length", "short_fit",
                         "social_captions", "caption_style", "insta", "post_text"]},
         ],
+        "batch": "video",          # several videos at once: one run each, the same settings
+        "heavy": True,
         "run": run_youtube_edit,
     },
     "storyboard_film": {
@@ -3347,7 +3365,7 @@ RECIPES = {
 
 def catalogue() -> list[dict]:
     return [{"id": k, **{x: v[x] for x in ("title", "length", "what", "fields")}, "sections": v.get("sections"),
-             "one_of": v.get("one_of") or []} for k, v in RECIPES.items()]
+             "one_of": v.get("one_of") or [], "batch": v.get("batch")} for k, v in RECIPES.items()]
 
 
 def missing(rid: str, fields: dict) -> list[str]:

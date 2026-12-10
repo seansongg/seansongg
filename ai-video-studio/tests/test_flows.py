@@ -1423,3 +1423,21 @@ def test_youtube_chapter_titles_start_a_sentence_and_a_quiet_level_is_described_
     assert "turn it up" not in quiet and "never turn quiet ones up" in quiet
     assert "turn it down" in voice.loudness_check({"after": -11.0, "peak": -1.0})["text"]
     assert all(re.search("[가-힣]", k) for k in _korean([quiet, voice.loudness_check({"after": -11.0, "peak": -1.0})["text"]]))
+
+
+def test_several_youtube_edits_wait_their_turn(client, tmp_path):
+    """Several videos dropped in at once: each its own run with the same settings, made one after another (two at
+    once would slow both on a laptop), the later one saying it is waiting."""
+    a = assets.register(_talk_video(tmp_path / "a.mp4", 20))
+    b = assets.register(_talk_video(tmp_path / "b.mp4", 20))
+    f = {"cut_silence": True, "fillers": False, "level": False, "captions": False, "chapters": False, "thumbnails": True,
+         "suggest_shorts": False}
+    cat = {t["id"]: t for t in client.get("/api/templates").json()}
+    assert cat["youtube_edit"]["batch"] == "video"
+    r1 = client.post("/api/templates/youtube_edit/run", json={"fields": {**f, "video": a["id"]}}).json()["id"]
+    r2 = client.post("/api/templates/youtube_edit/run", json={"fields": {**f, "video": b["id"]}}).json()["id"]
+    one, two = wait_run(client, r1, 300), wait_run(client, r2, 300)
+    assert one["status"] == two["status"] == "done", (one.get("error"), two.get("error"))
+    assert two["steps"][0]["title"].startswith("Waiting")
+    work = [s for s in two["steps"] if not s["title"].startswith("Waiting")]
+    assert work[0]["started"] >= max(s["ended"] for s in one["steps"])        # began after the first had finished
