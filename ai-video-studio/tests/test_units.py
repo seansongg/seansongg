@@ -1162,14 +1162,16 @@ def test_the_films_music_starts_at_the_tracks_steadiest_stretch(tmp_path):
     """A 16 s track rose out of silence for 5 s and faded from 12 s whatever its brief said (2026-12-09)."""
     import subprocess
     from app import finishing
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "anoisesrc=d=16:c=pink:a=0.3",
+    # seeded: unseeded noise moved the steadiest start between 4.0 and 5 s, failing 3 runs in 20 (2026-12-10). From 4 s
+    # the fade-in is already at 80%, which is the point: no 5 s rise out of silence
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "anoisesrc=d=16:c=pink:a=0.3:seed=7",
                     "-af", "afade=t=in:d=5,afade=t=out:st=12:d=4", "-ar", "44100", str(tmp_path / "m.wav")], check=True)
     off = finishing.music_window(tmp_path / "m.wav", 6.0)
-    assert 4.5 <= off <= 6.5, off
+    assert 4.0 <= off <= 6.5, off
     assert finishing.music_problems(tmp_path / "m.wav", 6.0, off) == []
     assert any("silent" in w for w in finishing.music_problems(tmp_path / "m.wav", 6.0, 0.0))
     # the finished film is what is checked: its own short fade in and out are not holes (2026-12-09)
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "anoisesrc=d=8:c=pink:a=0.3",
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "anoisesrc=d=8:c=pink:a=0.3:seed=7",
                     "-af", "afade=t=in:d=0.4,afade=t=out:st=6.5:d=1.5", "-ar", "44100", str(tmp_path / "f.wav")], check=True)
     assert finishing.music_problems(tmp_path / "f.wav", 8.0, 0.0, (0.6, 1.6)) == []
     assert any("silent" in w for w in finishing.music_problems(tmp_path / "f.wav", 8.0))

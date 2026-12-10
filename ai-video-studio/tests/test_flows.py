@@ -2161,3 +2161,53 @@ def test_an_ad_set_in_other_languages_and_the_brand_guide(client, photos, monkey
     assert social.guide_checks(social.guide({}), ["cheapest"], st, info) == []          # no guide, no checks
     client.put("/api/brand", json={"guide_banned": "", "guide_required": "", "guide_colors": "", "guide_logo_min": 0})
     assert kit is not None
+
+
+def test_a_product_photo_is_cut_out_once_not_once_per_ad_size(tmp_path, monkeypatch):
+    """An ad set cut the same product photo out three times (once per size), and a busy backdrop failed three
+    times: one change to the words took 9 s (2026-12-10). A photo is cut out once, a failure remembered too,
+    and a changed file is cut out again."""
+    from PIL import Image
+    from app import listing
+    calls = []
+    real = listing.cut_out_backdrop
+    monkeypatch.setattr(listing, "cut_out_backdrop", lambda p: (calls.append(p), real(p))[1])
+    p = tmp_path / "prod.png"
+    im = Image.new("RGB", (400, 400), (246, 246, 244))
+    im.paste((30, 110, 110), (140, 100, 260, 320))
+    im.save(p)
+    a = listing.cutout(p)
+    b = listing.cutout(p)
+    assert len(calls) == 1 and a[1].shape == b[1].shape
+    b[1][:] = 0                                                              # a caller's copy, not the kept one
+    assert listing.cutout(p)[1].any()
+    busy = tmp_path / "busy.png"
+    Image.effect_noise((400, 400), 120).convert("RGB").save(busy)
+    for _ in range(2):
+        try:
+            listing.cutout(busy)
+        except ValueError:
+            pass
+    assert sum(1 for c in calls if c.name == "busy.png") <= 1
+    import os, time
+    im.paste((200, 60, 60), (140, 100, 260, 320))
+    im.save(p)
+    os.utime(p, (time.time() + 5, time.time() + 5))
+    listing.cutout(p)
+    assert sum(1 for c in calls if c.name == "prod.png") == 2
+
+
+def test_a_changed_brand_guide_rechecks_ads_already_made(client, photos):
+    """A do-not-use word set after the ads were made left them saying "All checks passed" (2026-12-10). Shown
+    ads are checked against the guide as it is now, without remaking them."""
+    run = _social(client, photos, scene_photo=photos["scene"]["id"])
+    rid = run["id"]
+    warn = lambda r: [c["text"] for o in r["outputs"] if o.get("slot") for c in o["checks"] if c["text"].startswith("Brand guide:")]
+    assert warn(client.get(f"/api/runs/{rid}").json()) == []
+    client.put("/api/brand", json={"guide_banned": "offline"})                 # the headline says "safely offline"
+    try:
+        got = warn(client.get(f"/api/runs/{rid}").json())
+        assert len(got) == 3 and "offline" in got[0]
+    finally:
+        client.put("/api/brand", json={"guide_banned": ""})
+    assert warn(client.get(f"/api/runs/{rid}").json()) == []

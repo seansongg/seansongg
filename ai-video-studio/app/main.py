@@ -1893,6 +1893,7 @@ def runs():
 
 # ---------- agency sign-off ----------
 def _approval_payload(run: dict, for_client: bool = False) -> dict:
+    run = recipes.refresh_guide(run)
     a = approvals.view(run)
     if for_client:
         a.pop("token", None)
@@ -2068,7 +2069,7 @@ def _run_or_404(rid: str) -> dict:
 
 @app.get("/api/runs/{rid}")
 def run_get(rid: str):
-    return _run_or_404(rid)
+    return recipes.refresh_guide(_run_or_404(rid))
 
 
 @app.post("/api/runs/{rid}/slots/{slot}")

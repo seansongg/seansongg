@@ -19,6 +19,7 @@ zoom, 2000 recommended). Secondary images may carry text and lifestyle scenes.
 from __future__ import annotations
 
 import re
+import threading
 from pathlib import Path
 
 import cv2
@@ -223,7 +224,38 @@ def _parts(stats: np.ndarray, h: int, w: int) -> list[int]:
             if i == big or (r[4] >= max(SPECK * h * w, PART_OF_MAIN * stats[big, 4]) and not edge(r))]
 
 
+_CUTS: dict = {}          # (file, size, change time) -> (image, mask, notes); the newest few products
+_CUTS_MAX = 12
+_cuts_lock = threading.Lock()
+
+
 def cutout(photo: Path) -> tuple[Image.Image, np.ndarray, dict]:
+    """cut_out_backdrop, kept per photo: an ad set cut the same product photo out once per size (GrabCut, about
+    2.5 s each), so one change to the words took 9 s (2026-12-10). Callers get their own copies."""
+    p = Path(photo)
+    try:
+        st = p.stat()
+        key = (str(p.resolve()), st.st_size, st.st_mtime_ns)
+    except OSError:
+        return cut_out_backdrop(p)
+    with _cuts_lock:
+        hit = _CUTS.get(key)
+    if hit is None:
+        try:
+            hit = cut_out_backdrop(p)
+        except ValueError as e:              # a busy backdrop fails the same way every time: remember that too
+            hit = e
+        with _cuts_lock:
+            _CUTS[key] = hit
+            while len(_CUTS) > _CUTS_MAX:
+                _CUTS.pop(next(iter(_CUTS)))
+    if isinstance(hit, ValueError):
+        raise ValueError(*hit.args)
+    im, mask, notes = hit
+    return im.copy(), mask.copy(), dict(notes)
+
+
+def cut_out_backdrop(photo: Path) -> tuple[Image.Image, np.ndarray, dict]:
     """Separate the product from a plain backdrop. Returns (RGB image, 0-255 mask, notes).
 
     Works for studio-style photos (product on a plain, roughly even background): estimates the

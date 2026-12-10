@@ -352,12 +352,41 @@ def _social_prompt(f: dict, brand: dict) -> str:
     return text
 
 
-def _store_social(run: dict, slot: str, label: str, img, checks: list[dict]) -> dict:
+def _guide_in(texts: list[str], info: dict) -> dict:
+    """What an ad's guide checks need, kept with it so a changed guide re-checks it without remaking it."""
+    return {"texts": [t for t in texts if t], "parts": info.get("parts") or {}, "size": info.get("size")}
+
+
+def refresh_guide(run: dict) -> dict:
+    """The run with every ad's brand-guide checks made against the guide as it is now. Setting a do-not-use word
+    left ads made before it saying "All checks passed" (2026-12-10). Not saved: read each time it is shown."""
+    outs = [o for o in run.get("outputs") or [] if o.get("guide_in")]
+    held = [x for x in (run.get("fields") or {}).get("_held") or [] if x.get("guide_in")]
+    if not outs and not held:
+        return run
+    try:
+        brand, logo = ACT["brand"]((run.get("fields") or {}).get("brand_kit"))
+    except Exception:  # noqa: BLE001 - a removed kit: leave the checks as they were made
+        return run
+    st, g = _style(brand, logo), social.guide(brand)
+    tag = "Brand guide:"
+    for o in outs:
+        gi = o["guide_in"]
+        o["checks"] = [c for c in o.get("checks") or [] if not c.get("text", "").startswith(tag)] + \
+            social.guide_checks(g, gi["texts"], st, {"parts": gi["parts"], "size": gi["size"]})
+    for x in held:
+        gi = x["guide_in"]
+        x["reasons"] = [r for r in x.get("reasons") or [] if not r.startswith(tag)] + \
+            [c["text"] for c in social.guide_checks(g, gi["texts"], st, {"parts": gi["parts"], "size": gi["size"]})]
+    return run
+
+
+def _store_social(run: dict, slot: str, label: str, img, checks: list[dict], extra: dict | None = None) -> dict:
     fd, tmp = tempfile.mkstemp(suffix=".jpg")
     os.close(fd)
     img.save(tmp, quality=93, subsampling=0)
     a = assets.register(Path(tmp), origin=f"run:{run['id']}")
-    entry = {"label": label, "url": a["url"], "job": None, "slot": slot, "asset": a["id"], "checks": checks}
+    entry = {"label": label, "url": a["url"], "job": None, "slot": slot, "asset": a["id"], "checks": checks, **(extra or {})}
     run["outputs"] = [o for o in run["outputs"] if o.get("slot") != slot] + [entry]
     _save(run)
     return entry
@@ -492,7 +521,8 @@ def build_social_set(run: dict, variant: str = "a") -> None:
         slot = fmt if variant == "a" else f"{fmt}_{variant}"
         label = spec["label"] + _version_label(variant)
         _store_social(run, slot, label, img, checks + _ad_guide_checks(brand, st, words, info)
-                      + [c for c in wchecks if c.get("level") != "ok"])
+                      + [c for c in wchecks if c.get("level") != "ok"],
+                      {"guide_in": _guide_in([words["ad_headline"], words["ad_sub"], words["ad_cta"], words["ad_offer"]], info)})
     order = ["a", "b"] + list(translate.LANGS)
     rank = {(x if v == "a" else f"{x}_{v}"): i * 10 + j for i, v in enumerate(order) for j, x in enumerate(social.FORMATS)}
     run["outputs"] = sorted(run["outputs"], key=lambda o: rank.get(o.get("slot"), 50 if o.get("reel") else 99))
@@ -1901,7 +1931,8 @@ def build_ad_batch(run: dict) -> dict:
                 reasons = [c["text"] for c in allc if c.get("level") in ("warn", "block")]
                 label = f"{'Scene ' + str(si + 1) if aid else 'Brand colour'} · Hook {hi + 1} · {social.FORMATS[fmt]['label']}"
                 meta = {"scene": aid, "scene_n": si + 1, "hook_n": hi + 1, "hook": hook, "format": fmt,
-                        "ad_name": perf.ad_name(f.get("project_code", ""), run["id"], si + 1, hi + 1, fmt)}
+                        "ad_name": perf.ad_name(f.get("project_code", ""), run["id"], si + 1, hi + 1, fmt),
+                        "guide_in": _guide_in([hook, sub, cta, offer], info)}
                 if reasons:
                     fd, tmp = tempfile.mkstemp(suffix=".jpg")
                     os.close(fd)
@@ -1978,6 +2009,7 @@ def _batch_render(run: dict, meta: dict, adj: dict | None):
     cta = _batch_cta(f, meta["hook"] + " " + sub)
     img, checks = social.compose(meta["format"], scene, product, st, meta["hook"], sub, cta, offer, box, adj=adj, info=meta.setdefault("_info", {}))
     checks = checks + social.guide_checks(social.guide(brand), [meta["hook"], sub, cta, offer], st, meta["_info"])
+    meta["guide_in"] = _guide_in([meta["hook"], sub, cta, offer], meta["_info"])
     words = _checks([meta["hook"]], f) + _checks([sub, offer], f)
     allc = checks + [c for c in words if c.get("level") != "ok"]
     return img, allc, [c["text"] for c in allc if c.get("level") in ("warn", "block")]
@@ -2014,7 +2046,9 @@ def batch_layout(rid: str, slot: str, adj: dict | None, all_sizes: bool = False)
             else:
                 hand.pop(o["slot"], None)
             meta = {k: o.get(k) for k in keys}
-            img, allc, reasons = _batch_render(run, dict(meta), a or None)
+            m = dict(meta)
+            img, allc, reasons = _batch_render(run, m, a or None)
+            meta["guide_in"] = m.get("guide_in")
             run["outputs"] = [x for x in run["outputs"] if x.get("slot") != o["slot"]]
             f["_held"] = [x for x in f.get("_held") or [] if x["slot"] != o["slot"]]
             if reasons:
