@@ -3,6 +3,8 @@
    English. To add another language, copy this file. */
 (() => {
   const ES = {
+    "The clip comes back landscape with the person re-framed to the centre and the background redrawn: things beside them, like a map or a product, do not stay.": "El clip vuelve en horizontal, con la persona reencuadrada al centro y el fondo redibujado: lo que tenga al lado, como un mapa o un producto, no se mantiene.",
+    "A person in one photo says your script to camera, with captions, optional music and versions in other languages, the same person in each. The person is re-framed to the centre and the background redrawn, so use a photo of the person alone.": "Una persona de una foto dice tu guion a cámara, con subtítulos, música opcional y versiones en otros idiomas, siempre la misma persona. La persona se reencuadra al centro y el fondo se redibuja, así que usa una foto de la persona sola.",
     "Photo of the person": "Foto de la persona",
     "Talking person": "Persona que habla",
     "Join one photo of the person, and the words to say (a text card) or a voiceover card.": "Une una foto de la persona y lo que dice (una tarjeta de texto) o una tarjeta de locución.",
@@ -13,7 +15,6 @@
     "price not published": "precio no publicado",
     "Presenter video": "Vídeo con presentador",
     "the script's length, 9:16 + 1:1 + 16:9": "la duración del guion, 9:16 + 1:1 + 16:9",
-    "A person in one photo says your script to camera, with captions, optional music and versions in other languages, the same person in each.": "Una persona de una foto dice tu guion a cámara, con subtítulos, música opcional y versiones en otros idiomas, siempre la misma persona.",
     "Photo of the person (face clear, looking at the camera)": "Foto de la persona (cara nítida, mirando a cámara)",
     "What they say": "Lo que dice",
     "Captions (SRT file)": "Subtítulos (archivo SRT)",

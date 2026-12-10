@@ -964,6 +964,8 @@ async def deliver(jid: str, req: DeliverReq):
     b = brand()
     logo = Path(assets.get(b["logo"])["path"]) if b.get("logo") else None
     out_dir = OUTPUTS / "deliver" / jid
+    base = store.get_job(j["params"]["base"]) if j["task_type"] == "mix" and j["params"].get("base") else j
+    speaker = (base or {}).get("task_type") == "talking_video"      # a person speaking: shapes follow the face
     if req.fit == "follow":       # each shape made to follow the product first, then labelled and carded as usual
         track = (j["inputs"].get("vcheck") or {}).get("track") or []
         path = [(x["t"], x["box"], x.get("prev")) for x in track if x.get("box")] or None
@@ -971,7 +973,8 @@ async def deliver(jid: str, req: DeliverReq):
         out_dir.mkdir(parents=True, exist_ok=True)
         for fmt in req.formats:
             tmp = out_dir / f"_shape_{fmt.replace(':', 'x').replace(' ', '')}.mp4"
-            p = await asyncio.to_thread(reframe.render, src, tmp, finishing.FORMATS[fmt], path)
+            p = await asyncio.to_thread(reframe.render_face, src, tmp, finishing.FORMATS[fmt]) if speaker \
+                else await asyncio.to_thread(reframe.render, src, tmp, finishing.FORMATS[fmt], path)
             got = await asyncio.to_thread(finishing.deliver, tmp, j, b, [fmt], "crop", req.label,
                                           req.card_seconds if req.end_card else 0, logo, out_dir)
             for f in got:

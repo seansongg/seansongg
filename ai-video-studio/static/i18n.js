@@ -503,7 +503,6 @@
     "price not published": "가격 미공개",
     "Presenter video": "발표자 영상",
     "the script's length, 9:16 + 1:1 + 16:9": "대본 길이, 9:16 + 1:1 + 16:9",
-    "A person in one photo says your script to camera, with captions, optional music and versions in other languages, the same person in each.": "사진 한 장 속 인물이 카메라를 보고 대본을 말해요. 자막, 선택 음악, 다른 언어 버전까지 같은 사람으로 만들어요.",
     "Photo of the person (face clear, looking at the camera)": "인물 사진 (얼굴이 또렷하고 카메라를 보는)",
     "What they say": "할 말",
     "Captions (SRT file)": "자막 (SRT 파일)",
@@ -515,6 +514,8 @@
     "The script can be at most 5,000 characters.": "대본은 최대 5,000자예요.",
     "Setting up the person took more than 10 minutes.": "인물 설정이 10분 넘게 걸렸어요.",
     "Photo of the person": "인물 사진",
+    "The clip comes back landscape with the person re-framed to the centre and the background redrawn: things beside them, like a map or a product, do not stay.": "영상은 가로로 나오고, 인물이 가운데로 다시 잡히며 배경은 새로 그려져요: 옆에 있던 지도나 제품은 남지 않아요.",
+    "A person in one photo says your script to camera, with captions, optional music and versions in other languages, the same person in each. The person is re-framed to the centre and the background redrawn, so use a photo of the person alone.": "사진 한 장 속 인물이 카메라를 보고 대본을 말해요. 자막, 선택 음악, 다른 언어 버전까지 같은 사람으로 만들어요. 인물은 가운데로 다시 잡히고 배경은 새로 그려지니, 인물만 있는 사진을 쓰세요.",
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',
   };

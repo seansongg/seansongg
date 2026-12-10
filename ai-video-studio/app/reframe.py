@@ -240,3 +240,28 @@ def film_path(clips: list[dict], crossfade: float) -> list[tuple[float, list]] |
         out += [(start + x["t"], x["box"], x.get("prev")) for x in tr]
         start += max(0.0, c["seconds"] - crossfade)
     return sorted(out, key=lambda x: x[0])
+
+
+def render_face(src: Path, out: Path, size: tuple[int, int]) -> dict:
+    """One shape of a clip of someone speaking: cut around their face, filling the frame. A presenter's 9:16
+    came out as a small landscape picture between two blurred bands, because the product rules (never cut in
+    below a share of the picture) were used for a person (2026-12-10). No face found: the usual rules."""
+    from . import faces
+    meta = media.probe(src)
+    sw, sh, dur = meta.get("width"), meta.get("height"), meta.get("seconds") or 0
+    face = faces.in_video(src, 0, max(0.5, dur))
+    if not face or not sw or not sh:
+        return render(src, out, size, None)
+    w, h = size
+    if w / h < sw / sh:
+        cw, ch = round(sh * w / h), sh
+    else:
+        cw, ch = sw, round(sw * h / w)
+    cx, cy = faces.crop_centre(face, (sw, sh), size)
+    x = int(min(max(cx * sw - cw / 2, 0), sw - cw))
+    y = int(min(max(cy * sh - ch / 2, 0), sh - ch))
+    finishing._run(finishing.FF + ["-i", str(src), "-vf", f"crop={cw}:{ch}:{x}:{y},scale={w}:{h}:flags=lanczos,setsar=1",
+                                   "-map", "0:v", "-map", "0:a?", "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
+                                   "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out)], f"{w}x{h} version")
+    keep = cw * ch / (sw * sh)
+    return {"mode": "face", "crop": [cw, ch], "why": f"Cut around the speaker's face ({keep:.0%} of the picture kept)."}

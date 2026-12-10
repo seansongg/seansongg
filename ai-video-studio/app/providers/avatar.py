@@ -12,6 +12,11 @@ From https://docs.dev.runwayml.com (read 2026-12-10):
   recorded in config.MEASURED_CREDITS["avatar_setup"].
 
 One avatar is made per photo and reused (data/avatars.json), so the set-up is paid once per person.
+
+Measured on real runs (2026-12-10): set-up cost nothing (MEASURED_CREDITS["avatar_setup"]). The clip always came back
+landscape, 1088x704, whatever the photo's shape, and the person was re-framed to the centre with the background
+redrawn: a weather map beside the presenter was gone. The studio cuts the other shapes around the face
+(reframe.render_face) and says so before a photo with a set behind the person is used.
 """
 import asyncio
 import json

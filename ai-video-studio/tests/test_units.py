@@ -1734,3 +1734,26 @@ def test_talking_person_requests_match_runways_documented_shapes(monkeypatch, tm
     vid = next(b for m, u, b in sent if u == "/v1/avatar_videos")
     assert vid["speech"] == {"type": "audio", "audio": "runway://line.wav"}
     assert p.estimate("talking_video", {"text": "Hi"}, {"asset": "as_photo"}).credits == 3   # set-up already paid
+
+
+def test_a_speakers_shapes_are_cut_around_the_face_not_put_on_blurred_bands(tmp_path, monkeypatch):
+    """A presenter's 9:16 came out as a small landscape picture between two blurred bands (2026-12-10): the
+    product rules, which never cut in deep, were used for a person. A speaker's shape is cut around the face."""
+    import subprocess
+    from app import faces, media, reframe
+    src = tmp_path / "talk.mp4"            # landscape like the avatar clips: the 'person' is the red left half
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=544x704:d=2", "-f", "lavfi",
+                    "-i", "color=c=blue:s=544x704:d=2", "-f", "lavfi", "-i", "sine=frequency=300:duration=2",
+                    "-filter_complex", "[0][1]hstack[v]", "-map", "[v]", "-map", "2:a", "-c:a", "aac", "-pix_fmt", "yuv420p",
+                    str(src)], check=True)
+    monkeypatch.setattr(faces, "in_video", lambda v, a, b, n=8: (0.2, 0.2, 0.15, 0.3))   # a face on the left
+    out = tmp_path / "v.mp4"
+    p = reframe.render_face(src, out, (1080, 1920))
+    meta = media.probe(out)
+    assert p["mode"] == "face" and (meta["width"], meta["height"]) == (1080, 1920) and meta.get("has_audio")
+    frame = subprocess.run(["ffmpeg", "-v", "error", "-ss", "1", "-i", str(out), "-frames:v", "1", "-f", "rawvideo",
+                            "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
+    px = np.frombuffer(frame, np.uint8).reshape(1920, 1080, 3).astype(int)
+    assert (px[:, :, 0] > 180).mean() > 0.95                   # all of it is the speaker's side: no bands, no blue
+    monkeypatch.setattr(faces, "in_video", lambda v, a, b, n=8: None)
+    assert reframe.render_face(src, tmp_path / "n.mp4", (1080, 1920))["mode"] != "face"   # no face: the usual rules

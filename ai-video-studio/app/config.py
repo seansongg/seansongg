@@ -95,4 +95,7 @@ MAX_UPLOAD_MB = 200
 # A guess for voice design was 2-5 credits; it was 50 (it reads a ~107 s preview sample), 2026-12-08.
 MEASURED_CREDITS = {
     "voice_design": {"credits": 50, "measured": "2026-12-08", "note": "eleven_ttv_v3 voice design from a text prompt"},
+    # a first avatar video, set-up included, took 4 credits (9.0 s, 63-character Korean script); a second person's,
+    # 7.7 s and 50 characters, also 4: setting a person up cost nothing, and the published rule (5 and 4) is an upper bound
+    "avatar_setup": {"credits": 0, "measured": "2026-12-10", "note": "Runway POST /v1/avatars from a photo"},
 }

@@ -3540,7 +3540,7 @@ RECIPES = {
     },
     "presenter": {
         "title": "Presenter video", "length": "the script's length, 9:16 + 1:1 + 16:9",
-        "what": "A person in one photo says your script to camera, with captions, optional music and versions in other languages, the same person in each.",
+        "what": "A person in one photo says your script to camera, with captions, optional music and versions in other languages, the same person in each. The person is re-framed to the centre and the background redrawn, so use a photo of the person alone.",
         "fields": [
             {"id": "person_photo", "type": "image", "label": "Photo of the person (face clear, looking at the camera)", "required": True},
             {"id": "script", "type": "textarea", "label": "What they say", "placeholder": "Hi, I'm here to show you the mug we made for slow mornings.", "required": True},

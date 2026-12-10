@@ -1802,3 +1802,14 @@ def test_a_person_in_a_photo_says_the_script_on_the_canvas_and_in_the_presenter_
 def OUTPUTS_DIR():
     from app.config import OUTPUTS
     return OUTPUTS
+
+
+def test_a_talking_clip_is_delivered_cut_around_the_face(client, photos, monkeypatch):
+    from app import faces
+    j = client.post("/api/talking", json={"photo": photos["scene"]["id"], "text": "Hello there, a short line."}).json()
+    wait_until(lambda: store.get_job(j["id"])["status"] == "succeeded", 120)
+    monkeypatch.setattr(faces, "in_video", lambda v, a, b, n=8: (0.4, 0.2, 0.2, 0.3))
+    r = client.post(f"/api/jobs/{j['id']}/deliver", json={"formats": ["9:16", "1:1"]})
+    assert r.status_code == 200, r.text
+    how = [f.get("how") or "" for f in r.json()["files"] if f["format"] in ("9:16", "1:1")]
+    assert len(how) == 2 and all(h.startswith("Cut around the speaker's face") for h in how), how
