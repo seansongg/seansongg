@@ -77,6 +77,8 @@ legend{font:700 16px/1.2 "Red Hat Display",sans-serif;padding:0;margin-bottom:10
 .clean{margin-top:12px}
 .inline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .inline input{flex:1;min-width:180px}
+/* but not a checkbox or radio: stretched to 180px they sat far from their labels (delivery options, 2026-12-10) */
+.inline input[type=checkbox],.inline input[type=radio]{flex:0 0 auto;min-width:0}
 .inline.gap{margin:6px 0 10px}
 .btn{font:600 15px/1 "Red Hat Text",sans-serif;padding:11px 14px;border-radius:8px;border:1px solid var(--brand);background:var(--brand);color:#fff;cursor:pointer;white-space:nowrap}
 .btn:disabled{opacity:.5;cursor:wait}
@@ -131,7 +133,7 @@ legend{font:700 16px/1.2 "Red Hat Display",sans-serif;padding:0;margin-bottom:10
 .s-done i{background:#0b7a47}.s-running i{background:#e8a400}.s-failed i{background:#c4113f}
 .steps small{color:var(--muted)}
 /* audio */
-.wide-seg{display:flex;margin-bottom:16px}
+.wide-seg{display:flex;width:100%;margin-bottom:16px}
 .wide-seg button{flex:1}
 .aud-tile{display:flex;flex-direction:column;align-items:center;gap:10px;color:#d7dcea;font-size:13px}
 .wave{display:flex;align-items:center;gap:3px;height:48px}
@@ -173,7 +175,7 @@ dialog.wide{max-width:min(860px,94vw);width:100%}
 .review{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
 .review input{flex:1;min-width:200px}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
-.seg button{font:inherit;font-size:14px;padding:8px 12px;border:0;background:var(--bg);color:var(--ink);cursor:pointer;border-right:1px solid var(--line)}
+.seg button{font:inherit;font-size:14px;padding:8px 12px;white-space:nowrap;border:0;background:var(--bg);color:var(--ink);cursor:pointer;border-right:1px solid var(--line)}
 .seg button:last-child{border-right:0}
 .seg button[aria-checked=true]{background:var(--brand);color:#fff}
 .seg button[data-v=approved][aria-checked=true]{background:#0b7a47}
@@ -753,3 +755,8 @@ ol.vers li .fit,ol.vers li .sb-rmv{grid-column:2}
 .cap-list li{display:grid;grid-template-columns:52px 1fr;gap:10px;align-items:start}
 .cap-list .cap-t{font-variant-numeric:tabular-nums;color:var(--muted, #8a8a93);padding-top:8px;font-size:13px}
 .cap-list textarea{width:100%;resize:vertical;min-height:44px}
+
+/* a clip's files on one row: its name, then 9:16 · 4:5 · cover */
+.out-group{align-items:center}
+.out-group .og-name{font-size:13px;color:var(--muted, #8a8a93);margin-right:4px;min-width:170px}
+.out-group .outimg img{height:44px}

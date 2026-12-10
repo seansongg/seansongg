@@ -1471,3 +1471,35 @@ def test_captions_are_corrected_and_the_clips_made_again_without_recognising_aga
     assert "Welcome to Aurum today." in srt and "Aurom" not in srt
     assert clip.stat().st_mtime > before and len(calls) == 1                          # remade, not recognised again
     assert "Aurum" in (recipes.ACT["brand"](run["fields"]["brand_kit"])[0].get("words") or [])
+
+
+def test_ui_checkboxes_sit_by_their_labels_and_run_files_group_by_clip():
+    """The delivery options' radios and checkboxes were stretched to 180 px, far from their labels; a YouTube edit's
+    run showed 14 long buttons repeating each clip's name. Checked in a browser with the studio's own CSS and code."""
+    import json, pathlib, re, shutil, subprocess
+    if not shutil.which("node"):
+        import pytest; pytest.skip("node not installed")
+    root = pathlib.Path(__file__).resolve().parents[1] / "static"
+    css = (root / "app.css").read_text()
+    js = (root / "app.js").read_text()
+    fn = js[js.index("const SHORT_KIND"):js.index("\n}\n", js.index("function outputsHtml")) + 2]
+    outs = [{"label": "Edited video", "url": "/a.mp4"}, {"label": "Captions (SRT: upload in YouTube Studio > Subtitles)", "url": "/c.srt"},
+            {"label": "Best moment 1 (0:06–0:19) · Shorts, TikTok, Reels 9:16", "url": "/s.mp4"},
+            {"label": "Best moment 1 (0:06–0:19) · Instagram feed 4:5", "url": "/f.mp4"},
+            {"label": "Best moment 1 (0:06–0:19) · Reels cover", "url": "/c.jpg"}]
+    run = """
+const { chromium } = require('playwright');
+(async () => { const [css, fn, outs] = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+  const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1200, height: 800 } });
+  await p.setContent(`<style>${css}</style><div class="subpanel"><div class="inline gap"><label class="switch"><input type="radio" name="fit" checked><span>Follow the product</span></label><label class="switch"><input type="checkbox" checked><span>AI label</span></label></div></div><div id="o"></div>`);
+  const gap = await p.evaluate(() => [...document.querySelectorAll('.switch')].map(l => l.querySelector('span').getBoundingClientRect().left - l.querySelector('input').getBoundingClientRect().right));
+  const html = await p.evaluate(([fn, outs]) => { const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]); eval(fn + '; window.oh = outputsHtml;'); return window.oh(outs); }, [fn, outs]);
+  console.log(JSON.stringify({ gap, html })); await b.close(); })();
+"""
+    out = subprocess.run(["node", "-e", run], input=json.dumps([css, fn, outs]), capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr
+    r = json.loads(out.stdout)
+    assert all(0 <= g < 20 for g in r["gap"]), r["gap"]
+    html = r["html"]
+    assert html.count('class="og-name">Best moment 1 (0:06–0:19)<') == 1 and ">9:16<" in html and ">4:5<" in html   # one row per clip
+    assert ">Captions<" in html and "Captions (SRT" in html                       # short name, the whole in the tooltip

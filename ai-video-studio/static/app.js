@@ -925,14 +925,31 @@ async function refreshRuns() {
     ${r.recipe === 'youtube_edit' && r.status === 'done' && r.fields?._yt?.captions ? `<button type="button" class="btn ghost cap-open" data-id="${esc(r.id)}">Fix captions</button>` : ''}
     ${r.recipe === 'ad_batch' && r.status === 'done' ? `<button type="button" class="btn ab-open" data-id="${esc(r.id)}">Review batch</button> <a class="btn ghost" href="/api/runs/${esc(r.id)}/zip" download>Download passed ads (ZIP)</a>` : ''}
     ${r.recipe === 'social_ads' && r.outputs.some(o => o.slot) ? `<button type="button" class="btn sa-open" data-id="${esc(r.id)}">Review ads</button> <a class="btn ghost" href="/api/runs/${esc(r.id)}/zip" download>Download all (ZIP)</a>` : ''}
-    ${r.outputs.length ? `<div class="files">${r.outputs.map(o => /\.(jpe?g|png|webp)$/i.test(o.url)
-      ? `<a class="outimg" href="${esc(o.url)}" target="_blank" rel="noopener" title="${esc(o.label)}"><img src="${esc(o.url)}" alt="${esc(o.label)}" loading="lazy"></a>`
-      : `<a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.label)}</a>`).join('')}</div>` : ''}
+    ${r.outputs.length ? outputsHtml(r.outputs) : ''}
     <details class="run-more" data-id="${esc(r.id)}" ${open.has(r.id) ? 'open' : ''}><summary>Steps (${r.steps.length})</summary>
     <ol class="steps">${r.steps.map(s => `<li class="s-${esc(s.status)}"><i></i>${esc(s.title)}${s.note ? noteHtml(s.note) : ''}${s.jobs.length ? ` ${s.jobs.map((j, n) => `<button type="button" class="linkbtn openjob" data-id="${esc(j)}">${s.jobs.length > 1 ? n + 1 : 'view'}</button>`).join(' ')}` : ''}</li>`).join('')}</ol></details></li>`).join('')
     + (runs.length > RUNS_SHOWN ? `<li class="more-row"><button type="button" class="linkbtn runs-toggle">${S.runsAll ? 'Show fewer' : `Show all ${runs.length}`}</button></li>` : '');
 }
 const RUNS_SHOWN = 4;
+// a run's files: one row per clip ("Best moment 1: 9:16 · 4:5 · cover") instead of a button per file with the clip's
+// name repeated (a YouTube edit showed 14 long buttons, 2026-12-10); long names cut to their first part, the whole in
+// the tooltip
+const SHORT_KIND = { 'Shorts, TikTok, Reels 9:16': '9:16', 'Instagram feed 4:5': '4:5', 'Reels cover': 'Cover' };
+function outputsHtml(outs) {
+  const img = o => /\.(jpe?g|png|webp)$/i.test(o.url);
+  const link = (o, text) => img(o)
+    ? `<a class="outimg" href="${esc(o.url)}" target="_blank" rel="noopener" title="${esc(o.label)}"><img src="${esc(o.url)}" alt="${esc(o.label)}" loading="lazy"></a>`
+    : `<a href="${esc(o.url)}" target="_blank" rel="noopener" title="${esc(o.label)}">${esc(text)}</a>`;
+  const groups = new Map(), single = [];
+  for (const o of outs) {
+    const m = o.label.match(/^(.+?) · (.+)$/);
+    if (m && SHORT_KIND[m[2]]) { if (!groups.has(m[1])) groups.set(m[1], []); groups.get(m[1]).push([o, SHORT_KIND[m[2]]]); }
+    else single.push(o);
+  }
+  const brief = l => l.length > 28 && l.includes(' (') ? l.slice(0, l.indexOf(' (')) : l;
+  return `<div class="files">${single.map(o => link(o, brief(o.label))).join('')}</div>`
+    + [...groups].map(([name, items]) => `<div class="files out-group"><span class="og-name">${esc(name)}</span>${items.map(([o, k]) => link(o, k)).join('')}</div>`).join('');
+}
 $('runList').addEventListener('click', e => { if (e.target.closest('.runs-toggle')) { S.runsAll = !S.runsAll; refreshRuns(); } });
 $('runList').addEventListener('click', e => { const b = e.target.closest('.openjob'); if (b) { document.body.classList.add('tpl-view'); S.sel = b.dataset.id; S.shown = ''; libKey = ''; refresh(); document.querySelector('.monitor').scrollIntoView({ behavior: 'smooth' }); } });
 
@@ -1470,7 +1487,7 @@ const when = iso => new Date(iso).toLocaleString([], { day: 'numeric', month: 's
 const IMG_TASKS = ['photo_edit', 'image_gen', 'image_upscale'];
 const isImg = j => IMG_TASKS.includes(j.task_type);
 const outUrl = j => (isImg(j) || ['tts', 'music', 'sfx', 'video_sfx'].includes(j.task_type)) ? j.inputs.result_asset?.url : `/files/outputs/${j.output_path}`;
-const KIND = { video_upscale: 'Upscaled video', frame_rate: 'Smooth motion', tts: 'Voiceover', music: 'Music', sfx: 'Sound effect', video_sfx: 'Sound for clip', dub: 'Dubbed', mix: 'Sound mix', image_gen: 'Image', image_upscale: 'Upscaled image', photo_edit: 'Photo clean-up', performance: 'Dance', text_to_video: 'Text to video', image_to_video: 'Image to video', video_edit: 'Video edit', sequence: 'Edit', end_card: 'Closing logo' };
+const KIND = { video_upscale: 'Upscaled video', frame_rate: 'Smooth motion', tts: 'Voiceover', music: 'Music', sfx: 'Sound effect', video_sfx: 'Sound for clip', dub: 'Dubbed', mix: 'Sound mix', image_gen: 'Image', image_upscale: 'Upscaled image', photo_edit: 'Photo clean-up', performance: 'Dance', text_to_video: 'Text to video', image_to_video: 'Image to video', video_edit: 'Video edit', sequence: 'Edit', end_card: 'Closing logo', import: 'Imported video' };
 const REVIEW = { draft: 'Draft', review: 'In review', approved: 'Approved', rejected: 'Rejected' };
 const isAud = j => ['tts', 'music', 'sfx', 'video_sfx'].includes(j.task_type);
 const isVideo = j => j.status === 'succeeded' && !isImg(j) && !isAud(j);
@@ -1535,7 +1552,9 @@ function showMonitor() {
   $('monBar').hidden = j.status !== 'running';
   $('monBarFill').style.width = `${Math.round((j.progress || 0) * 100)}%`;
   const cost = j.est_usd != null ? ` · est. $${Number(j.est_usd).toFixed(2)}` : '';
-  $('monMeta').textContent = `${j.provider} / ${j.model}${cost}${j.project_code ? ' · ' + j.project_code : ''}${j.group_id ? ` · take ${j.take}` : ''}${j.error ? ' · ' + j.error : ''}`;
+  // where it was made, in words: "local / ffmpeg" and "mock / mock-1" meant nothing to a person
+  const where = j.provider === 'local' ? 'Made on this computer' : j.provider === 'mock' ? 'Offline demo' : `${j.provider} / ${j.model}`;
+  $('monMeta').textContent = `${where}${cost}${j.project_code ? ' · ' + j.project_code : ''}${j.group_id ? ` · take ${j.take}` : ''}${j.error ? ' · ' + j.error : ''}`;
   const key = j.id + j.status; if (key === S.shown) return; S.shown = key;
   const photo = j.task_type === 'photo_edit' || j.task_type === 'image_upscale', seq = j.task_type === 'sequence' || j.task_type === 'mix', img = j.task_type === 'image_gen', aud = isAud(j);
   const gen = j.task_type === 'text_to_video' || j.task_type === 'image_to_video';

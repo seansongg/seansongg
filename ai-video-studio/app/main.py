@@ -1014,7 +1014,7 @@ async def make_sequence(req: SequenceReq):
     music = Path(assets.get(req.music)["path"]) if req.music else None
     job = store.create_job(task_type="sequence", provider="local", model="ffmpeg",
                            params={"clips": req.clips, "format": req.format, "crossfade": req.crossfade,
-                                   "prompt": f"Edit of {len(clips)} clips"},
+                                   "prompt": f"Edit of {len(clips)} clip{'s' if len(clips) != 1 else ''}"},
                            inputs={"music": req.music}, project_code=req.project_code or None)
     store.update_job(job["id"], status="running", progress=0.5)
     out = OUTPUTS / f"{job['id']}.mp4"
