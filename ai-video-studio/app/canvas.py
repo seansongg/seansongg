@@ -20,10 +20,22 @@ KINDS = {
     "text": "Text",                 # words that flow into a generation's prompt
     "image": "Image",               # a picture from the computer or the library
     "gen_image": "Generate image",  # prompt + reference pictures -> pictures
+    "edit_image": "Edit image",     # one picture + an instruction -> the picture changed
+    "upscale": "Upscale",           # one picture -> a bigger one
     "gen_video": "Generate video",  # prompt + optional first frame -> a clip
+    "voice": "Voiceover",           # a script -> speech
+    "music": "Music",               # a description -> a music bed
+    "sfx": "Sound effect",          # a description -> a sound
+    "sound_mix": "Add sound",       # one clip + voices, music, effects -> the clip with its sound, mixed here
 }
+PICTURE = {"image", "gen_image", "edit_image", "upscale"}     # cards that hand on a picture
+SOUND = {"voice", "music", "sfx"}                              # cards that hand on a sound
+CLIP = {"gen_video", "sound_mix"}                              # cards that hand on a clip
+RUNS = {"gen_image", "edit_image", "upscale", "gen_video", "voice", "music", "sfx", "sound_mix"}
 # what a line may carry into each kind of card
-TAKES = {"gen_image": {"text", "image", "gen_image"}, "gen_video": {"text", "image", "gen_image"}}
+TAKES = {"gen_image": {"text"} | PICTURE, "edit_image": {"text"} | PICTURE, "upscale": PICTURE,
+         "gen_video": {"text"} | PICTURE, "voice": {"text"}, "music": {"text"}, "sfx": {"text"},
+         "sound_mix": {"gen_video"} | SOUND}
 MAX_NODES = 300
 
 
@@ -72,8 +84,8 @@ def clean(doc: dict) -> tuple[list, list]:
         if not isinstance(n, dict) or n.get("type") not in KINDS or not str(n.get("id", "")).isalnum():
             continue
         d = n.get("data") if isinstance(n.get("data"), dict) else {}
-        keep = {k: d[k] for k in ("text", "prompt", "asset", "aspect", "count", "duration", "ratio", "pick", "jobs", "title")
-                if k in d}
+        keep = {k: d[k] for k in ("text", "prompt", "asset", "aspect", "count", "duration", "ratio", "pick", "jobs", "title",
+                                  "scale", "voice") if k in d}
         if "text" in keep:
             keep["text"] = str(keep["text"])[:3000]
         if "prompt" in keep:
@@ -134,7 +146,7 @@ def results(n: dict) -> list[dict]:
         r = {"job": jid, "status": j["status"], "error": j.get("error")}
         a = (j.get("inputs") or {}).get("result_asset")
         if a:
-            r.update(asset=a["id"], url=a["url"], kind="image")
+            r.update(asset=a["id"], url=a["url"], kind="audio" if a.get("kind") == "audio" or j["task_type"] in ("tts", "music", "sfx") else "image")
         elif j["status"] == "succeeded" and j.get("output_path"):
             r.update(url=f"/files/outputs/{j['output_path']}", kind="video",
                      thumb=f"/files/outputs/{j['inputs']['thumb']}" if (j.get("inputs") or {}).get("thumb") else None)
@@ -145,7 +157,7 @@ def results(n: dict) -> list[dict]:
 def live(c: dict) -> dict:
     """The canvas with each generation card's results looked up now."""
     for n in c["nodes"]:
-        if n["type"].startswith("gen_"):
+        if n["type"] in RUNS:
             n["results"] = results(n)
         elif n["type"] == "image" and n["data"].get("asset"):
             try:
@@ -155,27 +167,35 @@ def live(c: dict) -> dict:
     return c
 
 
-def output_asset(c: dict, nid: str) -> str | None:
-    """The picture a card passes along a line: an image card's picture, or the generation result picked on it
-    (the newest finished one if none is picked)."""
+def output(c: dict, nid: str) -> dict | None:
+    """What a card hands on along a line: a picture or a sound (an asset), or a clip (the job that made it).
+    For a card that generates, the result picked on it, else the newest finished one. None: nothing yet."""
     n = next((n for n in c["nodes"] if n["id"] == nid), None)
     if not n:
         return None
     if n["type"] == "image":
-        return n["data"].get("asset")
-    if n["type"] == "gen_image":
-        done = [r for r in results(n) if r["status"] == "succeeded" and r.get("asset")]
-        pick = n["data"].get("pick")
-        if pick and any(r["asset"] == pick for r in done):
-            return pick
-        return done[0]["asset"] if done else None
-    return None
+        return {"kind": "image", "asset": n["data"]["asset"]} if n["data"].get("asset") else None
+    if n["type"] not in RUNS:
+        return None
+    done = [r for r in results(n) if r["status"] == "succeeded" and (r.get("asset") or r.get("kind") == "video")]
+    key = lambda r: r.get("asset") or r["job"]
+    pick = n["data"].get("pick")
+    r = next((r for r in done if key(r) == pick), None) or (done[0] if done else None)
+    if not r:
+        return None
+    return {"kind": "video", "job": r["job"]} if r["kind"] == "video" else {"kind": r["kind"], "asset": r["asset"]}
+
+
+def output_asset(c: dict, nid: str) -> str | None:
+    o = output(c, nid)
+    return (o or {}).get("asset")
 
 
 def inputs(c: dict, nid: str) -> dict:
-    """Everything joined into a card: the prompt (its own words after the joined text cards) and the pictures."""
+    """Everything joined into a card: the prompt (the joined text cards' words, then its own), the pictures,
+    the sounds and the clips; and the cards it still waits for (busy: still generating)."""
     n = next(n for n in c["nodes"] if n["id"] == nid)
-    words, pics, missing = [], [], []
+    words, pics, sounds, clips, missing = [], [], [], [], []
     by_id = {x["id"]: x for x in c["nodes"]}
     for e in c["edges"]:
         if e["to"] != nid:
@@ -184,15 +204,19 @@ def inputs(c: dict, nid: str) -> dict:
         if src["type"] == "text":
             if (src["data"].get("text") or "").strip():
                 words.append(src["data"]["text"].strip())
+            continue
+        o = output(c, src["id"])
+        if not o:
+            busy = any(r["status"] not in ("succeeded", "failed", "cancelled") for r in results(src)) if src["type"] in RUNS else False
+            missing.append({"card": src["data"].get("title") or KINDS[src["type"]], "busy": busy})
+        elif o["kind"] == "image":
+            pics.append(o["asset"])
+        elif o["kind"] == "audio":
+            sounds.append({"asset": o["asset"], "kind": {"voice": "voice", "music": "music"}.get(src["type"], "sfx")})
         else:
-            a = output_asset(c, src["id"])
-            if a:
-                pics.append(a)
-            else:
-                busy = any(r["status"] not in ("succeeded", "failed", "cancelled") for r in results(src)) if src["type"].startswith("gen_") else False
-                missing.append({"card": src["data"].get("title") or KINDS[src["type"]], "busy": busy})
-    own = (n["data"].get("prompt") or "").strip()
+            clips.append(o["job"])
+    own = (n["data"].get("prompt") or n["data"].get("text") or "").strip()
     prompt = " ".join(words + ([own] if own else []))
-    for a in pics:
-        assets.get(a)                            # a picture that was deleted fails here, not at the vendor
-    return {"prompt": prompt, "pictures": pics, "waiting": missing}
+    for a in pics + [x["asset"] for x in sounds]:
+        assets.get(a)                            # a picture or sound deleted from the library fails here, not at the vendor
+    return {"prompt": prompt, "pictures": pics, "sounds": sounds, "clips": clips, "waiting": missing}

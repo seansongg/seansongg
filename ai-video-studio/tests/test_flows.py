@@ -1597,7 +1597,7 @@ def test_a_canvas_joins_words_and_pictures_into_a_generation_and_asks_the_cost_f
     q = client.post(f"/api/canvases/{c['id']}/nodes/g1/run", json={"quote": True})
     assert q.status_code == 200 and "credits" in q.json() and len(store.list_jobs()) == before   # a quote starts nothing
     r = client.post(f"/api/canvases/{c['id']}/nodes/v1/run", json={})
-    assert r.status_code == 400 and "Waiting for a picture" in r.json()["detail"]                # nothing made upstream yet
+    assert r.status_code == 400 and "Nothing made yet in" in r.json()["detail"]                # nothing made upstream yet
     r = client.post(f"/api/canvases/{c['id']}/nodes/g1/run", json={})
     assert r.status_code == 200, r.text
     g = next(n for n in r.json()["nodes"] if n["id"] == "g1")
@@ -1628,3 +1628,90 @@ def test_a_canvas_save_from_an_old_copy_is_refused_and_cannot_claim_jobs(client)
     assert r.status_code == 409
     assert client.get("/api/canvases/cv_nothere1").status_code == 404
     assert client.get("/api/canvases/..%2Fsecrets").status_code == 404
+
+
+def test_canvas_cards_edit_upscale_voice_music_and_mix_through_the_studio(client, photos):
+    """Every studio step as a card: a picture edited and upscaled, a clip from it, a voiceover and music, and the
+    clip with its sound mixed here (free, never asked). Lines only go where the card can use them."""
+    P = photos["product"]["id"]
+    nodes = [{"id": "p1", "type": "image", "x": 0, "y": 0, "data": {"asset": P}},
+             {"id": "r1", "type": "image", "x": 0, "y": 300, "data": {"asset": photos["scene"]["id"]}},
+             {"id": "e1", "type": "edit_image", "x": 300, "y": 0, "data": {"prompt": "make the background warm linen"}},
+             {"id": "u1", "type": "upscale", "x": 600, "y": 0, "data": {"scale": 2}},
+             {"id": "v1", "type": "gen_video", "x": 900, "y": 0, "data": {"prompt": "slow push in", "duration": 5}},
+             {"id": "t1", "type": "text", "x": 0, "y": 600, "data": {"text": "Slow mornings, made warm."}},
+             {"id": "s1", "type": "voice", "x": 300, "y": 600, "data": {}},
+             {"id": "m1", "type": "music", "x": 300, "y": 900, "data": {"prompt": "warm acoustic guitar", "duration": 15}},
+             {"id": "x1", "type": "sound_mix", "x": 1200, "y": 300, "data": {}}]
+    edges = [{"from": "p1", "to": "e1"}, {"from": "r1", "to": "e1"}, {"from": "e1", "to": "u1"}, {"from": "u1", "to": "v1"},
+             {"from": "t1", "to": "s1"}, {"from": "v1", "to": "x1"}, {"from": "s1", "to": "x1"}, {"from": "m1", "to": "x1"},
+             {"from": "s1", "to": "u1"}, {"from": "p1", "to": "x1"}, {"from": "t1", "to": "x1"}]          # wrong kinds: dropped
+    c = _board(client, nodes, edges)
+    assert len(c["edges"]) == 8
+    cid = c["id"]
+    run = lambda nid: client.post(f"/api/canvases/{cid}/nodes/{nid}/run", json={})
+    card = lambda nid: next(n for n in client.get(f"/api/canvases/{cid}").json()["nodes"] if n["id"] == nid)
+    finished = lambda nid: wait_until(lambda: (lambda n: n if n["results"] and all(r["status"] == "succeeded" for r in n["results"]) else None)(card(nid)), 120)
+    assert run("u1").status_code == 400                                              # nothing to upscale yet
+    assert "Edit image" in run("u1").json()["detail"]
+    assert run("e1").status_code == 200
+    ej = store.get_job(card("e1")["data"]["jobs"][0])
+    assert ej["task_type"] == "photo_edit" and ej["inputs"]["asset"] == P and [r["asset"] for r in ej["inputs"]["refs"]] == [photos["scene"]["id"]]
+    edited = finished("e1")["results"][0]["asset"]
+    assert run("u1").status_code == 200
+    uj = store.get_job(card("u1")["data"]["jobs"][0])
+    assert uj["task_type"] == "image_upscale" and uj["inputs"]["image"] == assets.get(edited)["path"]
+    finished("u1")
+    assert run("v1").status_code == 200 and run("s1").status_code == 200 and run("m1").status_code == 200
+    sj = store.get_job(card("s1")["data"]["jobs"][0])
+    assert sj["task_type"] == "tts" and sj["params"]["script"] == "Slow mornings, made warm."
+    for nid in ("v1", "s1", "m1"):
+        finished(nid)
+    assert client.post(f"/api/canvases/{cid}/nodes/x1/run", json={"quote": True}).json()["credits"] == 0
+    assert run("x1").status_code == 200, run
+    mix = finished("x1")["results"][0]
+    assert mix["kind"] == "video" and store.get_job(mix["job"])["task_type"] == "mix"
+    kinds = {r["kind"] for r in card("s1")["results"] + card("m1")["results"]}
+    assert kinds == {"audio"}
+
+
+CARD_ERR = """
+const { chromium } = require('playwright');
+(async () => { const [html, src] = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+  const b = await chromium.launch(); const p = await b.newPage();
+  p.on('dialog', d => d.accept());
+  await p.setContent(html);
+  await p.evaluate(() => {
+    const doc = { id: 'cv_t1', rev: 1, name: 'T', view: { x: 0, y: 0, z: 1 }, edges: [],
+      nodes: [{ id: 'a', type: 'gen_video', x: 0, y: 0, data: { prompt: 'slow push' } }, { id: 'b', type: 'voice', x: 400, y: 0, data: { prompt: 'hello there' } }] };
+    const api = async (path, o) => { if (path === '/api/canvases') return [{ id: 'cv_t1', name: 'T' }]; if (o && o.method === 'PUT') return { ...doc, rev: 2 }; return doc; };
+    const post = async (path, body) => {
+      if (path.includes('/nodes/a/')) throw new Error('Still generating: Upscale. Run this card when it has finished.');
+      if (body.quote) return { credits: 0 };
+      return { ...doc, rev: 3, nodes: doc.nodes.map(n => ({ ...n, results: n.id === 'b' ? [{ job: 'j', status: 'running' }] : [] })) };
+    };
+    window.studio = { $: id => document.getElementById(id), esc: s => String(s ?? ''), api, post, uploadFile: async () => ({}), S: { cfg: {} } };
+    document.body.dataset.mode = 'canvas';
+  });
+  await p.addScriptTag({ content: src });
+  await p.evaluate(() => window.cvOpen()); await p.waitForTimeout(300);
+  await p.click('.cv-node[data-id=a] .cv-run'); await p.click('.cv-node[data-id=b] .cv-run'); await p.waitForTimeout(500);
+  console.log(JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('.cv-node')].map(n => [n.dataset.id, n.querySelector('.cv-cerr')?.textContent || '']))));
+  await b.close(); })();
+"""
+
+
+def test_a_canvas_cards_failure_stays_on_that_card_when_another_card_runs():
+    """Running the video card while its picture was still upscaling failed, but the message was wiped by the
+    voiceover card's run a moment later: nothing said why the video never came (2026-12-10)."""
+    import json, pathlib, re, shutil, subprocess
+    if not shutil.which("node"):
+        import pytest; pytest.skip("node not installed")
+    root = pathlib.Path(__file__).resolve().parents[1] / "static"
+    page = (root / "index.html").read_text()
+    cv = re.search(r'<div id="cvForm".*?\n    </div>\n', page, re.S).group(0).replace(" hidden>", ">", 1)
+    out = subprocess.run(["node", "-e", CARD_ERR], input=json.dumps(["<body>" + cv + "</body>", (root / "canvas.js").read_text()]),
+                         capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr
+    got = dict(json.loads(out.stdout.strip().splitlines()[-1]))
+    assert "Still generating" in got["a"] and got["b"] == "", got

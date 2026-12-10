@@ -150,6 +150,7 @@ class AudioReq(BaseModel):
     instrumental: bool | None = None
     takes: int = Field(1, ge=1, le=4)
     project_code: str = ""
+    quote: bool = False               # only say what it would cost; start nothing
     brand_kit: str | None = None       # whose pronunciations: a run's own brand, else the one in use
 
 
@@ -1083,17 +1084,25 @@ async def upscale(jid: str, req: UpscaleReq):
     ra = (j or {}).get("inputs", {}).get("result_asset")
     if not j or j["status"] != "succeeded" or not ra:
         raise HTTPException(400, "Pick a finished image.")
-    a = assets.get(ra["id"])
+    return upscale_asset(ra["id"], req.scale, project_code=j.get("project_code"), parent_id=jid)
+
+
+def upscale_asset(aid: str, scale: int, quote: bool = False, project_code: str | None = None, parent_id: str | None = None) -> dict:
+    a = assets.get(aid)
+    if a["kind"] != "image":
+        raise HTTPException(400, "Only pictures can be upscaled.")
     try:
         prov = pick("image_upscale")
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
-    params = {"scale": req.scale, "prompt": f"Upscale x{req.scale}"}
+    params = {"scale": scale, "prompt": f"Upscale x{scale}"}
     inputs = {"image": a["path"], "width": a.get("width"), "height": a.get("height"), "character_url": a["url"]}
     est = prov.estimate("image_upscale", params, inputs)
+    if quote:
+        return {"credits": est.credits, "usd": est.usd, "provider": prov.name, "note": est.note}
     job = store.create_job(task_type="image_upscale", provider=prov.id, model=prov.model, params=params,
                            inputs=inputs, est_credits=est.credits, est_usd=est.usd,
-                           project_code=j.get("project_code"), parent_id=jid)
+                           project_code=project_code or None, parent_id=parent_id)
     asyncio.create_task(worker.submit(job))
     return job
 
@@ -1199,26 +1208,57 @@ async def run_canvas_node(cid: str, nid: str, req: CanvasRun):
     """Generate from one card with what is joined into it. With quote, only the cost; nothing starts."""
     c = _canvas(cid)
     n = next((n for n in c["nodes"] if n["id"] == nid), None)
-    if not n or n["type"] not in ("gen_image", "gen_video"):
+    if not n or n["type"] not in canvas.RUNS:
         raise HTTPException(400, "Only a generation card can run.")
     got = canvas.inputs(c, nid)
     if any(w["busy"] for w in got["waiting"]):
         raise HTTPException(400, "Still generating: " + ", ".join(w["card"] for w in got["waiting"] if w["busy"]) + ". Run this card when it has finished.")
     if got["waiting"]:
-        raise HTTPException(400, "Waiting for a picture from: " + ", ".join(w["card"] for w in got["waiting"]) + ". Generate or pick one there first.")
-    if len(got["prompt"]) < 3:
+        raise HTTPException(400, "Nothing made yet in: " + ", ".join(w["card"] for w in got["waiting"]) + ". Run that card first.")
+    if len(got["prompt"]) < 3 and n["type"] not in ("upscale", "sound_mix"):
         raise HTTPException(400, "Write what to make, on the card or in a joined text card.")
-    d = n["data"]
-    if n["type"] == "gen_image":
+    d, kind, pics = n["data"], n["type"], got["pictures"]
+    if kind == "gen_image":
         r = ImageReq(prompt=got["prompt"][:3000], aspect=d.get("aspect") or "1:1", count=int(d.get("count") or 2),
-                     refs=[ImageRef(asset=a) for a in got["pictures"][:16]], project_code=req.project_code, quote=req.quote)
+                     refs=[ImageRef(asset=a) for a in pics[:16]], project_code=req.project_code, quote=req.quote)
         out = await images(r)
-    else:
-        if len(got["pictures"]) > 1:
+    elif kind == "gen_video":
+        if len(pics) > 1:
             raise HTTPException(400, "A video starts from one picture: join only one.")
-        r = GenReq(prompt=got["prompt"][:1000], image=(got["pictures"] or [None])[0], duration=int(d.get("duration") or 5),
+        r = GenReq(prompt=got["prompt"][:1000], image=(pics or [None])[0], duration=int(d.get("duration") or 5),
                    ratio=d.get("ratio") or "720:1280", project_code=req.project_code, quote=req.quote)
         out = await generate(r)
+    elif kind == "edit_image":                     # the first joined picture is changed; more are references to copy
+        if not pics:
+            raise HTTPException(400, "Join the picture to change into this card.")
+        out = photo_edit_job(pics[0], got["prompt"][:1000], None, pics[1:4], quote_only=req.quote)
+    elif kind == "upscale":
+        if len(pics) != 1:
+            raise HTTPException(400, "Join one picture into this card." if not pics else "This card takes one picture: join only one.")
+        out = upscale_asset(pics[0], int(d.get("scale") or 2), quote=req.quote, project_code=req.project_code)
+    elif kind in ("voice", "music", "sfx"):
+        if kind == "voice":
+            ar = AudioReq(kind="tts", text=got["prompt"][:5000], voice=d.get("voice") or "Maya", project_code=req.project_code, quote=req.quote)
+        else:
+            ar = AudioReq(kind=kind, prompt=got["prompt"][:4000], duration=float(d.get("duration") or (30 if kind == "music" else 4)),
+                          instrumental=True if kind == "music" else None, project_code=req.project_code, quote=req.quote)
+        out = await make_audio(ar)
+    else:                                          # sound_mix: mixed on this computer
+        if len(got["clips"]) != 1:
+            raise HTTPException(400, "Join one video card into this card." if not got["clips"] else "This card takes one clip: join only one.")
+        if not got["sounds"]:
+            raise HTTPException(400, "Join a voiceover, music or sound effect card into this card.")
+        if req.quote:
+            return {"credits": 0, "usd": 0, "provider": "this computer", "note": "Mixing is done on this computer: free."}
+        j, _ = _video_of(got["clips"][0])
+        if j["task_type"] == "mix":
+            j = store.get_job(j["params"]["base"])
+        vol = {"voice": 1.0, "music": 0.35, "sfx": 0.8}
+        try:
+            out = await mixing.run_mix(j, [{"asset": x["asset"], "kind": x["kind"], "volume": vol[x["kind"]], "start": 0, "offset": 0}
+                                           for x in got["sounds"]], 1.0, True)
+        except RuntimeError as e:
+            raise HTTPException(500, str(e)) from e
     if req.quote:
         return out
     ids = [j["id"] for j in store.list_jobs() if out.get("group_id") and j.get("group_id") == out["group_id"]] or [out["id"]]
@@ -1249,6 +1289,8 @@ async def make_audio(req: AudioReq):
         if req.kind == "music" and not req.duration:
             params["duration"] = 30
     est = prov.estimate(req.kind, params, {})
+    if req.quote:
+        return {"credits": _times(est.credits, req.takes), "usd": _times(est.usd, req.takes), "provider": prov.name, "note": est.note}
     return _launch(req.takes, task_type=req.kind, provider=prov.id, model=prov.model, params=params, inputs={},
                    est_seconds=est.seconds, est_credits=est.credits, est_usd=est.usd, project_code=req.project_code or None)
 
