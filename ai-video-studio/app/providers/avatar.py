@@ -16,7 +16,9 @@ One avatar is made per photo and reused (data/avatars.json), so the set-up is pa
 Measured on real runs (2026-12-10): set-up cost nothing (MEASURED_CREDITS["avatar_setup"]). The clip always came back
 landscape, 1088x704, whatever the photo's shape, and the person was re-framed to the centre with the background
 redrawn: a weather map beside the presenter was gone. The studio cuts the other shapes around the face
-(reframe.render_face) and says so before a photo with a set behind the person is used.
+(reframe.render_face) and says so before a photo with a set behind the person is used. With imageProcessing "none"
+the same photo kept more of the set (the edge of the map screen stayed) but the map on it was still redrawn blank.
+A Korean line read by ElevenLabs and sent as audio costs 1 credit for the voice and no script charge.
 """
 import asyncio
 import json
@@ -49,6 +51,11 @@ def remember(asset_id: str, avatar_id: str) -> None:
         d = json.loads(FILE.read_text()) if FILE.exists() else {}
         d[asset_id] = avatar_id
         FILE.write_text(json.dumps(d, indent=1))
+
+
+def _key(asset_id: str, params: dict) -> str:
+    """One avatar per photo and way of preparing it: Runway's default ('optimize') or the photo as it is ('none')."""
+    return asset_id if params.get("image_processing") in (None, "optimize") else f"{asset_id}:{params['image_processing']}"
 
 
 def seconds_for(params: dict, inputs: dict) -> float:
@@ -95,24 +102,27 @@ class AvatarProvider(RunwayProvider):
         validate(params)
 
     def estimate(self, task_type, params, inputs):
-        setup = 0 if known(inputs.get("asset") or "") else (MEASURED_CREDITS.get("avatar_setup") or {}).get("credits")
+        setup = 0 if known(_key(inputs.get("asset") or "", params)) else (MEASURED_CREDITS.get("avatar_setup") or {}).get("credits")
         return price(params, inputs, setup)
 
     async def _avatar(self, c: httpx.AsyncClient, inp: dict, prm: dict) -> str:
-        aid = known(inp["asset"])
+        key = _key(inp["asset"], prm)
+        aid = known(key)
         if aid:
             return aid
         uri = await self._upload(c, inp["image"])
-        r = await c.post("/v1/avatars", json={
-            "name": (prm.get("name") or "Presenter")[:50], "referenceImage": uri,
-            "personality": "A calm, friendly presenter who speaks clearly to camera.",
-            "voice": {"type": "runway-live-preset", "presetId": prm.get("voice") or "victoria"}})
+        body = {"name": (prm.get("name") or "Presenter")[:50], "referenceImage": uri,
+                "personality": "A calm, friendly presenter who speaks clearly to camera.",
+                "voice": {"type": "runway-live-preset", "presetId": prm.get("voice") or "victoria"}}
+        if prm.get("image_processing") in ("optimize", "none"):
+            body["imageProcessing"] = prm["image_processing"]
+        r = await c.post("/v1/avatars", json=body)
         if r.status_code >= 400:
             raise RuntimeError(f"Runway {r.status_code}: {r.text[:300]}")
         av = r.json()
         for _ in range(120):                       # PROCESSING -> READY, checked every 5 s (Runway's minimum)
             if av.get("status") == "READY":
-                remember(inp["asset"], av["id"])
+                remember(key, av["id"])
                 return av["id"]
             if av.get("status") == "FAILED":
                 raise RuntimeError("Runway couldn't use this photo as a person: " + str(av.get("failureReason") or "no reason given"))

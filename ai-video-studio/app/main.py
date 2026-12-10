@@ -1159,6 +1159,7 @@ class TalkingReq(BaseModel):
     text: str = Field("", max_length=5000)
     voice: str = "victoria"
     audio: str | None = None          # a recording (asset) to say instead of the script
+    image_processing: str | None = Field(None, pattern="^(optimize|none)$")   # Runway's photo preparation; None: its default
     project_code: str = ""
     quote: bool = False
 
@@ -1172,7 +1173,8 @@ def talking_job(req: TalkingReq) -> dict:
         prov = pick("talking_video")
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
-    params = {"text": req.text.strip(), "voice": req.voice.lower(), "has_audio": bool(req.audio), "prompt": (req.text.strip() or "Recording")[:120]}
+    params = {"text": req.text.strip(), "voice": req.voice.lower(), "has_audio": bool(req.audio),
+              **({"image_processing": req.image_processing} if req.image_processing else {}), "prompt": (req.text.strip() or "Recording")[:120]}
     inputs = {"asset": a["id"], "image": a["path"], "character_url": a["url"], "character_type": "image"}
     if req.audio:
         au = assets.get(req.audio)

@@ -1757,3 +1757,31 @@ def test_a_speakers_shapes_are_cut_around_the_face_not_put_on_blurred_bands(tmp_
     assert (px[:, :, 0] > 180).mean() > 0.95                   # all of it is the speaker's side: no bands, no blue
     monkeypatch.setattr(faces, "in_video", lambda v, a, b, n=8: None)
     assert reframe.render_face(src, tmp_path / "n.mp4", (1080, 1920))["mode"] != "face"   # no face: the usual rules
+
+
+def test_a_talking_clip_can_keep_the_photo_as_it_is_as_its_own_person(monkeypatch, tmp_path):
+    """imageProcessing 'none' is sent as Runway documents it, and makes its own person: the default one made from
+    the same photo is not reused for it."""
+    import asyncio, httpx, json as js
+    from app.providers import avatar
+    monkeypatch.setattr(avatar, "FILE", tmp_path / "avatars.json")
+    avatar.remember("as_photo", "av_default")
+    sent = []
+
+    def handler(req):
+        body = js.loads(req.content) if req.content else None
+        sent.append((req.url.path, body))
+        if req.url.path == "/v1/avatars":
+            return httpx.Response(200, json={"id": "av_none", "status": "READY"})
+        return httpx.Response(200, json={"id": "task2"})
+    p = avatar.AvatarProvider()
+    monkeypatch.setattr(p, "_client", lambda: httpx.AsyncClient(base_url="https://api.test", transport=httpx.MockTransport(handler)))
+
+    async def up(c, path):
+        return "runway://x.png"
+    monkeypatch.setattr(p, "_upload", up)
+    asyncio.run(p.submit({"inputs": {"asset": "as_photo", "image": "/p/x.png"}, "params": {"text": "Hi there.", "image_processing": "none"}}))
+    made = next(b for u, b in sent if u == "/v1/avatars")
+    assert made["imageProcessing"] == "none"
+    assert next(b for u, b in sent if u == "/v1/avatar_videos")["avatar"]["avatarId"] == "av_none"
+    assert avatar.known("as_photo") == "av_default" and avatar.known("as_photo:none") == "av_none"
