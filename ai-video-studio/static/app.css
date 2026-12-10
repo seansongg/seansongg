@@ -232,7 +232,7 @@ input[type=color]{width:100%;height:40px;border:1px solid var(--line);border-rad
 textarea{font:inherit;font-size:16px;width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);resize:vertical}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 legend small{font:400 13px "Red Hat Text",sans-serif;color:var(--muted)}
-.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chips{display:flex;flex-wrap:wrap;gap:10px 8px;margin:10px 0 14px}
 .chip{font:inherit;font-size:13px;padding:6px 10px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
 .chip:hover{border-color:var(--accent)}
 .prompt{color:#d7dcea;font-size:14px;padding:16px;line-height:1.5;overflow-wrap:anywhere}
