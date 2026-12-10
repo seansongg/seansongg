@@ -3,6 +3,16 @@
    English. To add another language, copy this file. */
 (() => {
   const ES = {
+    "Send for review": "Enviar a revisión",
+    "Video review": "Revisión de vídeo",
+    "Before": "Antes",
+    "Now": "Ahora",
+    "changed since the last review": "cambiado desde la última revisión",
+    "Changed since you last saw it": "Cambiado desde que lo viste",
+    "Comment at the paused moment": "Comentar en el momento pausado",
+    "Comment, or click the picture first to pin a spot": "Comenta, o haz clic antes en la imagen para marcar un punto",
+    "Click a picture to pin a spot for your comment. On a video, pause where you mean: the comment keeps that moment.": "Haz clic en una imagen para marcar el punto de tu comentario. En un vídeo, pausa donde quieras: el comentario guarda ese momento.",
+    "View large": "Ver en grande",
     "Transition": "Transición",
     "Through black": "Pasando por negro",
     "Wipe": "Barrido",

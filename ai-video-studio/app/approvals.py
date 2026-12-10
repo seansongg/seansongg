@@ -42,9 +42,27 @@ def _save(d: dict) -> None:
     PATH.write_text(json.dumps(d, indent=1, ensure_ascii=False))
 
 
+def _key(o: dict) -> str | None:
+    """A deliverable's place in the set: its slot, or "reel" for a template's reel (videos are signed off too)."""
+    return o.get("slot") or ("reel" if o.get("reel") else None)
+
+
 def deliverables(run: dict) -> dict:
-    """slot -> asset of everything the run hands over (held-back batch ads are not deliverables)."""
-    return {o["slot"]: o["asset"] for o in run.get("outputs") or [] if o.get("slot") and o.get("asset")}
+    """slot -> asset (or video job) of everything the run hands over (held-back batch ads are not deliverables)."""
+    return {_key(o): o.get("asset") or o.get("job") for o in run.get("outputs") or [] if _key(o) and (o.get("asset") or o.get("job"))}
+
+
+def urls(run: dict) -> dict:
+    return {_key(o): o["url"] for o in run.get("outputs") or [] if _key(o) and (o.get("asset") or o.get("job"))}
+
+
+def _same(snap: dict, run: dict) -> bool:
+    """Whether what was approved is still what the run hands over. Approvals made before videos were part of the
+    set (no "v") are compared on their pictures only, so they don't all read as changed."""
+    now = deliverables(run)
+    if not snap.get("v"):
+        now = {k: v for k, v in now.items() if k != "reel"}
+    return snap["outputs"] == now
 
 
 def _blank(rid: str) -> dict:
@@ -63,9 +81,20 @@ def view(run: dict) -> dict:
     changed = []
     if a["approved"]:
         snap = a["approved"]["outputs"]
+        if not a["approved"].get("v"):
+            now = {k: v for k, v in now.items() if k != "reel"}
         changed = sorted(k for k in set(snap) | set(now) if snap.get(k) != now.get(k))
     stage = view_stage(a, run)     # approved pictures changed: back to the maker
-    return {"stage": stage, "label": LABELS[stage], "changed_since_approval": changed,
+    # before and after: each deliverable that differs from the last version the reviewers saw (the approved one, or
+    # the one last sent for review), with that earlier file, so a reviewer checks only what changed
+    seen = a["approved"] or (a.get("versions") or [None])[-1]
+    before = {}
+    if seen:
+        cur = deliverables(run)
+        before = {k: (seen.get("urls") or {}).get(k) for k in cur if k in seen["outputs"] and seen["outputs"][k] != cur[k]
+                  and (seen.get("urls") or {}).get(k)}
+    return {"stage": stage, "label": LABELS[stage], "changed_since_approval": changed, "before": before,
+            "versions": len(a.get("versions") or []),
             "history": a["history"][-50:], "comments": a["comments"], "people": a["people"],
             "approved": a["approved"], "token": a["token"],
             "open_comments": sum(1 for c in a["comments"] if not c.get("resolved"))}
@@ -96,8 +125,11 @@ def act(run: dict, action: str, who: str, role: str, note: str = "") -> dict:
         entry = {"t": time.time(), "who": who, "role": role, "action": action, "from": stage, "to": to,
                  "note": (note or "").strip()[:500]}
         a["history"].append(entry)
+        if action == "submit":            # each version sent for review is kept, for before-and-after
+            a.setdefault("versions", []).append({"t": entry["t"], "outputs": deliverables(run), "urls": urls(run)})
+            a["versions"] = a["versions"][-20:]
         if action == "client_approve":
-            a["approved"] = {"t": entry["t"], "by": who, "outputs": deliverables(run)}
+            a["approved"] = {"t": entry["t"], "by": who, "outputs": deliverables(run), "urls": urls(run), "v": 2}
         elif action in ("reopen",):
             a["approved"] = None
         if action == "request_changes" and entry["note"]:
@@ -109,22 +141,28 @@ def act(run: dict, action: str, who: str, role: str, note: str = "") -> dict:
 
 
 def view_stage(a: dict, run: dict) -> str:
-    if a["stage"] == "approved" and a["approved"] and a["approved"]["outputs"] != deliverables(run):
+    if a["stage"] == "approved" and a["approved"] and not _same(a["approved"], run):
         return "draft"
     return a["stage"]
 
 
-def comment(run: dict, who: str, role: str, text: str, slot: str | None = None) -> dict:
+def comment(run: dict, who: str, role: str, text: str, slot: str | None = None, at: float | None = None,
+            pin: dict | None = None) -> dict:
+    """at: the second in a video the comment is about; pin: where on a picture (x, y as shares of its size)."""
     who, text = (who or "").strip()[:60], (text or "").strip()[:500]
     if not who or not text:
         raise ValueError("Give your name and a comment.")
     if slot and slot not in deliverables(run):
         raise ValueError("No such picture.")
+    if (at is not None or pin) and not slot:
+        raise ValueError("A time or a pin belongs to one picture or video.")
+    at = round(min(max(float(at), 0.0), 36000.0), 2) if at is not None else None
+    pin = {"x": round(min(max(float(pin.get("x", 0)), 0.0), 1.0), 4), "y": round(min(max(float(pin.get("y", 0)), 0.0), 1.0), 4)} if pin else None
     with _lock:
         d = _load()
         a = d.get(run["id"]) or _blank(run["id"])
         a["comments"].append({"id": secrets.token_hex(4), "t": time.time(), "who": who, "role": role, "slot": slot,
-                              "text": text, "resolved": False,
+                              "text": text, "resolved": False, "at": at, "pin": pin,
                               "asset": deliverables(run).get(slot) if slot else None})
         d[run["id"]] = a
         _save(d)

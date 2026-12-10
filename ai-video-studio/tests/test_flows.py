@@ -2000,3 +2000,60 @@ def test_a_clip_cannot_be_trimmed_past_its_real_end(client):
     assert g["urls"][j["id"]] == f"/files/outputs/{j['id']}.mp4" and client.get(g["urls"][j["id"]]).status_code == 200
     import pathlib
     assert "TL.urls[c.source]" in (pathlib.Path(__file__).resolve().parent.parent / "static" / "timeline.js").read_text()
+
+
+def test_a_video_goes_through_sign_off_with_timed_comments_and_a_new_cut_is_its_next_version(client):
+    """Videos are signed off like pictures: a timeline edit is sent for review, comments keep their moment, the
+    client approves through the link; a newer cut of the same edit becomes the next version of that review (not a
+    second review), the approval no longer stands, and the earlier cut is there to compare."""
+    import subprocess
+    from app import store
+    from app.config import OUTPUTS
+    def cut(colour):
+        j = store.create_job(task_type="timeline", provider="local", model="ffmpeg", params={"prompt": "Spring edit", "timeline": "tl_review1"},
+                             inputs={}, est_seconds=2, est_credits=0, est_usd=0)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c={colour}:s=160x160:d=2:r=24",
+                        "-pix_fmt", "yuv420p", str(OUTPUTS / f"{j['id']}.mp4")], check=True)
+        store.update_job(j["id"], status="succeeded", output_path=f"{j['id']}.mp4")
+        return j["id"]
+    j1 = cut("red")
+    d = client.post(f"/api/jobs/{j1}/review", json={"title": "Spring edit"}).json()
+    rid = d["run"]
+    assert d["outputs"][0]["video"] and d["outputs"][0]["slot"] == "video" and d["title"] == "Spring edit"
+    run = next(r for r in client.get("/api/runs").json() if r["id"] == rid)
+    assert run["recipe"] == "review" and run["approval"]["stage"] == "draft"
+    base = f"/api/runs/{rid}/approval"
+    assert client.post(base, json={"action": "submit", "who": "Min", "role": "maker"}).status_code == 200
+    c = client.post(f"{base}/comments", json={"who": "Ari", "role": "ad", "text": "Logo too small here", "slot": "video", "at": 1.25}).json()
+    assert c["approval"]["comments"][-1]["at"] == 1.25
+    assert client.post(f"{base}/comments", json={"who": "Ari", "role": "ad", "text": "x", "at": 1}).status_code == 400   # a time needs its video
+    client.post(base, json={"action": "ad_approve", "who": "Ari", "role": "ad"})
+    tok = client.get(base).json()["approval"]["token"]
+    cc = client.post(f"/api/review/{tok}/comments", json={"who": "Client", "text": "Pin here", "slot": "video", "pin": {"x": 0.25, "y": 0.75}}).json()
+    assert cc["approval"]["comments"][-1]["pin"] == {"x": 0.25, "y": 0.75} and "token" not in cc["approval"]
+    assert client.post(f"/api/review/{tok}", json={"action": "client_approve", "who": "Client"}).json()["approval"]["stage"] == "approved"
+    # a new cut of the same edit
+    j2 = cut("blue")
+    d2 = client.post(f"/api/jobs/{j2}/review", json={}).json()
+    assert d2["run"] == rid                                                      # the same review, next version
+    assert d2["approval"]["stage"] == "draft" and d2["approval"]["changed_since_approval"] == ["video"]
+    assert d2["outputs"][0]["before"] == f"/files/outputs/{j1}.mp4" and d2["outputs"][0]["url"] == f"/files/outputs/{j2}.mp4"
+    assert sum(1 for r in client.get("/api/runs").json() if r["recipe"] == "review") == 1
+    assert client.post("/api/jobs/job_nope/review", json={}).status_code == 400
+
+
+def test_an_approval_from_before_videos_were_signed_off_still_stands(client):
+    """Approvals saved before reels joined the set have no "v": their run must not read as changed because a reel
+    is now part of what is handed over."""
+    from app import approvals, recipes, store
+    run = {"id": "run_oldappr01", "created_at": store.now(), "updated_at": store.now(), "recipe": "social_ads", "status": "done",
+           "fields": {"product_name": "Mug"}, "steps": [], "error": None, "project_code": None,
+           "outputs": [{"slot": "feed_1x1", "asset": "as_a1", "url": "/f/a.jpg", "label": "Feed"},
+                       {"label": "Reel", "url": "/f/r.mp4", "reel": True, "asset": "as_r1", "job": None}]}
+    recipes._save(run)
+    d = approvals._load()
+    d[run["id"]] = {**approvals._blank(run["id"]), "stage": "approved", "approved": {"t": 1, "by": "C", "outputs": {"feed_1x1": "as_a1"}}}
+    approvals._save(d)
+    v = approvals.view(recipes.get_run(run["id"]))
+    assert v["stage"] == "approved" and v["changed_since_approval"] == []
+    assert set(approvals.deliverables(run)) == {"feed_1x1", "reel"}              # the reel is signed off from now on

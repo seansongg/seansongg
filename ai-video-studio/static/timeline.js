@@ -370,7 +370,8 @@ $('tlRender').onclick = async () => {
     const n = j.inputs || {};
     $('tlOut').innerHTML = `<video src="/files/outputs/${esc(j.output_path)}" controls playsinline style="width:100%;border-radius:8px"></video>
       <p class="sub"><a href="/files/outputs/${esc(j.output_path)}" download>${esc(t('Download the video'))}</a>${n.srt ? ` · <a href="${esc(n.srt)}" download>${esc(t('Captions (SRT)'))}</a>` : ''}
-      · ${esc(t('It is in the library too.'))}</p>${(n.notes || []).map(x => `<p class="sub">${esc(t(x))}</p>`).join('')}`;
+      · ${esc(t('It is in the library too.'))}</p>
+      <button type="button" class="btn ghost ap-send" data-job="${esc(j.id)}" data-title="${esc(TL.name)}">${esc(t('Send for review'))}</button>${(n.notes || []).map(x => `<p class="sub">${esc(t(x))}</p>`).join('')}`;
   } catch (x) { err(x.message); }
   b.disabled = false; b.textContent = was;
 };

@@ -919,7 +919,7 @@ const RUN_ST = { running: 'Running', done: 'Done', failed: 'Failed' };
 async function refreshRuns() {
   let runs; try { runs = await api('/api/runs'); } catch { return; }
   $('runsPanel').hidden = !runs.length;
-  const title = id => S.tpls.find(t => t.id === id)?.title || id;
+  const title = id => id === 'review' ? 'Video review' : S.tpls.find(t => t.id === id)?.title || id;
   // one compact row per run, its steps folded away; every step and check written out made one run a screen tall
   // and the history endless (2026-12-09). Redrawn only when something changed, so an opened run stays open.
   const show = S.runsAll ? runs : runs.slice(0, RUNS_SHOWN);
@@ -971,6 +971,14 @@ async function tlSend(b) {
   catch (x) { b.disabled = false; b.textContent = x.message; }
 }
 document.addEventListener('click', e => { const b = e.target.closest('.tl-send'); if (b) tlSend(b); });
+// any finished video into sign-off: a timeline edit, a canvas result, a generated clip
+document.addEventListener('click', async e => {
+  const b = e.target.closest('.ap-send'); if (!b) return;
+  b.disabled = true;
+  try { const r = await post(`/api/jobs/${encodeURIComponent(b.dataset.job)}/review`, { title: b.dataset.title || '' }); refreshRuns(); await openApproval(r.run); }
+  catch (x) { b.textContent = x.message; }
+  b.disabled = false;
+});
 $('runList').addEventListener('click', e => { if (e.target.closest('.runs-toggle')) { S.runsAll = !S.runsAll; refreshRuns(); } });
 $('runList').addEventListener('click', e => { const b = e.target.closest('.openjob'); if (b) { document.body.classList.add('tpl-view'); S.sel = b.dataset.id; S.shown = ''; libKey = ''; refresh(); document.querySelector('.monitor').scrollIntoView({ behavior: 'smooth' }); } });
 
@@ -1727,6 +1735,7 @@ function showMonitor() {
   $('dlLink').href = isVideo(j) ? outUrl(j) : '#';
   const ts = $('tlSendJob'); ts.hidden = !(isVideo(j) && j.status === 'succeeded'); ts.disabled = false;
   ts.dataset.src = j.id; ts.dataset.label = (j.params.prompt || '').slice(0, 80); ts.textContent = tr('Add to timeline');
+  const as = $('apSendJob'); as.hidden = ts.hidden; as.dataset.job = j.id; as.dataset.title = (j.params.prompt || '').slice(0, 80);
   for (const id of ['continuePanel', 'deliverPanel', 'boardAddPanel', 'soundPanel', 'upPanel']) $(id).hidden = true;
   locSetup(j);
   if (isVideo(j)) soundCosts(j);
@@ -2097,19 +2106,44 @@ function renderApproval() {
     `<button type="button" class="btn ${act === 'request_changes' || act === 'reopen' ? 'ghost' : ''}" data-act="${act}" ${need && need !== role ? 'disabled title="' + esc(label) + '"' : ''}>${esc(label)}</button>`).join('')
     + ((AP_ACTIONS[a.stage] || []).some(([, , need]) => need && need !== role) ? `<span class="sub">Switch “I am” to act as that person.</span>` : '');
   const by = slot => a.comments.filter(c => c.slot === slot);
-  const li = c => `<li class="${c.resolved ? 'res' : ''}"><b>${esc(c.who)}</b> <span class="sub">${esc(ROLE_L[c.role] || c.role)}</span> ${esc(c.text)} ${c.resolved ? '<span class="sub">· resolved</span>' : `<button type="button" class="linkbtn ap-res" data-id="${esc(c.id)}">Resolve</button>`}</li>`;
-  $('apGrid').innerHTML = d.outputs.map(o => `<figure><img src="${esc(o.url)}" alt=""><figcaption>${esc(o.label)}</figcaption><ul class="cm">${by(o.slot).map(li).join('')}</ul>
-    <span class="ap-add"><input data-slot="${esc(o.slot)}" placeholder="Comment on this picture"><button type="button" class="btn ghost" data-c="${esc(o.slot)}">Add</button></span></figure>`).join('');
+  const li = c => `<li class="${c.resolved ? 'res' : ''}">${apWhere(c, by(c.slot))}<b>${esc(c.who)}</b> <span class="sub">${esc(ROLE_L[c.role] || c.role)}</span> ${esc(c.text)} ${c.resolved ? '<span class="sub">· resolved</span>' : `<button type="button" class="linkbtn ap-res" data-id="${esc(c.id)}">Resolve</button>`}</li>`;
+  $('apGrid').innerHTML = d.outputs.map(o => `<figure data-slot="${esc(o.slot)}">${o.before ? `<div class="ap-ba"><span>${apMedia(o, o.before)}<small>Before</small></span><span>${apMedia(o, o.url, by(o.slot))}<small>Now</small></span></div>` : apMedia(o, o.url, by(o.slot))}
+    <figcaption>${esc(o.label)}${o.before ? ' · <span class="sub">changed since the last review</span>' : ''}</figcaption><ul class="cm">${by(o.slot).map(li).join('')}</ul>
+    <span class="ap-add"><input data-slot="${esc(o.slot)}" placeholder="${o.video ? 'Comment at the paused moment' : 'Comment, or click the picture first to pin a spot'}"><button type="button" class="btn ghost" data-c="${esc(o.slot)}">Add</button></span></figure>`).join('');
   $('apGeneral').innerHTML = a.comments.filter(c => !c.slot).map(li).join('') || '<li class="sub">None yet.</li>';
   $('apHist').innerHTML = a.history.slice().reverse().map(h => `<li>${when(h.t * 1000)} · <b>${esc(h.who)}</b> (${esc(ROLE_L[h.role] || h.role)}): ${esc(AP_DONE[h.action] || h.action)}${h.note ? ` · “${esc(h.note)}”` : ''}</li>`).join('') || '<li class="sub">Nothing yet.</li>';
 }
 const ROLE_L = { maker: 'Maker', ad: 'Art director', client: 'Client' };
+// a video gets comments at a moment (click one to jump there); a picture gets numbered pins where it was clicked
+const mmssAp = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+function apWhere(c, list) {
+  if (c.at != null) return `<button type="button" class="ap-at" data-at="${c.at}">${mmssAp(c.at)}</button> `;
+  if (c.pin) return `<span class="ap-pinno">${list.filter(x => x.pin).indexOf(c) + 1}</span> `;
+  return '';
+}
+function apMedia(o, url, comments) {
+  if (o.video) return `<video src="${esc(url)}" controls playsinline preload="metadata"></video>`;
+  const pins = (comments || []).filter(c => c.pin).map((c, i) => `<i class="ap-pin${c.resolved ? ' res' : ''}" style="left:${c.pin.x * 100}%;top:${c.pin.y * 100}%">${i + 1}</i>`).join('');
+  return `<span class="ap-pic${comments ? ' pinnable' : ''}"><img src="${esc(url)}" alt="">${pins}</span>`;
+}
+S.apPin = {};
 const AP_DONE = { submit: 'sent it to the art director', ad_approve: 'passed it to the client', client_approve: 'approved it', request_changes: 'asked for changes', reopen: 'reopened it' };
 const apWho = () => { const v = $('apWho').value.trim(); if (!v) throw new Error('Say who you are.'); try { localStorage.setItem('ap-who', v); localStorage.setItem('ap-role', $('apRole').value); } catch {} return v; };
 const apErr = x => { $('apErr').textContent = x.message; $('apErr').hidden = false; };
 $('apRole').onchange = renderApproval;
 $('apCopy').onclick = async () => { try { await navigator.clipboard.writeText($('apLink').value); $('apCopy').textContent = 'Copied'; setTimeout(() => { $('apCopy').textContent = 'Copy'; }, 1500); } catch { $('apLink').select(); } };
 $('apDlg').addEventListener('click', async e => {
+  const pic = e.target.closest('#apGrid .ap-pic.pinnable');
+  if (pic) {                                  // a click marks the spot the next comment on this picture is about
+    const r = pic.getBoundingClientRect(), slot = pic.closest('figure').dataset.slot;
+    S.apPin[slot] = { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
+    pic.querySelector('.ap-new')?.remove();
+    pic.insertAdjacentHTML('beforeend', `<i class="ap-pin ap-new" style="left:${S.apPin[slot].x * 100}%;top:${S.apPin[slot].y * 100}%">+</i>`);
+    pic.closest('figure').querySelector('input[data-slot]').focus();
+    return;
+  }
+  const at = e.target.closest('.ap-at');
+  if (at) { const v = at.closest('figure')?.querySelector('video'); if (v) { v.currentTime = Number(at.dataset.at); v.pause(); } return; }
   if (e.target.tagName === 'IMG' && e.target.closest('#apGrid')) return e.target.classList.toggle('big');
   const act = e.target.closest('[data-act]'), add = e.target.closest('[data-c]'), res = e.target.closest('.ap-res'), gen = e.target.id === 'apGenAdd';
   if (!act && !add && !res && !gen) return;
@@ -2117,7 +2151,12 @@ $('apDlg').addEventListener('click', async e => {
   try {
     const who = apWho(), rid = S.ap.run;
     if (act) S.ap = await post(`/api/runs/${rid}/approval`, { action: act.dataset.act, who, role: $('apRole').value, note: $('apNote').value });
-    else if (add) S.ap = await post(`/api/runs/${rid}/approval/comments`, { who, role: $('apRole').value, text: $('apGrid').querySelector(`input[data-slot="${CSS.escape(add.dataset.c)}"]`).value, slot: add.dataset.c });
+    else if (add) {
+      const slot = add.dataset.c, fig = add.closest('figure'), vid = fig.querySelector('.ap-ba span:last-child video, :scope > video');
+      S.ap = await post(`/api/runs/${rid}/approval/comments`, { who, role: $('apRole').value, text: fig.querySelector(`input[data-slot="${CSS.escape(slot)}"]`).value, slot,
+        at: vid ? Number(vid.currentTime.toFixed(2)) : null, pin: S.apPin[slot] || null });
+      delete S.apPin[slot];
+    }
     else if (gen) S.ap = await post(`/api/runs/${rid}/approval/comments`, { who, role: $('apRole').value, text: $('apGenText').value, slot: null });
     else S.ap = await post(`/api/runs/${rid}/approval/comments/${res.dataset.id}/resolve`, { who });
     if (act) $('apNote').value = ''; if (gen) $('apGenText').value = '';
@@ -2515,5 +2554,5 @@ $('finGo').onclick = async () => {
   } catch (x) { $('finErr').textContent = x.message; $('finErr').hidden = false; }
 };
 $('finDlg').addEventListener('close', () => clearTimeout(finTimer));
-window.studio = { $, esc, api, post, uploadFile, S, openAds };   // for canvas.js
+window.studio = { $, esc, api, post, uploadFile, S, openAds, openApproval };   // for canvas.js
 }

@@ -109,7 +109,8 @@ function results(n) {
       <p class="sub">${esc(t(r.ads.some(a => a.warn) ? 'Some checks need a look.' : 'All checks passed.'))}</p><button type="button" class="btn ghost cv-ads-open" data-run="${esc(r.run)}">${esc(t('Review and arrange'))}</button></div>`;
     const on = key(r) === pick ? ' on' : '';
     const use = many ? `<button type="button" class="cv-use${on}" data-pick="${esc(key(r))}">${esc(t(on ? 'Passed on' : 'Pass this one on'))}</button>` : '';
-    const tl = r.job ? `<button type="button" class="linkbtn cv-tl" data-job="${esc(r.job)}">${esc(t('Add to timeline'))}</button>` : '';
+    const tl = r.job ? `<button type="button" class="linkbtn cv-tl" data-job="${esc(r.job)}">${esc(t('Add to timeline'))}</button>`
+      + ` <button type="button" class="linkbtn ap-send" data-job="${esc(r.job)}" data-title="${esc((n.data.prompt || '').slice(0, 80))}">${esc(t('Send for review'))}</button>` : '';
     if (r.kind === 'video') return `<div class="cv-r wide${on}"><video src="${esc(r.url)}" ${r.thumb ? `poster="${esc(r.thumb)}"` : ''} controls muted playsinline></video>${use}${tl}</div>`;
     if (r.kind === 'audio') return `<div class="cv-r wide audio${on}"><audio src="${esc(r.url)}" controls></audio>${use}</div>`;
     return `<button type="button" class="cv-r${on}" data-pick="${esc(r.asset)}" title="${esc(t('Pass this one along the lines'))}"><img src="${esc(r.url)}" alt=""></button>`;

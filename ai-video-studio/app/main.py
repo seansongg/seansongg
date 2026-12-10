@@ -1889,8 +1889,9 @@ def _approval_payload(run: dict, for_client: bool = False) -> dict:
     a = approvals.view(run)
     if for_client:
         a.pop("token", None)
-    outs = [{"slot": o["slot"], "label": o.get("label", o["slot"]), "url": o["url"]}
-            for o in run["outputs"] if o.get("slot") and o.get("asset")]
+    outs = [{"slot": approvals._key(o), "label": o.get("label", approvals._key(o)), "url": o["url"],
+             "video": o["url"].lower().endswith(".mp4"), "before": a["before"].get(approvals._key(o))}
+            for o in run["outputs"] if approvals._key(o) and (o.get("asset") or o.get("job"))]
     title = (run.get("fields") or {}).get("product_name") or run["recipe"]
     return {"run": run["id"], "recipe": run["recipe"], "title": title, "project_code": run.get("project_code"),
             "outputs": outs, "approval": a}
@@ -1903,11 +1904,18 @@ class ApprovalReq(BaseModel):
     note: str = Field("", max_length=500)
 
 
+class Pin(BaseModel):
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+
+
 class CommentReq(BaseModel):
     who: str = Field(max_length=60)
     role: str = Field("maker", pattern="^(maker|ad|client)$")
     text: str = Field(max_length=500)
     slot: str | None = None
+    at: float | None = Field(None, ge=0, le=36000)      # the second in a video
+    pin: Pin | None = None                              # the spot on a picture
 
 
 @app.get("/api/runs/{rid}/approval")
@@ -1931,7 +1939,7 @@ def approval_act(rid: str, req: ApprovalReq):
 def approval_comment(rid: str, req: CommentReq):
     run = _run_or_404(rid)
     try:
-        approvals.comment(run, req.who, req.role, req.text, req.slot)
+        approvals.comment(run, req.who, req.role, req.text, req.slot, req.at, req.pin.model_dump() if req.pin else None)
     except ValueError as e:
         raise HTTPException(400, str(e))
     return _approval_payload(run)
@@ -1991,16 +1999,48 @@ class ClientCommentReq(BaseModel):
     who: str = Field(max_length=60)
     text: str = Field(max_length=500)
     slot: str | None = None
+    at: float | None = Field(None, ge=0, le=36000)
+    pin: Pin | None = None
 
 
 @app.post("/api/review/{token}/comments")
 def client_comment(token: str, req: ClientCommentReq):
     run = _client_run(token)
     try:
-        approvals.comment(run, req.who, "client", req.text, req.slot)
+        approvals.comment(run, req.who, "client", req.text, req.slot, req.at, req.pin.model_dump() if req.pin else None)
     except ValueError as e:
         raise HTTPException(400, str(e))
     return _approval_payload(run, for_client=True)
+
+
+# ---------- a single video to sign off: a timeline edit, a canvas result, a generated clip ----------
+class ReviewReq(BaseModel):
+    title: str = Field("", max_length=80)
+
+
+@app.post("/api/jobs/{jid}/review")
+def send_video_for_review(jid: str, req: ReviewReq):
+    """Put a finished video through sign-off. A newer cut of the same timeline edit becomes the next version of its
+    review (the old one kept for before-and-after) instead of a second review."""
+    j = store.get_job(jid)
+    if not j or j["status"] != "succeeded" or not str(j.get("output_path") or "").endswith(".mp4"):
+        raise HTTPException(400, "Only a finished video can be sent for review.")
+    tid = (j.get("params") or {}).get("timeline")
+    of = f"timeline:{tid}" if tid else f"job:{jid}"
+    title = req.title.strip() or (j.get("params") or {}).get("prompt") or "Video"
+    out = {"slot": "video", "label": "Video", "url": f"/files/outputs/{j['output_path']}", "job": jid}
+    run = next((r for r in recipes.list_runs(500) if r["recipe"] == "review" and (r.get("fields") or {}).get("_review_of") == of), None)
+    if run:
+        run = recipes.get_run(run["id"])
+        run["outputs"] = [out]
+    else:
+        now_ = store.now()
+        run = {"id": "run_" + uuid.uuid4().hex[:10], "created_at": now_, "updated_at": now_, "recipe": "review",
+               "status": "done", "fields": {"product_name": title[:80], "_review_of": of}, "steps": [], "outputs": [out],
+               "error": None, "project_code": None}
+    recipes._save(run)
+    approvals.ensure(run["id"])
+    return _approval_payload(run)
 
 
 # ---------- listing review ----------

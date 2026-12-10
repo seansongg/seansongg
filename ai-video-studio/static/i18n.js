@@ -580,6 +580,16 @@
     "Place": "위치",
     "Bottom": "아래",
     "Middle": "가운데",
+    "Send for review": "검토 요청",
+    "Video review": "영상 검토",
+    "Before": "이전",
+    "Now": "지금",
+    "changed since the last review": "지난 검토 이후 바뀜",
+    "Changed since you last saw it": "지난번 보신 뒤 바뀜",
+    "Comment at the paused moment": "멈춘 시점에 코멘트",
+    "Comment, or click the picture first to pin a spot": "코멘트 (그림을 먼저 클릭하면 위치를 찍어요)",
+    "Click a picture to pin a spot for your comment. On a video, pause where you mean: the comment keeps that moment.": "그림을 클릭하면 코멘트할 위치를 찍을 수 있어요. 영상은 원하는 장면에서 멈추고 코멘트하면 그 시점이 함께 남아요.",
+    "View large": "크게 보기",
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',
   };

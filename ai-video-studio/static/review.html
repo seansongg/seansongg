@@ -38,15 +38,25 @@ button.small{padding:6px 12px;font-size:12px}
 .msg{font-size:13px}
 .err{color:#d33;font-size:13px}
 .done{color:var(--ok);font-weight:600}
+figure video{width:100%;border-radius:8px;background:#000}
+.pic{position:relative;display:block;cursor:crosshair}
+.pic img{display:block;cursor:crosshair}
+.pin{position:absolute;transform:translate(-50%,-50%);width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;font:700 11px/22px Geist,system-ui,sans-serif;text-align:center;font-style:normal;box-shadow:0 0 0 2px #fff;pointer-events:none}
+.pinno{display:inline-block;width:18px;height:18px;border-radius:50%;background:var(--accent);color:#fff;font:700 10px/18px Geist,system-ui,sans-serif;text-align:center;margin-right:4px}
+.at{font:600 11px Geist,system-ui,sans-serif;background:var(--accent);color:#fff;border:0;border-radius:999px;padding:1px 7px;cursor:pointer;margin-right:4px}
+.ba{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.ba small{display:block;font-size:11px;color:var(--muted);text-align:center}
+.zoom{font-size:12px;color:var(--muted);background:none;border:0;cursor:pointer;padding:0;text-align:left}
 </style>
 </head>
 <body>
 <main>
   <header>
     <div><h1 id="title">Review</h1><p class="sub" id="sub"></p><span class="stage" id="stage"></span></div>
-    <div class="lang" role="group" aria-label="Language" data-no-i18n><button type="button" data-lang-set="ko" aria-pressed="false">한국어</button> <button type="button" data-lang-set="en" aria-pressed="false">English</button></div>
+    <div class="lang" role="group" aria-label="Language" data-no-i18n><button type="button" data-lang-set="ko" aria-pressed="false">한국어</button> <button type="button" data-lang-set="en" aria-pressed="false">English</button> <button type="button" data-lang-set="es" aria-pressed="false">Español</button></div>
   </header>
   <p class="sub" id="how">Look at each picture. Leave a comment on any picture, then approve the set or ask for changes at the bottom.</p>
+  <p class="sub">Click a picture to pin a spot for your comment. On a video, pause where you mean: the comment keeps that moment.</p>
   <div class="grid" id="grid"></div>
   <h2 style="font-size:16px;margin-top:28px">Comments on the whole set</h2>
   <ul class="cm" id="general"></ul>
@@ -59,6 +69,7 @@ button.small{padding:6px 12px;font-size:12px}
   <span class="msg" id="msg"></span>
 </div></div>
 <script src="/static/i18n.js"></script>
+<script src="/static/i18n-es.js"></script>
 <script>
 {
 const $ = id => document.getElementById(id);
@@ -78,10 +89,16 @@ function render() {
   $('sub').textContent = D.project_code ? D.project_code : '';
   $('stage').textContent = a.label; $('stage').className = 'stage ' + a.stage;
   const by = slot => a.comments.filter(c => c.slot === slot);
-  const li = c => `<li><b>${esc(c.who)}</b> ${esc(c.text)}${c.resolved ? ' ✓' : ''}</li>`;
-  $('grid').innerHTML = D.outputs.map(o => `<figure><img src="${esc(o.url)}" alt="${esc(o.label)}"><figcaption>${esc(o.label)}</figcaption>
+  const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  const where = c => c.at != null ? `<button type="button" class="at" data-at="${c.at}">${mmss(c.at)}</button>`
+    : c.pin ? `<span class="pinno">${by(c.slot).filter(x => x.pin).indexOf(c) + 1}</span>` : '';
+  const li = c => `<li>${where(c)}<b>${esc(c.who)}</b> ${esc(c.text)}${c.resolved ? ' ✓' : ''}</li>`;
+  const media = (o, url, cs) => o.video ? `<video src="${esc(url)}" controls playsinline preload="metadata"></video>`
+    : `<span class="pic"${cs ? '' : ' style="cursor:default"'}><img src="${esc(url)}" alt="${esc(o.label)}">${(cs || []).filter(c => c.pin).map((c, i) => `<i class="pin" style="left:${c.pin.x * 100}%;top:${c.pin.y * 100}%">${i + 1}</i>`).join('')}</span>`;
+  $('grid').innerHTML = D.outputs.map(o => `<figure data-slot="${esc(o.slot)}">${o.before ? `<div class="ba"><span>${media(o, o.before)}<small>Before</small></span><span>${media(o, o.url, by(o.slot))}<small>Now</small></span></div>` : media(o, o.url, by(o.slot))}
+    <figcaption>${esc(o.label)}${o.before ? ' · <span>Changed since you last saw it</span>' : ''}</figcaption>${o.video ? '' : `<button type="button" class="zoom" data-zoom="${esc(o.url)}">View large</button>`}
     <ul class="cm">${by(o.slot).map(li).join('')}</ul>
-    <textarea rows="2" data-slot="${esc(o.slot)}" placeholder="Comment on this picture"></textarea><button type="button" class="btn ghost small" data-c="${esc(o.slot)}">Add comment</button></figure>`).join('');
+    <textarea rows="2" data-slot="${esc(o.slot)}" placeholder="${o.video ? 'Comment at the paused moment' : 'Comment on this picture'}"></textarea><button type="button" class="btn ghost small" data-c="${esc(o.slot)}">Add comment</button></figure>`).join('');
   $('general').innerHTML = a.comments.filter(c => !c.slot).map(li).join('') || '<li class="sub">None yet.</li>';
   const open = a.stage === 'client_review';
   $('approve').disabled = $('changes').disabled = !open;
@@ -90,11 +107,29 @@ function render() {
 async function load() { D = await api('/api/review/' + token); render(); }
 const name = () => { const v = $('who').value.trim(); if (!v) throw new Error('Write your name first.'); try { localStorage.setItem('review-name', v); } catch {} return v; };
 const err = x => { $('msg').innerHTML = `<span class="err">${esc(x.message)}</span>`; };
+const PIN = {};
 $('grid').addEventListener('click', async e => {
-  if (e.target.tagName === 'IMG') return e.target.classList.toggle('big');
+  if (e.target.classList.contains('big')) return e.target.classList.remove('big');
+  const z = e.target.closest('[data-zoom]');
+  if (z) return z.closest('figure').querySelector('.ba span:last-child img, :scope > .pic img')?.classList.add('big');
+  const pic = e.target.closest('.pic');
+  if (pic && pic.querySelector('.pin, img') && !pic.closest('.ba span:first-child')) {   // pin the spot the comment is about
+    const r = pic.getBoundingClientRect(), slot = pic.closest('figure').dataset.slot;
+    PIN[slot] = { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
+    pic.querySelector('.newpin')?.remove();
+    pic.insertAdjacentHTML('beforeend', `<i class="pin newpin" style="left:${PIN[slot].x * 100}%;top:${PIN[slot].y * 100}%">+</i>`);
+    pic.closest('figure').querySelector('textarea').focus();
+    return;
+  }
+  const at = e.target.closest('[data-at]');
+  if (at) { const v = at.closest('figure').querySelector('.ba span:last-child video, :scope > video'); if (v) { v.currentTime = Number(at.dataset.at); v.pause(); } return; }
   const b = e.target.closest('[data-c]'); if (!b) return;
-  const t = $('grid').querySelector(`textarea[data-slot="${CSS.escape(b.dataset.c)}"]`);
-  try { D = await api(`/api/review/${token}/comments`, { who: name(), text: t.value, slot: b.dataset.c }); render(); } catch (x) { err(x); }
+  const fig = b.closest('figure'), slot = b.dataset.c, t = fig.querySelector('textarea');
+  const v = fig.querySelector('.ba span:last-child video, :scope > video');
+  try {
+    D = await api(`/api/review/${token}/comments`, { who: name(), text: t.value, slot, at: v ? Number(v.currentTime.toFixed(2)) : null, pin: PIN[slot] || null });
+    delete PIN[slot]; render();
+  } catch (x) { err(x); }
 });
 $('approve').onclick = async () => {
   try { const who = name(); if (!confirm('Approve this set as it is?')) return; D = await api('/api/review/' + token, { action: 'client_approve', who, note: $('note').value }); render(); } catch (x) { err(x); }

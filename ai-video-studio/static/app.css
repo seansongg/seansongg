@@ -878,3 +878,13 @@ body[data-mode=timeline] .monitor,body[data-mode=timeline] .runs,body[data-mode=
 .tl-cap.box.middle{transform:translate(-50%,-50%)}
 .tl-cap.top{bottom:auto;top:9%}
 .tl-cap:empty{display:none}
+.ap-pic{position:relative;display:block}
+.ap-pic img{display:block;width:100%}
+.ap-pic.pinnable{cursor:crosshair}
+.ap-pin{position:absolute;transform:translate(-50%,-50%);width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;font:700 11px/22px var(--font);text-align:center;font-style:normal;box-shadow:0 0 0 2px #fff;pointer-events:none}
+.ap-pin.res{opacity:.45}
+.ap-pinno{display:inline-block;width:18px;height:18px;border-radius:50%;background:var(--accent);color:#fff;font:700 10px/18px var(--font);text-align:center}
+.ap-at{font:600 11px var(--font);background:var(--accent);color:#fff;border:0;border-radius:999px;padding:1px 7px;cursor:pointer}
+.ap-ba{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.ap-ba small{display:block;font-size:11px;color:var(--muted);text-align:center;margin-top:2px}
+#apGrid video{width:100%;border-radius:8px;background:#000}
