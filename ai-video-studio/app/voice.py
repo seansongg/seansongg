@@ -167,12 +167,24 @@ def burn(video: Path, cs: list, out: Path, size: tuple[int, int], font: Path | N
     """Burn captions in with the brand font, above the bottom 20% where apps put their own bar. safe: (bottom, left,
     right) shares of the frame the captions keep clear of (TikTok's buttons on the right, its caption at the bottom).
     False when this ffmpeg can't draw subtitles (the SRT is still made)."""
+    vf = caption_filter(cs, out.with_suffix(".ass"), size, font, ink, box, safe)
+    try:
+        subprocess.run(FF + ["-i", str(video), "-vf", vf, "-c:a", "copy", "-movflags", "+faststart", str(out)],
+                       check=True, capture_output=True, timeout=900)
+        return True
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return False
+
+
+def caption_filter(cs: list, ass: Path, size: tuple[int, int], font: Path | None, ink: str = "#ffffff",
+                   box: str = "#000000", safe: tuple[float, float, float] | None = None) -> str:
+    """The subtitle file for these captions and the ffmpeg filter that draws it, so a clip can be cut, framed and
+    captioned in one encode (a vertical clip used to be encoded twice)."""
     w, h = size
     fs = max(18, round(min(w, h) * (0.06 if safe else 0.05)))
     margin = round(h * (safe[0] if safe else (0.2 if h > w else 0.08)))
     side_l, side_r = (round(w * safe[1]), round(w * safe[2])) if safe else (round(w * 0.08), round(w * 0.08))
     name = "Caption"
-    ass = out.with_suffix(".ass")
     family = _family(font) if font else "Arial"
     events = "\n".join(f"Dialogue: 0,{_ts(a, '.')[1:-1]},{_ts(b, '.')[1:-1]},{name},,0,0,0,,{ass_text(t)}" for a, b, t in cs)
     ass.write_text(f"""[Script Info]
@@ -188,13 +200,7 @@ Style: {name},{family},{fs},{_ass_colour(ink)},{_ass_colour(box)},&H80000000,0,2
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 {events}
 """, encoding="utf-8")
-    vf = f"subtitles={_esc(ass)}" + (f":fontsdir={_esc(font.parent)}" if font else "")
-    try:
-        subprocess.run(FF + ["-i", str(video), "-vf", vf, "-c:a", "copy", "-movflags", "+faststart", str(out)],
-                       check=True, capture_output=True, timeout=900)
-        return True
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        return False
+    return f"subtitles={_esc(ass)}" + (f":fontsdir={_esc(font.parent)}" if font else "")
 
 
 def covers(font: Path, text: str) -> bool:

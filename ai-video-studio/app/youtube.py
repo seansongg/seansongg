@@ -357,6 +357,21 @@ def thumb_frames(video: Path, count: int = 3) -> list[tuple[float, np.ndarray]]:
     return out
 
 
+def best_frame(video: Path, a: float, b: float, n: int = 24) -> np.ndarray | None:
+    """The best frame between a and b seconds (sharp, well lit, colourful), from the video itself, so a cover
+    never shows the captions burned into a clip."""
+    import cv2
+    cap = cv2.VideoCapture(str(video))
+    best, score = None, -9.0
+    for k in range(n):
+        cap.set(cv2.CAP_PROP_POS_MSEC, (a + (k + 0.5) * (b - a) / n) * 1000)
+        ok, fr = cap.read()
+        if ok and (sc := frame_score(fr)) > score:
+            best, score = fr, sc
+    cap.release()
+    return best
+
+
 def thumbnail(fr: np.ndarray, title: str, out: Path, font: str | None = None, accent: str = "#ffd400") -> None:
     """A 1280x720 thumbnail: the frame filling the picture, a dark fade at the bottom, the title big in two lines
     at most. No title: just the frame."""
@@ -417,7 +432,8 @@ FEED = (1080, 1350)          # Instagram feed, 4:5
 REELS_GRID = (1080, 1350)    # the part of a Reels cover the profile grid shows
 
 
-def short(video: Path, start: float, length: float, out: Path, fit: str = "crop", size: tuple[int, int] = SHORT) -> float:
+def short(video: Path, start: float, length: float, out: Path, fit: str = "crop", size: tuple[int, int] = SHORT,
+          then: str | None = None) -> float:
     """A vertical piece of the video (1080x1920, or 1080x1350 for the Instagram feed), at most a minute: cropped
     to the middle (a person talking to the camera) or the whole picture on a blurred fill. Returns its length."""
     total = seconds(video)
@@ -430,6 +446,8 @@ def short(video: Path, start: float, length: float, out: Path, fit: str = "crop"
         vf = (f"split=2[bg][fg];[bg]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},gblur=sigma=40,"
               f"eq=brightness=-0.08[bgb];[fg]scale={w}:{h}:force_original_aspect_ratio=decrease[fgs];"
               f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2,setsar=1")
+    if then:                       # e.g. the captions, drawn in the same encode
+        vf += "," + then
     r = subprocess.run(FF + ["-ss", f"{start:.3f}", "-i", str(video), "-t", f"{length:.3f}", "-filter_complex", vf,
                              "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-c:a", "aac",
                              "-b:a", "192k", "-movflags", "+faststart", str(out)],

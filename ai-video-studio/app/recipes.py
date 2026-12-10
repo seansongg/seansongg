@@ -2353,33 +2353,44 @@ async def run_youtube_edit(ctx: Ctx, f: dict) -> None:
     secs = float(f.get("short_length") or 30)
     brand, _ = ctx.act["brand"](f.get("brand_kit"))
     clips = []                                  # every vertical clip made, for the post text
+    length_of_final = youtube.seconds(final)
 
-    async def burned(video: Path, at: float, got: float, size: tuple[int, int], name: str) -> Path:
-        """Captions in the clip, short lines kept clear of TikTok's and Reels' own buttons and captions."""
+    def caption_vf(at: float, length: float, size: tuple[int, int], name: str) -> str | None:
+        """The filter drawing this clip's captions, short lines kept clear of TikTok's and Reels' own buttons."""
         if not (segs and on("social_captions")):
-            return video
+            return None
         lines = [(max(0.0, a - at), b - at, t) for a, b, t in youtube.caption_lines(segs, width=22)
-                 if b > at and a < at + got]
+                 if b > at and a < at + length]
         font = voice.caption_font(" ".join(t for _, _, t in lines), Path(finishing.font_path()), lang)[0]
-        out = d / f"{name}_captions.mp4"
-        if lines and font and await asyncio.to_thread(voice.burn, video, lines, out, size, font, safe=youtube.SAFE_VERTICAL):
-            return out
-        return video
+        if not (lines and font):
+            return None
+        return voice.caption_filter(lines, d / f"{name}.ass", size, font, safe=youtube.SAFE_VERTICAL)
+
+    async def framed(at: float, length: float, out: Path, size: tuple[int, int], name: str) -> float:
+        """Cut, framed and captioned in one encode; without captions if this ffmpeg can't draw them."""
+        length = min(length, youtube.SHORT_MAX, max(1.0, length_of_final - at))
+        vf = caption_vf(at, length, size, name)
+        try:
+            return await asyncio.to_thread(youtube.short, final, at, length, out, fit, size, vf)
+        except RuntimeError:
+            if not vf:
+                raise
+            return await asyncio.to_thread(youtube.short, final, at, length, out, fit, size)
 
     async def make_short(at: float, length: float, name: str, label: str, first: str = "", sentence: str = "") -> float:
         out = d / f"{name}.mp4"
-        got = await asyncio.to_thread(youtube.short, final, at, length, out, fit)
-        ctx.output(f"{label} · Shorts, TikTok, Reels 9:16", url(await burned(out, at, got, youtube.SHORT, name)))
+        got = await framed(at, length, out, youtube.SHORT, name)
+        ctx.output(f"{label} · Shorts, TikTok, Reels 9:16", url(out))
         if on("insta"):
             feed = d / f"{name}_feed.mp4"
-            await asyncio.to_thread(youtube.short, final, at, got, feed, fit, youtube.FEED)
-            ctx.output(f"{label} · Instagram feed 4:5", url(await burned(feed, at, got, youtube.FEED, f"{name}_feed")))
-            frames = await asyncio.to_thread(youtube.thumb_frames, out, 1)
-            if frames:
+            await framed(at, got, feed, youtube.FEED, f"{name}_feed")
+            ctx.output(f"{label} · Instagram feed 4:5", url(feed))
+            fr = await asyncio.to_thread(youtube.best_frame, final, at, at + got)
+            if fr is not None:
                 cv = d / f"{name}_cover.jpg"
                 title = (f.get("thumb_title") or "").strip() or first
                 font = voice.caption_font(title, Path(finishing.font_path()), lang)[0] if title else None
-                await asyncio.to_thread(youtube.cover, frames[0][1], title, cv, str(font) if font else None,
+                await asyncio.to_thread(youtube.cover, fr, title, cv, str(font) if font else None,
                                         brand.get("accent") or "#ffd400")
                 ctx.output(f"{label} · Reels cover", url(cv))
         clips.append({"start": at, "end": at + got, "first": first, "sentence": sentence or first})

@@ -1,4 +1,5 @@
 """Fast checks of the building blocks, each tied to a real failure in QUALITY.md."""
+from pathlib import Path
 import base64
 import io
 import json
@@ -1493,3 +1494,25 @@ def test_a_clip_never_starts_on_a_lowercase_sentence_tail(tmp_path):
             for i, t in enumerate(texts)]
     for p in youtube.highlights(v, segs, 12, count=3):
         assert not p["first"].startswith("grinder"), p        # the loud stretch starts on the fragment
+
+
+def test_vertical_clip_captions_are_drawn_in_one_encode_inside_the_safe_area(tmp_path):
+    """Vertical clips were encoded twice (frame, then captions); now once. The captions stay clear of TikTok's
+    buttons (right 17%) and its caption (bottom 28%)."""
+    import subprocess
+    import cv2
+    from app import finishing, voice, youtube
+    src = tmp_path / "black.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-nostdin", "-f", "lavfi", "-i", "color=c=black:s=1280x720:d=6", "-f",
+                    "lavfi", "-i", "sine=frequency=300:duration=6", "-shortest", "-pix_fmt", "yuv420p", str(src)],
+                   check=True, timeout=60)
+    lines = [(0.0, 5.5, "A long line of caption words\nthat fills the width")]
+    vf = voice.caption_filter(lines, tmp_path / "c.ass", youtube.SHORT, Path(finishing.font_path()), safe=youtube.SAFE_VERTICAL)
+    out = tmp_path / "v.mp4"
+    youtube.short(src, 0, 5, out, "crop", youtube.SHORT, vf)
+    c = cv2.VideoCapture(str(out)); c.set(cv2.CAP_PROP_POS_MSEC, 2000); ok, fr = c.read(); c.release()
+    g = cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY)
+    h, w = g.shape
+    assert (g > 128).sum() > 2000                                         # the captions are there
+    assert (g[int(h * (1 - youtube.SAFE_VERTICAL[0])):, :] > 128).sum() == 0     # none in the bottom band
+    assert (g[:, int(w * (1 - youtube.SAFE_VERTICAL[2])):] > 128).sum() == 0     # none under the right-side buttons
