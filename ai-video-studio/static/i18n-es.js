@@ -3,6 +3,7 @@
    English. To add another language, copy this file. */
 (() => {
   const ES = {
+  'unclear': 'poco claro',
     "Speech check: it says the script.": "Comprobación del habla: dice el guion.",
     "Speech check: listen before using it.": "Comprobación del habla: escúchalo antes de usarlo.",
     "Heard": "Se oye",

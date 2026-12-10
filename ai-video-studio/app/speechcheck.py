@@ -5,6 +5,11 @@ syllables that are not words, in the middle of the line (2026-12-10). The pictur
 easy to use without hearing it closely. Every video made with a script (a talking person, or a clip whose prompt
 quotes what someone says) is now listened to with the speech recognition the studio already has, and compared
 with the script: words that are not in it, or a line that came out very different, are flagged on the video.
+
+The 8-second take said "쌀쌀하겠습니다" as "싼슴하겠습니다" (both speech models heard it so) and the check passed
+it, because a word that loosely resembles a script word counted as said (2026-12-10). A Korean, Japanese or Chinese
+word heard with two or more syllables different from its script word is now flagged as unclear; one syllable off
+("아우름" heard "아우룸") is still taken as the recogniser mishearing a name.
 """
 import re
 from difflib import SequenceMatcher
@@ -25,8 +30,25 @@ def script_of(job: dict) -> str | None:
     return None
 
 
+CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
+
+
 def _norm(s: str) -> str:
     return PUNCT.sub("", s).lower()
+
+
+def _off(a: str, b: str) -> int:
+    """Characters of the longer word that the other one doesn't match."""
+    m = SequenceMatcher(None, a, b)
+    return max(len(a), len(b)) - sum(x.size for x in m.get_matching_blocks())
+
+
+def _unclear(heard: str, said: str) -> bool:
+    """A heard word that resembles its script word but is not it: two syllables off in Korean / Japanese / Chinese,
+    or under three-quarters alike in other scripts."""
+    if CJK.search(said):
+        return _off(heard, said) >= 2
+    return SequenceMatcher(None, heard, said).ratio() < 0.75
 
 
 def compare(script: str, heard: str) -> dict:
@@ -34,19 +56,22 @@ def compare(script: str, heard: str) -> dict:
     s, h = _norm(script), _norm(heard)
     ratio = SequenceMatcher(None, s, h).ratio() if s or h else 1.0
     words = [w for w in PUNCT.split(script) if w]
-    extra = []
+    extra, unclear = [], []
     for w in (x for x in PUNCT.split(heard) if x):
         n = _norm(w)
-        if not n:
+        if not n or n in s:
             continue
-        if n in s or any(SequenceMatcher(None, n, _norm(x)).ratio() >= 0.6 for x in words):
+        best = max(words, key=lambda x: SequenceMatcher(None, n, _norm(x)).ratio(), default="")
+        if best and SequenceMatcher(None, n, _norm(best)).ratio() >= 0.6:
+            if _unclear(n, _norm(best)):
+                unclear.append(f"{w} ≠ {best}")
             continue
         extra.append(w)
     missing = [w for w in words if _norm(w) and _norm(w) not in h
                and not any(SequenceMatcher(None, _norm(w), _norm(x)).ratio() >= 0.6 for x in PUNCT.split(heard) if x)]
-    ok = ratio >= 0.8 and not extra and not missing
+    ok = ratio >= 0.8 and not extra and not missing and not unclear
     return {"verdict": "ok" if ok else "warn", "match": round(ratio, 2), "heard": heard.strip(), "script": script,
-            "extra": extra, "missing": missing}
+            "extra": extra, "missing": missing, "unclear": unclear}
 
 
 def check(video: Path, script: str) -> dict | None:

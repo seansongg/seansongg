@@ -1802,7 +1802,8 @@ function showMonitor() {
   if (sc) links.push(sc.verdict === 'ok' ? `<span class="ok">${esc(tr('Speech check: it says the script.'))}</span>`
     : `<span class="w">${esc(tr('Speech check: listen before using it.'))} ${esc(tr('Heard'))}: “${esc(sc.heard)}”`
       + (sc.extra.length ? ` · ${esc(tr('not in the script'))}: ${esc(sc.extra.join(', '))}` : '')
-      + (sc.missing.length ? ` · ${esc(tr('missing'))}: ${esc(sc.missing.join(', '))}` : '') + '</span>');
+      + (sc.missing.length ? ` · ${esc(tr('missing'))}: ${esc(sc.missing.join(', '))}` : '')
+      + ((sc.unclear || []).length ? ` · ${esc(tr('unclear'))}: ${esc(sc.unclear.join(', '))}` : '') + '</span>');
   if (aud && j.status === 'succeeded') links.push(`<a href="${esc(outUrl(j))}" download>Download audio</a>`, 'Use it on a clip: open the clip, then Sound → Mix.');
   $('monLinks').innerHTML = links.join(' · ');
   renderMotion(j);

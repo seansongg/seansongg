@@ -700,6 +700,7 @@
     "Heard": "들린 말",
     "not in the script": "대본에 없는 말",
     "missing": "빠진 말",
+    'unclear': '발음이 다름',
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',
   };

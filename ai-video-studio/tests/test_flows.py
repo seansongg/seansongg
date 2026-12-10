@@ -2495,3 +2495,14 @@ def test_a_video_that_says_words_not_in_its_script_is_flagged(client, monkeypatc
     asyncio.run(worker._speech_check(job["id"], "x.mp4", "안녕하세요, 오늘의 날씨입니다."))
     got = store.get_job(job["id"])["inputs"]["speech_check"]
     assert got["verdict"] == "warn" and "오토허교" in got["extra"]
+
+
+def test_a_script_word_said_wrongly_is_flagged_but_a_misheard_name_is_not():
+    """The 8-second Veo take said "쌀쌀하겠습니다" as "싼슴하겠습니다" and the speech check passed it, because a word
+    loosely like a script word counted as said (2026-12-10). Two syllables off is now flagged; one is not."""
+    from app import speechcheck as sc
+    r = sc.compare("안녕하세요, 오늘의 날씨입니다. 내일은 전국이 맑고, 아침에는 쌀쌀하겠습니다.",
+                   "안녕하세요 오늘의 날씨입니다. 내일은 전국이 맑고 아침에는 싼슴하겠습니다.")
+    assert r["verdict"] == "warn" and r["unclear"] == ["싼슴하겠습니다 ≠ 쌀쌀하겠습니다"]
+    assert sc.compare("안녕하세요, 아우름 날씨입니다.", "안녕하세요 아우룸 날씨입니다")["verdict"] == "ok"
+    assert sc.compare("Good morning, here is the weather.", "Good morning here is the whether")["verdict"] == "ok"
