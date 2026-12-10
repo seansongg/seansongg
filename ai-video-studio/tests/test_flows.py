@@ -2471,3 +2471,27 @@ def test_faces_are_hidden_in_every_frame_or_all_but_the_main_person(tmp_path, mo
     assert client.post("/api/jobs/job_nope/hide-faces", json={}).status_code == 400
     tpl = next(t for t in client.get("/api/templates").json() if t["id"] == "youtube_edit")
     assert any(f["id"] == "faces" for f in tpl["fields"])
+
+
+def test_a_video_that_says_words_not_in_its_script_is_flagged(client, monkeypatch):
+    """Veo 3.1 Fast, asked to say "안녕하세요, 오늘의 날씨입니다.", said syllables that are not words in the middle
+    (2026-12-10). A video made with a script is listened to on this computer and compared with it; words that are
+    not in the script are flagged on the video, while a small mishearing of a name is not."""
+    import asyncio
+    from app import speechcheck as sc, store, worker
+    bad = sc.compare("안녕하세요, 오늘의 날씨입니다.", "안녕하세요 온치컨의 오토허교 오늘의 날씨입니다.")
+    assert bad["verdict"] == "warn" and bad["extra"] == ["온치컨의", "오토허교"]
+    assert sc.compare("안녕하세요, 아우름 날씨입니다.", "안녕하세요 아우룸 날씨입니다")["verdict"] == "ok"
+    assert sc.compare("Good morning, here is the weather.", "Good morning here is the weather")["verdict"] == "ok"
+    assert sc.compare("내일은 맑겠습니다. 아침은 쌀쌀하겠습니다.", "내일은 맑겠습니다")["missing"]          # a line left out
+    j = {"task_type": "image_to_video", "params": {"audio": True, "prompt": 'She says in Korean: "안녕하세요, 오늘의 날씨입니다." Calm.'}}
+    assert sc.script_of(j) == "안녕하세요, 오늘의 날씨입니다."
+    assert sc.script_of({**j, "params": {**j["params"], "audio": False}}) is None                # no sound, nothing to hear
+    assert sc.script_of({"task_type": "talking_video", "params": {"prompt": "대본입니다."}}) == "대본입니다."
+    # after a video is made, the result is kept on it for the screen
+    job = store.create_job(task_type="image_to_video", provider="mock", model="m", params=j["params"], inputs={},
+                           est_seconds=4, est_credits=0, est_usd=0)
+    monkeypatch.setattr(sc, "check", lambda video, script: sc.compare(script, "안녕하세요 온치컨의 오토허교 오늘의 날씨입니다."))
+    asyncio.run(worker._speech_check(job["id"], "x.mp4", "안녕하세요, 오늘의 날씨입니다."))
+    got = store.get_job(job["id"])["inputs"]["speech_check"]
+    assert got["verdict"] == "warn" and "오토허교" in got["extra"]

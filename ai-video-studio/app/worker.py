@@ -11,7 +11,7 @@ from pathlib import Path
 
 import httpx
 
-from . import assets, budget, egress, finishing, media, mixing, regions, store
+from . import assets, budget, egress, finishing, media, mixing, regions, speechcheck, store
 from .config import OUTPUTS, POLL_SECONDS, RUNWAY
 from .providers import PROVIDERS
 from .providers.image_edit import IMAGE_TASKS, output_suffix
@@ -163,6 +163,9 @@ async def poll(job: dict) -> None:
         name, extra = await _finish(job, res.output)
         inputs = {**job["inputs"], **extra, **({"note": res.error} if res.error else {})}   # a note, not a failure
         store.update_job(job["id"], status="succeeded", progress=1, output_path=name, inputs=json.dumps(inputs))
+        script = speechcheck.script_of(job)
+        if script and str(name).endswith(".mp4"):     # listen for words that aren't in the script (after, not holding it up)
+            asyncio.create_task(_speech_check(job["id"], OUTPUTS / name, script))
         if job["task_type"] == "tts" and job["inputs"].get("localise"):
             try:
                 await mixing.finish_localised_voice(job, extra["result_asset"]["id"])
@@ -172,6 +175,19 @@ async def poll(job: dict) -> None:
         # vendors can charge for rejected jobs (moderation): log what they report, not zero
         store.update_job(job["id"], status=res.status, error=res.error)
     store.add_usage(job, credits, usd, res.status)
+
+
+async def _speech_check(jid: str, video: Path, script: str) -> None:
+    try:
+        r = await asyncio.to_thread(speechcheck.check, video, script)
+    except Exception:  # noqa: BLE001 - the video stands; the check just didn't run
+        log.exception("speech check failed")
+        return
+    if r is None:
+        return
+    j = store.get_job(jid)
+    if j:
+        store.update_job(jid, inputs=json.dumps({**(j.get("inputs") or {}), "speech_check": r}))
 
 
 async def backfill_posters() -> None:

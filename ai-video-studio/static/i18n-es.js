@@ -3,6 +3,11 @@
    English. To add another language, copy this file. */
 (() => {
   const ES = {
+    "Speech check: it says the script.": "Comprobación del habla: dice el guion.",
+    "Speech check: listen before using it.": "Comprobación del habla: escúchalo antes de usarlo.",
+    "Heard": "Se oye",
+    "not in the script": "no está en el guion",
+    "missing": "falta",
     "Hide faces": "Ocultar caras",
     "Every face": "Todas las caras",
     "Everyone except the main person": "Todos salvo la persona principal",

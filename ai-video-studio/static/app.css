@@ -909,3 +909,5 @@ body[data-mode=timeline] .monitor,body[data-mode=timeline] .runs,body[data-mode=
 .bar-row.bg-over .bt i{background:#e5534b}
 .bg-set{margin-top:8px}
 .bg-set summary{cursor:pointer;list-style:none}
+#monLinks .w{color:#e5a33b}
+#monLinks .ok{color:#3fb27f}

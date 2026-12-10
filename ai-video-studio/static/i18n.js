@@ -695,6 +695,11 @@
     "Face finding can miss a face turned sideways, very small or mostly covered: watch the whole video before publishing it.": "얼굴 인식은 옆얼굴, 아주 작은 얼굴, 많이 가려진 얼굴을 놓칠 수 있어요. 게시 전에 영상 전체를 확인하세요.",
     "No faces were found in this video, so nothing was hidden.": "이 영상에서 얼굴을 찾지 못해 가린 게 없어요.",
     "Only a finished video can have its faces hidden.": "완성된 영상만 얼굴을 가릴 수 있어요.",
+    "Speech check: it says the script.": "말 확인: 대본대로 말해요.",
+    "Speech check: listen before using it.": "말 확인: 쓰기 전에 들어 보세요.",
+    "Heard": "들린 말",
+    "not in the script": "대본에 없는 말",
+    "missing": "빠진 말",
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',
   };
