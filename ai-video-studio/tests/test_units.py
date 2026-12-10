@@ -1465,3 +1465,31 @@ def test_a_word_starting_inside_a_cut_silence_stays_in_the_captions():
     parts = [(0.0, 5.0), (9.88, 20.0)]               # the silence 5-10 cut, 0.12 s of breath kept
     got = youtube.remap(segs, parts)
     assert got[0]["text"] == "I have tried." and got[0]["words"][0][0] == 5.0
+
+
+def test_vertical_clips_start_on_a_real_sentence_and_hashtags_skip_filler_words():
+    """A clip's caption began "grinder Grind them…" (a sentence's tail the recognition split off), the post caption
+    stopped after 8 words, and the only hashtag was #today."""
+    from app import youtube
+    segs = [{"text": "Today we talk about coffee today."}, {"text": "Coffee beans matter, fresh beans matter."}]
+    tags = youtube.keywords(segs)
+    assert "today" not in tags and "coffee" in tags and "beans" in tags
+    clip = {"start": 4, "end": 20, "first": "Grind them to a medium size, like",
+            "sentence": "Grind them to a medium size, like coarse sand."}
+    assert "like coarse sand." in youtube.post_text([clip], tags)
+
+
+def test_a_clip_never_starts_on_a_lowercase_sentence_tail(tmp_path):
+    import subprocess
+    from app import youtube
+    v = tmp_path / "v.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-nostdin", "-f", "lavfi", "-i", "color=c=gray:s=160x90:d=40", "-f", "lavfi",
+                    "-i", "aevalsrc='if(between(t,5.8,18),0.5,0.05)*sin(2*PI*220*t)*(0.6+0.4*sin(2*PI*2*t))':d=40:s=44100", "-shortest",
+                    "-pix_fmt", "yuv420p", "-c:a", "aac", str(v)], check=True, timeout=60)
+    texts = ["Hello there friends.", "grinder.", "Grind them now please.", "Pour it slowly today.", "Taste the cup now.",
+             "That is all for this.", "See you all soon."]
+    segs = [{"start": 1 + 5 * i, "end": 4 + 5 * i, "text": t,
+             "words": [(1 + 5 * i + j * 0.4, 1.3 + 5 * i + j * 0.4, " " + w) for j, w in enumerate(t.split())]}
+            for i, t in enumerate(texts)]
+    for p in youtube.highlights(v, segs, 12, count=3):
+        assert not p["first"].startswith("grinder"), p        # the loud stretch starts on the fragment

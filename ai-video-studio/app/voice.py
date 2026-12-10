@@ -163,12 +163,14 @@ def ass_text(t: str) -> str:
 
 
 def burn(video: Path, cs: list, out: Path, size: tuple[int, int], font: Path | None, ink: str = "#ffffff",
-         box: str = "#000000") -> bool:
-    """Burn captions in with the brand font, above the bottom 20% where apps put their own bar. False when
-    this ffmpeg can't draw subtitles (the SRT is still made)."""
+         box: str = "#000000", safe: tuple[float, float, float] | None = None) -> bool:
+    """Burn captions in with the brand font, above the bottom 20% where apps put their own bar. safe: (bottom, left,
+    right) shares of the frame the captions keep clear of (TikTok's buttons on the right, its caption at the bottom).
+    False when this ffmpeg can't draw subtitles (the SRT is still made)."""
     w, h = size
-    fs = max(18, round(min(w, h) * 0.05))
-    margin = round(h * (0.2 if h > w else 0.08))
+    fs = max(18, round(min(w, h) * (0.06 if safe else 0.05)))
+    margin = round(h * (safe[0] if safe else (0.2 if h > w else 0.08)))
+    side_l, side_r = (round(w * safe[1]), round(w * safe[2])) if safe else (round(w * 0.08), round(w * 0.08))
     name = "Caption"
     ass = out.with_suffix(".ass")
     family = _family(font) if font else "Arial"
@@ -180,7 +182,7 @@ PlayResY: {h}
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, Bold, Alignment, MarginL, MarginR, MarginV, BorderStyle, Outline, Shadow
-Style: {name},{family},{fs},{_ass_colour(ink)},{_ass_colour(box)},&H80000000,0,2,{round(w * 0.08)},{round(w * 0.08)},{margin},1,{max(2, fs // 12)},0
+Style: {name},{family},{fs},{_ass_colour(ink)},{_ass_colour(box)},&H80000000,0,2,{side_l},{side_r},{margin},1,{max(2, fs // 12)},0
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text

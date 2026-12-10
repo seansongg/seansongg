@@ -1241,8 +1241,10 @@ def test_storyboard_status_lines_read_in_korean():
              "12.3 s cut (3 silence(s) of 0.7 s or longer; 2 filler word(s)): 1:08 → 0:55.",
              "Nothing to cut: no silences of 0.7 s or longer; no filler words.", "812 words.",
              "Best moment 2 (1:05–1:35)", "0:42: lively voice, a question or exclamation · “Why does this work?”",
-             "The video is too short to pick 30 s moments from."]
-    left = [(e, k) for e, k in zip(texts, _korean(texts)) if k == e or re.search(r"\b(?:the|shot|still|est|take|Take|Demo|credits|test|full|images?|silences?|filler|words|cut|Best|moment|lively|said)\b", k)]
+             "The video is too short to pick 30 s moments from.",
+             "Best moment 1 (0:06–0:19) · Shorts, TikTok, Reels 9:16", "Your clip · Instagram feed 4:5",
+             "Best moment 2 (0:24–0:38) · Reels cover", "#coffee #원두 — edit before posting."]
+    left = [(e, k) for e, k in zip(texts, _korean(texts)) if k == e or re.search(r"\b(?:the|shot|still|est|take|Take|Demo|credits|test|full|images?|silences?|filler|words|cut|Best|moment|lively|said|Your|clip|feed|cover|posting)\b", k)]
     assert not left, left
 
 
@@ -1340,7 +1342,7 @@ def test_a_youtube_edit_cuts_silences_and_packages_the_video_locally(client, tmp
     w = lambda t0, text: [(t0 + i * 0.6, t0 + i * 0.6 + 0.5, " " + x) for i, x in enumerate(text.split())]
     said = [{"start": 0.5, "end": 5.5, "text": "Welcome back, today we make coffee slowly.", "words": w(0.5, "Welcome back, today we make coffee slowly.")},
             {"start": 10.5, "end": 15.5, "text": "First um grind the beans.", "words": w(10.5, "First um grind the beans.")},
-            {"start": 20.5, "end": 25.5, "text": "Then pour the water in slow circles.", "words": w(20.5, "Then pour the water in slow circles.")},
+            {"start": 20.5, "end": 25.5, "text": "Then pour the coffee in slow circles.", "words": w(20.5, "Then pour the coffee in slow circles.")},
             {"start": 30.5, "end": 35.5, "text": "Wait four minutes and press down.", "words": w(30.5, "Wait four minutes and press down.")}]
     monkeypatch.setattr(youtube, "can_transcribe", lambda: True)
     monkeypatch.setattr(youtube, "transcribe", lambda video, lang=None, model=None: said)
@@ -1351,9 +1353,13 @@ def test_a_youtube_edit_cuts_silences_and_packages_the_video_locally(client, tmp
     assert client.post("/api/templates/youtube_edit/quote", json={"fields": f}).json()["usd"] == 0
     run = wait_run(client, client.post("/api/templates/youtube_edit/run", json={"fields": f}).json()["id"], 300)
     assert run["status"] == "done", run.get("error")
+    labels = [o["label"] for o in run["outputs"]]
     out = {o["label"].split(" (")[0]: o["url"] for o in run["outputs"]}
-    assert {"Edited video", "Captions", "Chapters", "Thumbnail 1", "Thumbnail 2", "Thumbnail 3", "Short 9:16"} <= set(out), out
-    assert any(k.startswith("Best moment 1") for k in out), out          # Shorts picked from the liveliest moments
+    out.update({o["label"]: o["url"] for o in run["outputs"]})
+    assert {"Edited video", "Captions", "Chapters", "Thumbnail 1", "Thumbnail 2", "Thumbnail 3", "Post text"} <= set(out), labels
+    assert "Your clip · Shorts, TikTok, Reels 9:16" in out and "Your clip · Instagram feed 4:5" in out, labels
+    assert "Your clip · Reels cover" in out, labels
+    assert any(k.startswith("Best moment 1") and k.endswith("9:16") for k in labels), labels   # picked from the liveliest moments
     from app.config import DATA
     path = lambda u: DATA / u.removeprefix("/files/")
     assert youtube.seconds(path(out["Edited video"])) < 45                  # 24 s of the 60 were silence
@@ -1364,7 +1370,9 @@ def test_a_youtube_edit_cuts_silences_and_packages_the_video_locally(client, tmp
     ch = path(out["Chapters"]).read_text().splitlines()
     assert ch[0].startswith("0:00 ") and len(ch) >= 3
     from app import media
-    assert (media.probe(path(out["Short 9:16"]))["width"], media.probe(path(out["Short 9:16"]))["height"]) == (1080, 1920)
+    size = lambda k: (media.probe(path(out[k]))["width"], media.probe(path(out[k]))["height"])
+    assert size("Your clip · Shorts, TikTok, Reels 9:16") == (1080, 1920) and size("Your clip · Instagram feed 4:5") == (1080, 1350)
+    assert "#coffee" in path(out["Post text"]).read_text() and "Caption:" in path(out["Post text"]).read_text()
     from PIL import Image
     assert Image.open(path(out["Thumbnail 1"])).size == (1280, 720)
 

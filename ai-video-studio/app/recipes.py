@@ -2351,24 +2351,46 @@ async def run_youtube_edit(ctx: Ctx, f: dict) -> None:
 
     fit = "fill" if (f.get("short_fit") or "").startswith("Whole") else "crop"
     secs = float(f.get("short_length") or 30)
+    brand, _ = ctx.act["brand"](f.get("brand_kit"))
+    clips = []                                  # every vertical clip made, for the post text
 
-    async def make_short(at: float, length: float, name: str) -> tuple[Path, float]:
+    async def burned(video: Path, at: float, got: float, size: tuple[int, int], name: str) -> Path:
+        """Captions in the clip, short lines kept clear of TikTok's and Reels' own buttons and captions."""
+        if not (segs and on("social_captions")):
+            return video
+        lines = [(max(0.0, a - at), b - at, t) for a, b, t in youtube.caption_lines(segs, width=22)
+                 if b > at and a < at + got]
+        font = voice.caption_font(" ".join(t for _, _, t in lines), Path(finishing.font_path()), lang)[0]
+        out = d / f"{name}_captions.mp4"
+        if lines and font and await asyncio.to_thread(voice.burn, video, lines, out, size, font, safe=youtube.SAFE_VERTICAL):
+            return out
+        return video
+
+    async def make_short(at: float, length: float, name: str, label: str, first: str = "", sentence: str = "") -> float:
         out = d / f"{name}.mp4"
         got = await asyncio.to_thread(youtube.short, final, at, length, out, fit)
-        if segs and on("burn", False):
-            lines = [(max(0.0, a - at), b - at, t) for a, b, t in youtube.caption_lines(segs) if b > at and a < at + got]
-            font = voice.caption_font(" ".join(t for _, _, t in lines), Path(finishing.font_path()))[0]
-            burned = d / f"{name}_captions.mp4"
-            if lines and font and await asyncio.to_thread(voice.burn, out, lines, burned, youtube.SHORT, font):
-                out = burned
-        return out, got
+        ctx.output(f"{label} · Shorts, TikTok, Reels 9:16", url(await burned(out, at, got, youtube.SHORT, name)))
+        if on("insta"):
+            feed = d / f"{name}_feed.mp4"
+            await asyncio.to_thread(youtube.short, final, at, got, feed, fit, youtube.FEED)
+            ctx.output(f"{label} · Instagram feed 4:5", url(await burned(feed, at, got, youtube.FEED, f"{name}_feed")))
+            frames = await asyncio.to_thread(youtube.thumb_frames, out, 1)
+            if frames:
+                cv = d / f"{name}_cover.jpg"
+                title = (f.get("thumb_title") or "").strip() or first
+                font = voice.caption_font(title, Path(finishing.font_path()), lang)[0] if title else None
+                await asyncio.to_thread(youtube.cover, frames[0][1], title, cv, str(font) if font else None,
+                                        brand.get("accent") or "#ffd400")
+                ctx.output(f"{label} · Reels cover", url(cv))
+        clips.append({"start": at, "end": at + got, "first": first, "sentence": sentence or first})
+        return got
 
     start = _clock(f.get("short_start"))
     if start is not None:
         s = ctx.step("Short (9:16)")
         at = youtube.map_time(start, parts)               # the time in the original, found in the edited video
-        out, got = await make_short(at, secs, "short")
-        ctx.output("Short 9:16", url(out))
+        first = next((t for a, b, t in youtube.caption_lines(segs or []) if a >= at - 0.05), "").replace("\n", " ")
+        got = await make_short(at, secs, "short", "Your clip", first)
         ctx.done(s, f"{got:.0f} s from {youtube.stamp(start)} of the original.")
 
     if on("suggest_shorts"):
@@ -2378,10 +2400,20 @@ async def run_youtube_edit(ctx: Ctx, f: dict) -> None:
             ctx.done(s, f"The video is too short to pick {secs:.0f} s moments from.")
         else:
             for k, h in enumerate(picks, 1):
-                out, got = await make_short(h["start"], h["end"] - h["start"], f"short_best_{k}")
-                ctx.output(f"Best moment {k} ({youtube.stamp(h['start'])}–{youtube.stamp(h['start'] + got)})", url(out))
+                got = await make_short(h["start"], h["end"] - h["start"], f"short_best_{k}",
+                                       f"Best moment {k} ({youtube.stamp(h['start'])}–{youtube.stamp(h['start'] + h['end'] - h['start'])})",
+                                       h["first"], h.get("sentence", ""))
             ctx.done(s, " | ".join(f"{youtube.stamp(h['start'])}: {', '.join(h['why'])}" + (f" · “{h['first']}”" if h["first"] else "")
                                    for h in picks))
+
+    if clips and on("post_text"):
+        s = ctx.step("Post text for TikTok and Instagram")
+        tags = youtube.keywords(said)
+        txt = d / "post_text.txt"
+        txt.write_text(youtube.post_text(clips, tags), encoding="utf-8")
+        ctx.output("Post text (caption and hashtags for each clip)", url(txt))
+        ctx.done(s, (" ".join("#" + t for t in tags) + " — edit before posting.") if tags else
+                 "A caption for each clip; no word came up often enough for hashtags.")
 
 
 def structure_analyse(video: Path) -> dict:
@@ -3213,6 +3245,9 @@ RECIPES = {
             {"id": "thumb_title", "type": "text", "label": "Thumbnail title (optional)", "placeholder": "How I edit a video in 10 minutes"},
             {"id": "suggest_shorts", "type": "checkbox", "label": "Shorts from the best moments (3, picked for you)", "default": True},
             {"id": "short_start", "type": "text", "label": "Short: start time in your video (optional)", "placeholder": "1:05"},
+            {"id": "social_captions", "type": "checkbox", "label": "Captions in the vertical clips (kept clear of TikTok's and Reels' buttons)", "default": True},
+            {"id": "insta", "type": "checkbox", "label": "Also Instagram: a feed version (4:5) and a Reels cover for each clip", "default": True},
+            {"id": "post_text", "type": "checkbox", "label": "Post text: a caption and hashtags for each clip", "default": True},
             {"id": "short_length", "type": "select", "label": "Short length (seconds)", "options": ["30", "15", "45", "60"]},
             {"id": "short_fit", "type": "select", "label": "Short framing", "options": ["Crop to the middle (a person talking)", "Whole picture on a blurred fill"]},
         ],
@@ -3221,8 +3256,9 @@ RECIPES = {
             {"id": "edit", "title": "Edit", "hint": "Silences are cut with a short breath kept on each side.", "fields": ["cut_silence", "gap", "fillers", "zoom_cuts", "level"]},
             {"id": "text", "title": "Captions and chapters", "hint": "Speech recognition runs on this computer (Whisper): free, nothing is uploaded.",
              "fields": ["captions", "cap_lang", "burn", "chapters"]},
-            {"id": "pack", "title": "Thumbnails and Shorts", "hint": "Thumbnails: sharp, well-lit frames from the start, middle and end. Shorts: the liveliest moments, starting and ending on a sentence.",
-             "fields": ["thumbnails", "thumb_title", "suggest_shorts", "short_start", "short_length", "short_fit"]},
+            {"id": "pack", "title": "Thumbnails, Shorts, TikTok and Instagram", "hint": "Thumbnails: sharp, well-lit frames from the start, middle and end. Vertical clips: the liveliest moments, starting and ending on a sentence; one file works for Shorts, TikTok and Reels.",
+             "fields": ["thumbnails", "thumb_title", "suggest_shorts", "short_start", "short_length", "short_fit",
+                        "social_captions", "insta", "post_text"]},
         ],
         "run": run_youtube_edit,
     },

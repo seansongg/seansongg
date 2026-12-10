@@ -410,13 +410,20 @@ def _wrap(d, text: str, f, width: int) -> list[str]:
 
 # ---------------------------------------------------------------- Shorts
 
-def short(video: Path, start: float, length: float, out: Path, fit: str = "crop") -> float:
-    """A vertical 1080x1920 piece of the video, at most a minute: cropped to the middle (a person talking to the
-    camera) or the whole picture on a blurred fill (anything wider). Returns its length."""
+# vertical clips are made once for Shorts, TikTok and Reels: captions keep clear of the strictest app's own parts
+# (TikTok: the caption and music line along the bottom, the buttons down the right side)
+SAFE_VERTICAL = (0.28, 0.08, 0.17)
+FEED = (1080, 1350)          # Instagram feed, 4:5
+REELS_GRID = (1080, 1350)    # the part of a Reels cover the profile grid shows
+
+
+def short(video: Path, start: float, length: float, out: Path, fit: str = "crop", size: tuple[int, int] = SHORT) -> float:
+    """A vertical piece of the video (1080x1920, or 1080x1350 for the Instagram feed), at most a minute: cropped
+    to the middle (a person talking to the camera) or the whole picture on a blurred fill. Returns its length."""
     total = seconds(video)
     start = max(0.0, min(start, max(0.0, total - 1)))
     length = max(1.0, min(length, SHORT_MAX, total - start))
-    w, h = SHORT
+    w, h = size
     if fit == "crop":
         vf = f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1"
     else:
@@ -482,6 +489,9 @@ def highlights(video: Path, segs: list[dict] | None, length: float = 30.0, count
     high = float(np.percentile(env, 75)) if env.size else 0.0
     sents = _sentences(segs)
     rate = sum(len(t.split()) for _, _, t in sents) / total if sents else 0.0
+    # a clip starts on a real sentence start: one that begins lowercase is the tail of a sentence the recognition
+    # split ("grinder Grind them…")
+    opens = [x for x in sents if not re.match(r"\s*[a-z]", x[2])]
     cands = []
     for t0 in np.arange(0.0, total - length + 0.01, 1.0):
         t1 = t0 + length
@@ -498,7 +508,7 @@ def highlights(video: Path, segs: list[dict] | None, length: float = 30.0, count
         if len(picks) >= count:
             break
         # snap to sentence edges near the window
-        starts = [a for a, _, _ in sents if abs(a - t0) <= SNAP]
+        starts = [a for a, _, _ in opens if abs(a - t0) <= SNAP]
         a = min(starts, key=lambda x: abs(x - t0)) if starts else t0
         ends = [b for _, b, _ in sents if a + length - SNAP * 2 <= b <= a + min(SHORT_MAX, length + SNAP)]
         b = min(ends, key=lambda x: abs(x - (a + length))) if ends else min(total, a + length)
@@ -506,7 +516,76 @@ def highlights(video: Path, segs: list[dict] | None, length: float = 30.0, count
             continue
         why = [w for w, on in (("lively voice", lively > 0.6), ("a lot said", said > 0.7),
                                ("a question or exclamation", marks > 0)) if on] or ["the strongest stretch left"]
-        first = next((x[2] for x in sents if x[0] >= a - 0.05), "")
+        first = next((x[2] for x in opens if x[0] >= a - 0.05), "")
         picks.append({"start": round(float(a), 2), "end": round(float(b), 2), "score": round(float(score), 3), "why": why,
-                      "first": " ".join(re.sub(r"[^\w\s'’?!.,-]", "", first).split()[:8])})
+                      "first": " ".join(re.sub(r"[^\w\s'’?!.,-]", "", first).split()[:8]), "sentence": first.strip()})
     return sorted(picks, key=lambda p: p["start"])
+
+
+
+# ---------------------------------------------------------------- Reels cover and post text
+
+def cover(fr: np.ndarray, title: str, out: Path, font: str | None = None, accent: str = "#ffd400") -> None:
+    """A 1080x1920 Reels cover: the frame filling it, the title inside the middle 4:5 that the profile grid shows,
+    in its lower half, so the grid's crop never cuts it."""
+    import cv2
+    from PIL import Image, ImageDraw, ImageFont
+    im = Image.fromarray(cv2.cvtColor(fr, cv2.COLOR_BGR2RGB))
+    w, h = SHORT
+    sc = max(w / im.width, h / im.height)
+    im = im.resize((round(im.width * sc), round(im.height * sc)), Image.LANCZOS)
+    im = im.crop(((im.width - w) // 2, (im.height - h) // 2, (im.width - w) // 2 + w, (im.height - h) // 2 + h))
+    title = (title or "").strip()
+    if title:
+        top = (h - REELS_GRID[1]) // 2
+        band = Image.new("L", (1, h))
+        for y in range(h):
+            band.putpixel((0, y), int(170 * max(0.0, min(1.0, (y - (top + REELS_GRID[1] * 0.45)) / (REELS_GRID[1] * 0.3)))))
+        im = Image.composite(Image.new("RGB", (w, h), (0, 0, 0)), im, band.resize((w, h)))
+        d = ImageDraw.Draw(im)
+        size = 110
+        while True:
+            f = ImageFont.truetype(font, size) if font else ImageFont.load_default(size)
+            lines = _wrap(d, title.upper() if len(title) < 30 else title, f, w - 140)
+            if len(lines) <= 3 or size <= 56:
+                break
+            size -= 8
+        y = top + REELS_GRID[1] - 70 - len(lines[:3]) * int(size * 1.08)
+        for i, ln in enumerate(lines[:3]):
+            d.text((w // 2, y), ln, font=f, anchor="mt", fill=accent if i == 0 else "#ffffff",
+                   stroke_width=max(3, size // 18), stroke_fill="#000000")
+            y += int(size * 1.08)
+    im.save(out, quality=92)
+
+
+STOP = set("""a an the and or but so of to in on at for with from by as is are was were be been it its this that these those
+i you he she we they me my your our their them us him her do does did done have has had not no yes just very really
+can could will would should about into over than then there here what which who how when where why all any some more
+most much many one two get got make made like okay ok well also only even still let lets im youre thats dont
+today everyone everybody channel video videos thing things people time going want know think right back next see
+look little lot something nothing anything everything guys hello welcome thanks thank""".split())
+KO_TAIL = re.compile(r"(으로|에서|에게|까지|부터|처럼|하고|이랑|은|는|이|가|을|를|에|의|도|로|와|과|만|요)$")
+
+
+def keywords(segs: list[dict] | None, n: int = 5) -> list[str]:
+    """The words said most often, for hashtags: no stop words, Korean particles taken off. Free, no AI."""
+    counts: dict[str, int] = {}
+    for s in segs or []:
+        for tok in re.findall(r"[\w']+", s["text"].lower()):
+            tok = KO_TAIL.sub("", tok) if re.search(r"[가-힣]", tok) else tok.strip("'")
+            if len(tok) < (2 if re.search(r"[가-힣]", tok) else 4) or tok in STOP or tok.isdigit():
+                continue
+            counts[tok] = counts.get(tok, 0) + 1
+    return [w for w, c in sorted(counts.items(), key=lambda x: (-x[1], x[0])) if c >= 2][:n]
+
+
+def post_text(clips: list[dict], tags: list[str]) -> str:
+    """For each clip: where it is, a caption to start from (its first sentence) and hashtags, for TikTok and Reels."""
+    out = []
+    for k, c in enumerate(clips, 1):
+        out.append(f"Clip {k} ({stamp(c['start'])}-{stamp(c['end'])})")
+        out.append(f"Caption: {c.get('sentence') or c.get('first') or ''}".rstrip())
+        if tags:
+            out.append(" ".join("#" + t.replace(" ", "") for t in tags))
+        out.append("")
+    return "\n".join(out)
