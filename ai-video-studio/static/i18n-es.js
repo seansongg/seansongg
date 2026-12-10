@@ -3,6 +3,9 @@
    English. To add another language, copy this file. */
 (() => {
   const ES = {
+    "Add to timeline": "Añadir a la línea de tiempo",
+    "Added to": "Añadido a",
+    "Space plays and pauses. Drag a clip's edges to trim it.": "Espacio reproduce y pausa. Arrastra los bordes de un clip para recortarlo.",
     "Timeline": "Línea de tiempo",
     "Put clips in order and trim them, add music, voice lines and captions, then make the video in one shape. Made on this computer: free.": "Ordena y recorta clips, añade música, locuciones y subtítulos, y crea el vídeo en un formato. Se hace en este equipo: gratis.",
     "New edit": "Nueva edición",

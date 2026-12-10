@@ -109,7 +109,8 @@ function results(n) {
       <p class="sub">${esc(t(r.ads.some(a => a.warn) ? 'Some checks need a look.' : 'All checks passed.'))}</p><button type="button" class="btn ghost cv-ads-open" data-run="${esc(r.run)}">${esc(t('Review and arrange'))}</button></div>`;
     const on = key(r) === pick ? ' on' : '';
     const use = many ? `<button type="button" class="cv-use${on}" data-pick="${esc(key(r))}">${esc(t(on ? 'Passed on' : 'Pass this one on'))}</button>` : '';
-    if (r.kind === 'video') return `<div class="cv-r wide${on}"><video src="${esc(r.url)}" ${r.thumb ? `poster="${esc(r.thumb)}"` : ''} controls muted playsinline></video>${use}</div>`;
+    const tl = r.job ? `<button type="button" class="linkbtn cv-tl" data-job="${esc(r.job)}">${esc(t('Add to timeline'))}</button>` : '';
+    if (r.kind === 'video') return `<div class="cv-r wide${on}"><video src="${esc(r.url)}" ${r.thumb ? `poster="${esc(r.thumb)}"` : ''} controls muted playsinline></video>${use}${tl}</div>`;
     if (r.kind === 'audio') return `<div class="cv-r wide audio${on}"><audio src="${esc(r.url)}" controls></audio>${use}</div>`;
     return `<button type="button" class="cv-r${on}" data-pick="${esc(r.asset)}" title="${esc(t('Pass this one along the lines'))}"><img src="${esc(r.url)}" alt=""></button>`;
   }).join('');
@@ -263,6 +264,13 @@ $('cvWorld').addEventListener('click', async e => {
   const pk = e.target.closest('[data-pick]');
   if (pk) { snap(); n.data.pick = pk.dataset.pick; draw(); changed(); return; }
   if (e.target.closest('.cv-lib')) { library(el); return; }
+  const tb = e.target.closest('.cv-tl');
+  if (tb) {
+    tb.disabled = true;
+    try { const r = await window.tlAdd(tb.dataset.job, n.data.prompt || t(KIND[n.type])); tb.textContent = t('Added to') + ' ' + r.name; }
+    catch (x) { tb.disabled = false; err(x.message); }
+    return;
+  }
   const ao = e.target.closest('.cv-ads-open');
   if (ao) { openAds(ao.dataset.run); return; }
   const li = e.target.closest('[data-lib]');

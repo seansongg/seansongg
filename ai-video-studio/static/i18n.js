@@ -566,6 +566,9 @@
     "A clip on the timeline isn't a finished video.": "타임라인의 클립 중 완성되지 않은 영상이 있어요.",
     "Only videos go on the video track.": "영상 트랙에는 영상만 놓을 수 있어요.",
     "Captions couldn't be drawn on this computer; the SRT file has them.": "이 컴퓨터에서 자막을 입히지 못했어요. SRT 파일에는 들어 있어요.",
+    "Add to timeline": "타임라인에 추가",
+    "Added to": "추가됨:",
+    "Space plays and pauses. Drag a clip's edges to trim it.": "스페이스로 재생·정지. 클립 가장자리를 끌어 잘라내세요.",
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',
   };

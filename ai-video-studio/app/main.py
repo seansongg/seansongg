@@ -1245,6 +1245,25 @@ def save_timeline(tid: str, req: TimelineSave):
         raise HTTPException(409, str(e)) from e
 
 
+class TimelineClip(BaseModel):
+    source: str = Field(..., max_length=80)
+    label: str = Field("", max_length=80)
+
+
+@app.post("/api/timelines/{tid}/clips")
+def add_timeline_clip(tid: str, req: TimelineClip):
+    """Send a finished video (a canvas or template result) to the end of an edit."""
+    _timeline(tid)
+    if not (req.source.startswith("job_") or req.source.startswith("as_")):
+        raise HTTPException(400, "Only a finished video can go on the timeline.")
+    try:
+        return timeline.add_clip(tid, req.source, req.label)
+    except (KeyError, HTTPException):
+        raise HTTPException(400, "Only a finished video can go on the timeline.") from None
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
 @app.delete("/api/timelines/{tid}")
 def delete_timeline(tid: str):
     _timeline(tid)

@@ -1883,3 +1883,53 @@ def test_a_timeline_edit_is_made_with_its_trims_order_sound_and_captions(client,
     first, second = frame(1.0), frame(3.0)
     assert first[2] > first[0] and second[0] > second[2]                                # blue first, then red: the order kept
     assert any(v["source"] == j["id"] for v in client.get("/api/timeline-media").json()["videos"])  # in the library too
+
+
+def test_a_finished_video_is_sent_to_the_end_of_an_edit_whole(client, tmp_path):
+    """Canvas and template results go to the timeline in one click: appended whole, the edit's rev bumped;
+    a sound, an unknown id or a missing edit is refused instead of making a broken clip."""
+    import subprocess
+    p = tmp_path / "g.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=green:s=320x240:d=3:r=24",
+                    "-pix_fmt", "yuv420p", str(p)], check=True)
+    with open(p, "rb") as fh:
+        v = client.post("/api/assets", files={"file": ("g.mp4", fh, "video/mp4")}).json()
+    snd = tmp_path / "s.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=400:duration=2", str(snd)], check=True)
+    with open(snd, "rb") as fh:
+        s = client.post("/api/assets", files={"file": ("s.wav", fh, "audio/wav")}).json()
+    t = client.post("/api/timelines", json={"name": "Send test"}).json()
+    r = client.post(f"/api/timelines/{t['id']}/clips", json={"source": v["id"], "label": "green"})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["rev"] == t["rev"] + 1 and len(d["doc"]["clips"]) == 1
+    c = d["doc"]["clips"][0]
+    assert c["in"] == 0 and abs(c["out"] - 3.0) < 0.2 and c["label"] == "green"
+    d2 = client.post(f"/api/timelines/{t['id']}/clips", json={"source": v["id"]}).json()
+    assert len(d2["doc"]["clips"]) == 2                                             # appended, not replaced
+    assert client.post(f"/api/timelines/{t['id']}/clips", json={"source": s["id"]}).status_code == 400
+    assert client.post(f"/api/timelines/{t['id']}/clips", json={"source": "job_nope"}).status_code == 400
+    assert client.post(f"/api/timelines/{t['id']}/clips", json={"source": "zz"}).status_code == 400
+    assert client.post("/api/timelines/tl_nope/clips", json={"source": v["id"]}).status_code == 404
+    assert client.put(f"/api/timelines/{t['id']}", json={"rev": t["rev"], "doc": d["doc"]}).status_code == 409  # stale page copy
+
+
+def test_timeline_and_canvas_scripts_parse_and_carry_phase_two_controls():
+    """Trim grips, undo, preview sound and the canvas send button are wired (a syntax slip would blank the page)."""
+    import shutil, subprocess
+    from pathlib import Path
+    st = Path(__file__).resolve().parent.parent / "static"
+    if shutil.which("node"):
+        for f in ("timeline.js", "canvas.js"):
+            assert subprocess.run(["node", "--check", str(st / f)]).returncode == 0, f
+    tl, cv, html = (st / "timeline.js").read_text(), (st / "canvas.js").read_text(), (st / "index.html").read_text()
+    assert 'data-edge="in"' in tl and "syncSound" in tl and "function undo" in tl and "/clips`" in tl
+    assert "cv-tl" in cv and "tlAdd" in cv and 'id="tlUndo"' in html
+    # a trim must not turn into a reorder drag (the browser cancels the trim), and where clips overlap by the
+    # crossfade the earlier clip's end grip must sit above the next clip's start grip
+    assert "if (TL.trim" in tl and 'draggable="${!TL.trim}"' in tl and "pointercancel" in tl
+    import re
+    css = (st / "app.css").read_text()
+    zl = int(re.search(r"\.tl-grip\.l\{[^}]*z-index:(\d+)", css).group(1))
+    zr = int(re.search(r"\.tl-grip\.r\{[^}]*z-index:(\d+)", css).group(1))
+    assert zr > zl

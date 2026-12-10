@@ -99,6 +99,22 @@ def save(tid: str, name: str | None, doc: dict, rev: int) -> dict:
         return t
 
 
+def add_clip(tid: str, source: str, label: str = "") -> dict:
+    """Put a finished video at the end of an edit, whole (from 0 to its length)."""
+    _, secs = source_path(source)
+    if secs < 0.2:
+        raise ValueError("That video is too short to put on the timeline.")
+    with _lock:
+        t = get(tid)
+        doc = clean(t["doc"])
+        if len(doc["clips"]) >= MAX_CLIPS:
+            raise ValueError(f"An edit holds at most {MAX_CLIPS} clips.")
+        doc["clips"].append({"source": source, "in": 0, "out": round(secs, 2), "label": label[:80]})
+        t.update(doc=clean(doc), rev=t["rev"] + 1, updated=_now())
+        _path(tid).write_text(json.dumps(t))
+        return t
+
+
 def source_path(src: str) -> tuple[Path, float]:
     """A clip's file and length: a finished video job's output, or an imported video."""
     if src.startswith("job_"):
