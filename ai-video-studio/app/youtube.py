@@ -607,3 +607,20 @@ def post_text(clips: list[dict], tags: list[str]) -> str:
             out.append(" ".join("#" + t.replace(" ", "") for t in tags))
         out.append("")
     return "\n".join(out)
+
+
+def word_groups(segs: list[dict], at: float, length: float, most_words: int = 3, most_chars: int = 14) -> list[tuple]:
+    """Words of a clip in small groups for word-by-word captions: (start, end, [(word start, word end, word)]), times
+    from the clip's start. A group ends at a sentence's end, a pause, or when it is full."""
+    words = [(ws - at, we - at, w) for s in segs or [] for ws, we, w in s.get("words") or []
+             if we > at and ws < at + length and w.strip()]
+    out, cur = [], []
+    for k, w in enumerate(words):
+        cur.append(w)
+        nxt = words[k + 1] if k + 1 < len(words) else None
+        full = len(cur) >= most_words or len(" ".join(x[2].strip() for x in cur)) >= most_chars
+        if not nxt or full or re.search(r"[.?!,。？！]\s*$", w[2]) or nxt[0] - w[1] > 0.6:
+            out.append((max(0.0, cur[0][0]), max(cur[-1][1], cur[0][0] + 0.3), cur))
+            cur = []
+    # a group stays up until the next one starts (no blinking between words), but not past a pause
+    return [(a, min(out[i + 1][0], b + 0.4) if i + 1 < len(out) else b + 0.4, ws) for i, (a, b, ws) in enumerate(out)]

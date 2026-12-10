@@ -176,17 +176,43 @@ def burn(video: Path, cs: list, out: Path, size: tuple[int, int], font: Path | N
         return False
 
 
+CAPTION_STYLES = ("clean", "box", "words")
+
+
 def caption_filter(cs: list, ass: Path, size: tuple[int, int], font: Path | None, ink: str = "#ffffff",
-                   box: str = "#000000", safe: tuple[float, float, float] | None = None) -> str:
+                   box: str = "#000000", safe: tuple[float, float, float] | None = None, style: str = "clean",
+                   accent: str = "#ffd400") -> str:
     """The subtitle file for these captions and the ffmpeg filter that draws it, so a clip can be cut, framed and
-    captioned in one encode (a vertical clip used to be encoded twice)."""
+    captioned in one encode (a vertical clip used to be encoded twice).
+
+    style: "clean" white with a dark outline; "box" the text on a solid box (box colour, ink chosen to read on it);
+    "words" a few words at a time, bold and capitalised, the word being said in the accent colour. For "words" each
+    caption is (start, end, [(word start, word end, word), ...])."""
     w, h = size
     fs = max(18, round(min(w, h) * (0.06 if safe else 0.05)))
     margin = round(h * (safe[0] if safe else (0.2 if h > w else 0.08)))
     side_l, side_r = (round(w * safe[1]), round(w * safe[2])) if safe else (round(w * 0.08), round(w * 0.08))
     name = "Caption"
     family = _family(font) if font else "Arial"
-    events = "\n".join(f"Dialogue: 0,{_ts(a, '.')[1:-1]},{_ts(b, '.')[1:-1]},{name},,0,0,0,,{ass_text(t)}" for a, b, t in cs)
+    line = lambda a, b, t: f"Dialogue: 0,{_ts(a, '.')[1:-1]},{_ts(b, '.')[1:-1]},{name},,0,0,0,,{t}"
+    clean = lambda t: ass_text(t.replace("{", "(").replace("}", ")"))
+    bold, border, outline, shadow, back = 0, 1, max(2, fs // 12), 0, "&H80000000"
+    if style == "box":
+        ink = "#000000" if _light(box) else "#ffffff"
+        border, outline, back = 3, max(6, fs // 4), _ass_colour(box)
+    if style == "words" and cs and isinstance(cs[0][2], list):
+        fs, bold, outline, shadow = round(fs * 1.3), -1, max(4, fs // 8), 2
+        events = []
+        for a, b, words in cs:
+            for k, (ws, we, _) in enumerate(words):
+                start = a if k == 0 else ws
+                end = words[k + 1][0] if k + 1 < len(words) else b
+                text = " ".join((f"{{\\1c{_ass_colour(accent)}&}}" + clean(x.strip().upper()) + "{\\1c&HFFFFFF&}") if i == k
+                                else clean(x.strip().upper()) for i, (_, _, x) in enumerate(words))
+                events.append(line(start, max(end, start + 0.05), text))
+        events = "\n".join(events)
+    else:
+        events = "\n".join(line(a, b, clean(t if isinstance(t, str) else " ".join(x for _, _, x in t))) for a, b, t in cs)
     ass.write_text(f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {w}
@@ -194,13 +220,19 @@ PlayResY: {h}
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, Bold, Alignment, MarginL, MarginR, MarginV, BorderStyle, Outline, Shadow
-Style: {name},{family},{fs},{_ass_colour(ink)},{_ass_colour(box)},&H80000000,0,2,{side_l},{side_r},{margin},1,{max(2, fs // 12)},0
+Style: {name},{family},{fs},{_ass_colour(ink)},{_ass_colour(box) if style != "box" else back},{back},{bold},2,{side_l},{side_r},{margin},{border},{outline},{shadow}
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 {events}
 """, encoding="utf-8")
     return f"subtitles={_esc(ass)}" + (f":fontsdir={_esc(font.parent)}" if font else "")
+
+
+def _light(hex_: str) -> bool:
+    h = (hex_ or "#000000").lstrip("#")
+    r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+    return 0.299 * r + 0.587 * g + 0.114 * b > 150
 
 
 def covers(font: Path, text: str) -> bool:

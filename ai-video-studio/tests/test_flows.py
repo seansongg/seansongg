@@ -1349,7 +1349,8 @@ def test_a_youtube_edit_cuts_silences_and_packages_the_video_locally(client, tmp
     a = assets.register(_talk_video(tmp_path / "talk.mp4", 60))
     f = {"video": a["id"], "cut_silence": True, "gap": "Natural (0.7 s)", "level": True, "captions": True,
          "chapters": True, "thumbnails": True, "thumb_title": "Slow coffee", "short_start": "0:02", "short_length": "15",
-         "short_fit": "Crop to the middle (a person talking)", "suggest_shorts": True}
+         "short_fit": "Crop to the middle (a person talking)", "suggest_shorts": True,
+         "caption_style": "Word by word: the word being said lights up"}
     assert client.post("/api/templates/youtube_edit/quote", json={"fields": f}).json()["usd"] == 0
     run = wait_run(client, client.post("/api/templates/youtube_edit/run", json={"fields": f}).json()["id"], 300)
     assert run["status"] == "done", run.get("error")
@@ -1373,6 +1374,8 @@ def test_a_youtube_edit_cuts_silences_and_packages_the_video_locally(client, tmp
     size = lambda k: (media.probe(path(out[k]))["width"], media.probe(path(out[k]))["height"])
     assert size("Your clip · Shorts, TikTok, Reels 9:16") == (1080, 1920) and size("Your clip · Instagram feed 4:5") == (1080, 1350)
     assert "#coffee" in path(out["Post text"]).read_text() and "Caption:" in path(out["Post text"]).read_text()
+    ass = [p.read_text() for p in path(out["Edited video"]).parent.glob("*.ass")]
+    assert ass and all("\\1c" in t for t in ass)                       # word-by-word captions in every vertical clip
     from PIL import Image
     assert Image.open(path(out["Thumbnail 1"])).size == (1280, 720)
 

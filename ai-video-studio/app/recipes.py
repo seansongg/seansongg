@@ -2215,6 +2215,8 @@ async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
 # ---------------------------------------------------------------- YouTube edit (local, free)
 
 YT_CUTS_MAX = 600
+YT_CAPTION_STYLES = {"Clean: white with an outline": "clean", "Word by word: the word being said lights up": "words",
+                     "Brand box: text on your brand colour": "box"}
 YT_LANGS = {"Detect it": None, "Korean": "ko", "English": "en", "Japanese": "ja", "Chinese": "zh", "Spanish": "es",
             "French": "fr", "German": "de"}
 
@@ -2355,16 +2357,31 @@ async def run_youtube_edit(ctx: Ctx, f: dict) -> None:
     clips = []                                  # every vertical clip made, for the post text
     length_of_final = youtube.seconds(final)
 
+    style = YT_CAPTION_STYLES.get(f.get("caption_style") or "", "clean")
+    brand_font = Path(finishing.font_path())            # the brand kit's text font when it has one
+    if brand.get("font_text"):
+        try:
+            brand_font = Path(assets.get(brand["font_text"])["path"])
+        except Exception:  # noqa: BLE001 - a deleted font falls back to the studio's
+            pass
+
     def caption_vf(at: float, length: float, size: tuple[int, int], name: str) -> str | None:
-        """The filter drawing this clip's captions, short lines kept clear of TikTok's and Reels' own buttons."""
+        """The filter drawing this clip's captions in the brand's font and colours, kept clear of TikTok's and
+        Reels' own buttons; word by word when the style asks and the words have times."""
         if not (segs and on("social_captions")):
             return None
-        lines = [(max(0.0, a - at), b - at, t) for a, b, t in youtube.caption_lines(segs, width=22)
-                 if b > at and a < at + length]
-        font = voice.caption_font(" ".join(t for _, _, t in lines), Path(finishing.font_path()), lang)[0]
-        if not (lines and font):
+        groups = youtube.word_groups(segs, at, length) if style == "words" else []
+        if groups:
+            cs, text = groups, " ".join(w for _, _, ws in groups for _, _, w in ws)
+        else:
+            cs = [(max(0.0, a - at), b - at, t) for a, b, t in youtube.caption_lines(segs, width=22) if b > at and a < at + length]
+            text = " ".join(t for _, _, t in cs)
+        font = voice.caption_font(text, brand_font, lang)[0]
+        if not (cs and font):
             return None
-        return voice.caption_filter(lines, d / f"{name}.ass", size, font, safe=youtube.SAFE_VERTICAL)
+        return voice.caption_filter(cs, d / f"{name}.ass", size, font, box=brand.get("primary") or "#000000",
+                                    safe=youtube.SAFE_VERTICAL, style=style if (style != "words" or groups) else "clean",
+                                    accent=brand.get("accent") or "#ffd400")
 
     async def framed(at: float, length: float, out: Path, size: tuple[int, int], name: str) -> float:
         """Cut, framed and captioned in one encode; without captions if this ffmpeg can't draw them."""
@@ -3257,6 +3274,7 @@ RECIPES = {
             {"id": "suggest_shorts", "type": "checkbox", "label": "Shorts from the best moments (3, picked for you)", "default": True},
             {"id": "short_start", "type": "text", "label": "Short: start time in your video (optional)", "placeholder": "1:05"},
             {"id": "social_captions", "type": "checkbox", "label": "Captions in the vertical clips (kept clear of TikTok's and Reels' buttons)", "default": True},
+            {"id": "caption_style", "type": "select", "label": "Caption style (your brand kit's font and colours)", "options": list(YT_CAPTION_STYLES)},
             {"id": "insta", "type": "checkbox", "label": "Also Instagram: a feed version (4:5) and a Reels cover for each clip", "default": True},
             {"id": "post_text", "type": "checkbox", "label": "Post text: a caption and hashtags for each clip", "default": True},
             {"id": "short_length", "type": "select", "label": "Short length (seconds)", "options": ["30", "15", "45", "60"]},
@@ -3269,7 +3287,7 @@ RECIPES = {
              "fields": ["captions", "cap_lang", "burn", "chapters"]},
             {"id": "pack", "title": "Thumbnails, Shorts, TikTok and Instagram", "hint": "Thumbnails: sharp, well-lit frames from the start, middle and end. Vertical clips: the liveliest moments, starting and ending on a sentence; one file works for Shorts, TikTok and Reels.",
              "fields": ["thumbnails", "thumb_title", "suggest_shorts", "short_start", "short_length", "short_fit",
-                        "social_captions", "insta", "post_text"]},
+                        "social_captions", "caption_style", "insta", "post_text"]},
         ],
         "run": run_youtube_edit,
     },

@@ -1516,3 +1516,22 @@ def test_vertical_clip_captions_are_drawn_in_one_encode_inside_the_safe_area(tmp
     assert (g > 128).sum() > 2000                                         # the captions are there
     assert (g[int(h * (1 - youtube.SAFE_VERTICAL[0])):, :] > 128).sum() == 0     # none in the bottom band
     assert (g[:, int(w * (1 - youtube.SAFE_VERTICAL[2])):] > 128).sum() == 0     # none under the right-side buttons
+
+
+def test_caption_styles_use_the_brand_and_light_up_the_word_being_said(tmp_path):
+    """Captions in the brand's look: a box in the brand colour with ink that reads on it, or word by word with the
+    word being said in the brand accent."""
+    from app import finishing, voice, youtube
+    segs = [{"words": [(10.0, 10.3, " Why"), (10.3, 10.5, " did"), (10.5, 10.8, " nobody"), (10.8, 11.0, " tell"),
+                       (11.0, 11.3, " me?"), (12.5, 12.8, " Look")]}]
+    groups = youtube.word_groups(segs, 9.5, 10)
+    assert [len(g[2]) for g in groups][:2] == [3, 2] and groups[0][1] <= groups[1][0] + 1e-9   # no overlap, no gap blink
+    font = Path(finishing.font_path())
+    voice.caption_filter(groups, tmp_path / "w.ass", youtube.SHORT, font, safe=youtube.SAFE_VERTICAL, style="words",
+                         accent="#ff3366")
+    ass = (tmp_path / "w.ass").read_text()
+    accent = voice._ass_colour("#ff3366")
+    assert f"{{\\1c{accent}&}}WHY{{\\1c&HFFFFFF&}} DID NOBODY" in ass and f"WHY DID {{\\1c{accent}&}}NOBODY" in ass
+    voice.caption_filter([(0, 2, "Hello there")], tmp_path / "b.ass", youtube.SHORT, font, box="#f4e9d8", style="box")
+    style = next(l for l in (tmp_path / "b.ass").read_text().splitlines() if l.startswith("Style:")).split(",")
+    assert style[3] == voice._ass_colour("#000000") and style[11] == "3"     # dark ink on a light brand box, boxed
