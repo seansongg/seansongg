@@ -516,6 +516,8 @@
     "Photo of the person": "인물 사진",
     "The clip comes back landscape with the person re-framed to the centre and the background redrawn: things beside them, like a map or a product, do not stay.": "영상은 가로로 나오고, 인물이 가운데로 다시 잡히며 배경은 새로 그려져요: 옆에 있던 지도나 제품은 남지 않아요.",
     "A person in one photo says your script to camera, with captions, optional music and versions in other languages, the same person in each. The person is re-framed to the centre and the background redrawn, so use a photo of the person alone.": "사진 한 장 속 인물이 카메라를 보고 대본을 말해요. 자막, 선택 음악, 다른 언어 버전까지 같은 사람으로 만들어요. 인물은 가운데로 다시 잡히고 배경은 새로 그려지니, 인물만 있는 사진을 쓰세요.",
+    "Pieces": "요소별",
+    "Drag the logo, the words or the button on their own.": "로고, 문구, 버튼을 하나씩 끌어 옮기세요.",
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',
   };
@@ -530,6 +532,8 @@
     return x;
   }).join('; ');
   const PATTERNS = [
+    [/^Two pieces overlap \((.+)\): move them apart\.$/, (m, a) => `요소가 서로 겹쳐요 (${a.replace(/button/g, '버튼').replace(/text/g, '문구').replace(/logo/g, '로고').replace(/ and /g, '·')}): 떨어뜨려 주세요.`],
+    [/^(Scene (\d+)|Brand colour) · Hook (\d+) · (.+)$/, (m, a, sn, h, fmt) => `${sn ? `장면 ${sn}` : '브랜드 색'} · 헤드라인 ${h} · ${KO[fmt] || fmt}`],
     [/^Deliver (.+): ((?:9:16|1:1|16:9|4:5)(?:, (?:9:16|1:1|16:9|4:5))*)$/, (m, a, b) => `${KO[a] || a} 납품: ${b}`],
     [/^(Presenter video|Launch film|Social cut) (9:16|1:1|16:9|4:5)$/, (m, a, b) => `${KO[a] || a} ${b}`],
     [/^(\w+) captions \(SRT\)$/, (m, a) => `${KO[a] || a} 자막 (SRT)`],

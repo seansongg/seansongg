@@ -3,6 +3,8 @@
    English. To add another language, copy this file. */
 (() => {
   const ES = {
+    "Pieces": "Por partes",
+    "Drag the logo, the words or the button on their own.": "Arrastra el logo, el texto o el botón por separado.",
     "The clip comes back landscape with the person re-framed to the centre and the background redrawn: things beside them, like a map or a product, do not stay.": "El clip vuelve en horizontal, con la persona reencuadrada al centro y el fondo redibujado: lo que tenga al lado, como un mapa o un producto, no se mantiene.",
     "A person in one photo says your script to camera, with captions, optional music and versions in other languages, the same person in each. The person is re-framed to the centre and the background redrawn, so use a photo of the person alone.": "Una persona de una foto dice tu guion a cámara, con subtítulos, música opcional y versiones en otros idiomas, siempre la misma persona. La persona se reencuadra al centro y el fondo se redibuja, así que usa una foto de la persona sola.",
     "Photo of the person": "Foto de la persona",
@@ -1223,6 +1225,8 @@
   const why = { 'lively voice': 'voz con energía', 'a lot said': 'mucho texto', 'a question or exclamation': 'una pregunta o exclamación', 'the strongest stretch left': 'el mejor tramo restante' };
   const kinds = { 'Shorts, TikTok, Reels 9:16': 'Shorts, TikTok, Reels 9:16', 'Instagram feed 4:5': 'feed de Instagram 4:5', 'Reels cover': 'portada de Reels' };
   const PATTERNS = [
+    [/^Two pieces overlap \((.+)\): move them apart\.$/, (m, a) => `Dos partes se solapan (${a.replace(/button/g, 'botón').replace(/text/g, 'texto').replace(/ and /g, ' y ')}): sepáralas.`],
+    [/^(Scene (\d+)|Brand colour) · Hook (\d+) · (.+)$/, (m, a, sn, h, fmt) => `${sn ? `Escena ${sn}` : 'Color de marca'} · Titular ${h} · ${t(fmt)}`],
     [/^Deliver (.+): ((?:9:16|1:1|16:9|4:5)(?:, (?:9:16|1:1|16:9|4:5))*)$/, (m, a, b) => `Entregar ${t(a)}: ${b}`],
     [/^(Presenter video|Launch film|Social cut) (9:16|1:1|16:9|4:5)$/, (m, a, b) => `${t(a)} ${b}`],
     [/^(\w+) captions \(SRT\)$/, (m, a) => `Subtítulos en ${t(a).toLowerCase()} (SRT)`],

@@ -66,17 +66,31 @@ def _words(d, st, width, headline, sub, offer, has_logo, fmt, side=False, scale=
     return sum(parts), dict(hf=hf, hl=hl, sf=sf, sl=sl, cf=cf, of=of, pill_h=pill_h, inline_offer=inline_offer)
 
 
-def _draw_words(c, st, f, x, y, width, align, text_col, pill_fill, pill_text, offer, cta, fmt):
-    """Logo, offer, headline, sub and button from (x, y). align 'center' (x = middle) or 'left'. Returns (bottom, ink area)."""
+def _draw_words(c, st, f, x, y, width, align, text_col, pill_fill, pill_text, offer, cta, fmt, parts=None, rects=None):
+    """Logo, offer, headline, sub and button from (x, y). align 'center' (x = middle) or 'left'. Returns (bottom, ink area).
+    `parts` moves a piece on its own: {"logo"|"text"|"button": (x, y)} in the same terms as (x, y); `rects` receives
+    each piece's box [x0, y0, x1, y1]."""
     d = ImageDraw.Draw(c)
     w = FORMATS[fmt]["size"][0]
     anchor = "mt" if align == "center" else "lt"
     area = 0
+    parts = parts or {}
+    rects = rects if rects is not None else {}
+    left = lambda cx: cx - width // 2 if align == "center" else cx
+
+    def place(name, x, y):
+        return parts.get(name, (x, y))
     if st.logo:
         lw = int(w * (0.14 if fmt == "feed_1x1" else 0.17))
-        _logo(c, st, (x if align == "center" else x + lw // 2, y), lw, text_col)
-        y += int(w * (0.04 if fmt == "feed_1x1" else 0.05))
+        lx, ly = place("logo", x, y)
+        _logo(c, st, (lx if align == "center" else lx + lw // 2, ly), lw, text_col)
+        lh = int(w * (0.04 if fmt == "feed_1x1" else 0.05))
+        cxl = lx if align == "center" else lx + lw // 2
+        rects["logo"] = [cxl - lw // 2, ly, cxl + lw // 2, ly + lh]
+        y += lh
     of, cf, pill_h = f["of"], f["cf"], f["pill_h"]
+    x, y = place("text", x, y)
+    t0 = y
     if offer and not f["inline_offer"]:
         ow = int(d.textlength(offer, font=of)) + int(of.size * 1.6)
         bx = x - ow // 2 if align == "center" else x
@@ -95,7 +109,9 @@ def _draw_words(c, st, f, x, y, width, align, text_col, pill_fill, pill_text, of
             b = d.textbbox((x, y), ln, font=f["sf"], anchor=anchor)
             area += (b[2] - b[0]) * (b[3] - b[1])
             y += int(f["sf"].size * 1.35)
+    rects["text"] = [left(x), t0, left(x) + width, y]
     y += int(w * 0.035)
+    x, y = place("button", x, y)
     cta = (cta or "Shop now").strip()
     pw = int(d.textlength(cta, font=cf)) + int(cf.size * 2.4)
     ow = (int(d.textlength(offer, font=of)) + int(of.size * 1.6)) if offer and f["inline_offer"] else 0
@@ -109,6 +125,7 @@ def _draw_words(c, st, f, x, y, width, align, text_col, pill_fill, pill_text, of
         ox = px + pw + gap
         d.rounded_rectangle([ox, y + 4, ox + ow, y + pill_h - 4], radius=8, outline=text_col, width=2)
         d.text((ox + ow // 2, y + pill_h // 2), offer, font=of, fill=text_col, anchor="mm")
+    rects["button"] = [px, y, px + row, y + pill_h]
     return y + pill_h, area
 
 
@@ -148,6 +165,12 @@ def clean_adj(adj) -> dict:
         out["align"] = adj["align"]
     if adj.get("tone") in ("light", "dark"):
         out["tone"] = adj["tone"]
+    pa = adj.get("parts")
+    if isinstance(pa, dict):
+        keep = {k: {"x": num(v["x"], 0, 1), "y": num(v["y"], 0, 1)} for k, v in pa.items()
+                if k in ("logo", "text", "button") and isinstance(v, dict) and "x" in v and "y" in v}
+        if keep:
+            out["parts"] = keep
     return out
 
 
@@ -159,6 +182,10 @@ def map_adj(adj: dict, src: str, dst: str) -> dict:
         (t0, b0), (t1, b1) = FORMATS[src]["safe"], FORMATS[dst]["safe"]
         rel = (adj["words"]["y"] - t0) / max(0.01, 1 - t0 - b0)
         out["words"] = {"x": adj["words"]["x"], "y": t1 + min(1, max(0, rel)) * (1 - t1 - b1)}
+    if "parts" in adj:
+        (t0, b0), (t1, b1) = FORMATS[src]["safe"], FORMATS[dst]["safe"]
+        out["parts"] = {k: {"x": v["x"], "y": t1 + min(1, max(0, (v["y"] - t0) / max(0.01, 1 - t0 - b0))) * (1 - t1 - b1)}
+                        for k, v in adj["parts"].items()}
     return out
 
 
@@ -252,8 +279,11 @@ def compose(fmt: str, scene: Path | None, product: Path, st: listing.Style, head
     pill_fill, pill_text = (paper, ink) if layout == "bleed" else (ink, paper)
     if bare:                                         # the picture alone, for a layout arranged by hand
         return c, []
-    bottom, area = _draw_words(c, st, f, words_x, words_y, words_w, align, text_col, pill_fill, pill_text, offer, cta, fmt)
+    rects = {}
+    bottom, area = _draw_words(c, st, f, words_x, words_y, words_w, align, text_col, pill_fill, pill_text, offer, cta, fmt,
+                               None, rects)
     if info is not None:
+        info["parts"], info["anchors"] = rects, _anchors(rects, align)
         x0 = words_x - words_w // 2 if align == "center" else words_x
         info.update(size=[w, h], layout=layout, block=[x0, words_y, x0 + words_w, bottom], align=align,
                     words={"x": (x0 + words_w / 2) / w, "y": words_y / h}, safe=list(spec["safe"]),
@@ -325,28 +355,64 @@ def _compose_adjusted(fmt, scene, product, st, headline, sub, cta, offer, box, a
     cx = min(max(cx, words_w / 2), w - words_w / 2)
     top = int(min(max(top, 0), h - block_h))
     x0 = int(cx - words_w / 2)
-    if layout == "bleed" and tone == "light":       # a soft dark band behind the words, not over the whole photo
-        a0, a1 = max(0, top - int(h * 0.12)), min(h, top + block_h + int(h * 0.06))
+    wx = int(cx) if align == "center" else x0
+    parts = None
+    if "parts" in adj:                              # each piece where the person put it
+        parts = {k: (int(v["x"] * w), int(v["y"] * h)) for k, v in adj["parts"].items()}
+    probe_rects = {}
+    _draw_words(c.copy(), st, f, wx, top, words_w, align, text_col, pill_fill, pill_text, offer, cta, fmt, parts, probe_rects)
+    if parts:                                       # keep every piece inside the frame
+        for k, (px, py) in list(parts.items()):
+            r = probe_rects.get(k)
+            if r:
+                dx = -min(0, r[0]) - max(0, r[2] - w)
+                dy = -min(0, r[1]) - max(0, r[3] - h)
+                parts[k] = (px + dx, py + dy)
+        probe_rects = {}
+        _draw_words(c.copy(), st, f, wx, top, words_w, align, text_col, pill_fill, pill_text, offer, cta, fmt, parts, probe_rects)
+    if layout == "bleed" and tone == "light":       # a soft dark band behind each piece, not over the whole photo
         ys = np.arange(h)
-        ramp = np.clip((ys - a0) / max(1, top - a0), 0, 1) * np.clip((a1 - ys) / max(1, int(h * 0.06)), 0, 1)
+        ramp = np.zeros(h)
+        for r in probe_rects.values():
+            a0, a1 = max(0, r[1] - int(h * 0.12)), min(h, r[3] + int(h * 0.06))
+            ramp = np.maximum(ramp, np.clip((ys - a0) / max(1, r[1] - a0), 0, 1) * np.clip((a1 - ys) / max(1, int(h * 0.06)), 0, 1))
         mask = Image.fromarray((ramp * 200).astype("uint8")[:, None].repeat(w, 1), "L")
         c = Image.composite(Image.new("RGB", (w, h), tuple(int(v * 0.45) for v in ink)), c, mask)
-    wx = int(cx) if align == "center" else x0
-    bottom, area = _draw_words(c, st, f, wx, top, words_w, align, text_col, pill_fill, pill_text, offer, cta, fmt)
-    block = [x0, top, x0 + words_w, bottom]
-    checks = layout_checks(c, st, fmt, top, bottom, top_safe, bottom_safe, text_col, layout == "bleed", None,
-                           area / (w * h), x0, by_hand=True)
+    rects = {}
+    bottom, area = _draw_words(c, st, f, wx, top, words_w, align, text_col, pill_fill, pill_text, offer, cta, fmt, parts, rects)
+    block = [min(r[0] for r in rects.values()), min(r[1] for r in rects.values()),
+             max(r[2] for r in rects.values()), max(r[3] for r in rects.values())]
+    checks = layout_checks(c, st, fmt, block[1], block[3], top_safe, bottom_safe, text_col, layout == "bleed", None,
+                           area / (w * h), max(0, block[0]), by_hand=True)
     if product_rect is not None:
-        hit = _overlap(product_rect, (block[0] + 4, block[1] + 4, block[2] - 4, block[3] - 4))
+        hit = any(_overlap(product_rect, (r[0] + 4, r[1] + 4, r[2] - 4, r[3] - 4)) for r in rects.values())
         checks.insert(0, {"level": "warn" if hit else "ok",
                           "text": "The words sit on the product: move them, or frame the photo so the product is elsewhere."
                           if hit else "The words stay clear of the product."})
+    if parts:                                       # pieces moved on their own must not land on each other
+        names = sorted(rects)
+        crossed = [(a, b) for i, a in enumerate(names) for b in names[i + 1:]
+                   if _overlap(rects[a], (rects[b][0] + 2, rects[b][1] + 2, rects[b][2] - 2, rects[b][3] - 2))]
+        if crossed:
+            # a button dragged onto the line under the headline passed every check (2026-12-10)
+            checks.insert(0, {"level": "warn", "text": "Two pieces overlap (" + ", ".join(f"{a} and {b}" for a, b in crossed)
+                              + "): move them apart."})
     checks.append({"level": "info", "text": "Layout: arranged by hand."})
     if info is not None:
         info.update(size=[w, h], layout=layout, block=block, align=align, words={"x": cx / w, "y": top / h},
                     safe=list(spec["safe"]), photo=photo, has_scene=scene is not None,
-                    product=[round(v) for v in product_rect] if product_rect else None)
+                    product=[round(v) for v in product_rect] if product_rect else None,
+                    parts=rects, anchors=_anchors(rects, align))
     return c, checks
+
+
+def _anchors(rects: dict, align: str) -> dict:
+    """Where each piece is, as the editor stores it: its anchor (centre, or left edge when left-aligned) and top."""
+    def ax(k, r):
+        if align == "center" or k == "logo":
+            return (r[0] + r[2]) / 2 if align == "center" else r[0]
+        return r[0]
+    return {k: [ax(k, r), r[1]] for k, r in rects.items()}
 
 
 def layout_checks(img: Image.Image, st: listing.Style, fmt: str, text_top: int, text_bottom: int,

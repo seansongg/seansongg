@@ -1813,3 +1813,30 @@ def test_a_talking_clip_is_delivered_cut_around_the_face(client, photos, monkeyp
     assert r.status_code == 200, r.text
     how = [f.get("how") or "" for f in r.json()["files"] if f["format"] in ("9:16", "1:1")]
     assert len(how) == 2 and all(h.startswith("Cut around the speaker's face") for h in how), how
+
+
+def test_a_batch_ad_arranged_by_hand_joins_the_set_when_it_passes_and_waits_when_it_does_not(client, photos):
+    """The layout editor on a batch ad: one moved clear is in the set; one moved onto the product waits under Held
+    back with the reason; the same layout goes to every size of that scene and headline."""
+    def up(seed, name):
+        img = Image.fromarray(np.kron(np.random.default_rng(seed).integers(0, 255, (8, 8, 3)), np.ones((96, 96, 1))).astype("uint8"))
+        buf = io.BytesIO(); img.save(buf, "PNG")
+        return client.post("/api/assets", files={"file": (name, buf.getvalue(), "image/png")}).json()["id"]
+    f = {"product_photo": photos["product"]["id"], "product_name": "teal mug", "scenes": [up(11, "s.png")], "include_plain": True,
+         "hooks": "Slow mornings", "formats": "Feed 1:1 + Story 9:16", "project_code": "TEST"}
+    run = wait_run(client, client.post("/api/templates/ad_batch/run", json={"fields": f}).json()["id"])
+    assert run["status"] == "done", run.get("error")
+    ad = next(o for o in run["outputs"] if o.get("format") == "story_9x16" and o.get("scene") is None)
+    slot = ad["slot"]
+    p = client.post(f"/api/runs/{run['id']}/batch/{slot}/preview", json={"adj": {"words": {"x": 0.5, "y": 0.55}}})
+    assert p.status_code == 200 and p.json()["image"].startswith("data:image/jpeg")
+    r = client.post(f"/api/runs/{run['id']}/batch/{slot}/layout", json={"adj": {"words": {"x": 0.5, "y": 0.6}}, "all_sizes": True}).json()
+    sizes = {o["format"] for o in r["outputs"] + r["fields"]["_held"] if o.get("scene") is None}
+    assert set(r["fields"]["_layout_batch"]) == {o["slot"] for o in r["outputs"] + r["fields"]["_held"] if o.get("scene") is None} and len(sizes) == 2
+    info = client.post(f"/api/runs/{run['id']}/batch/{slot}/preview", json={"adj": None}).json()["info"]
+    prod = info.get("product_bottom") or 1000
+    r = client.post(f"/api/runs/{run['id']}/batch/{slot}/layout", json={"adj": {"words": {"x": 0.5, "y": 0.3}}}).json()
+    held = next((h for h in r["fields"]["_held"] if h["slot"] == slot), None)
+    assert held and any("product" in x for x in held["reasons"]) and not any(o.get("slot") == slot for o in r["outputs"])
+    r = client.post(f"/api/runs/{run['id']}/batch/{slot}/layout", json={"adj": None}).json()
+    assert any(o.get("slot") == slot for o in r["outputs"]) and slot not in r["fields"]["_layout_batch"]   # back to automatic: in the set

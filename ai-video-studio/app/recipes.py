@@ -1814,13 +1814,14 @@ def build_ad_batch(run: dict) -> dict:
                 if n >= BATCH_MAX:
                     break
                 n += 1
-                img, checks = social.compose(fmt, scene, product, st, hook, sub, cta, offer, box)
+                slot = f"ad_{n:02d}"
+                img, checks = social.compose(fmt, scene, product, st, hook, sub, cta, offer, box,
+                                             adj=(f.get("_layout_batch") or {}).get(slot))
                 if box and any(c["text"].startswith("Layout: the whole photo") for c in checks) and si + 1 not in tight:
                     tight.append(si + 1)
                 allc = checks + [c for c in words if c.get("level") != "ok"]
                 reasons = [c["text"] for c in allc if c.get("level") in ("warn", "block")]
                 label = f"{'Scene ' + str(si + 1) if aid else 'Brand colour'} · Hook {hi + 1} · {social.FORMATS[fmt]['label']}"
-                slot = f"ad_{n:02d}"
                 meta = {"scene": aid, "scene_n": si + 1, "hook_n": hi + 1, "hook": hook, "format": fmt,
                         "ad_name": perf.ad_name(f.get("project_code", ""), run["id"], si + 1, hi + 1, fmt)}
                 if reasons:
@@ -1871,6 +1872,78 @@ async def run_ad_batch(ctx: Ctx, f: dict) -> None:
         ctx.done(s, "Scene " + ", ".join(map(str, r["tight"])) + ": the product fills too much of the photo to fill the frame "
                  "without cutting it or covering it with words, so the whole photo is shown above the words. For full-frame "
                  "ads use a wider or taller shot with calm space above or below the product.")
+
+
+def _batch_ad(run: dict, slot: str) -> dict:
+    o = next((x for x in run["outputs"] if x.get("slot") == slot), None) or \
+        next((x for x in run["fields"].get("_held") or [] if x["slot"] == slot), None)
+    if not o or not o.get("format"):
+        raise ValueError("No such ad.")
+    return o
+
+
+def _batch_render(run: dict, meta: dict, adj: dict | None):
+    """One batch ad again, from its scene, headline and size, with a hand layout. Returns (image, checks, reasons)."""
+    f = run["fields"]
+    brand, logo = ACT["brand"](f.get("brand_kit"))
+    st = _style(brand, logo)
+    product = Path(assets.get(f["product_photo"])["path"])
+    aid = meta.get("scene")
+    scene = Path(assets.get(aid)["path"]) if aid else None
+    box = tuple((f.get("_boxes") or {}).get(aid) or ()) or None if aid else None
+    sub, cta, offer = (f.get("ad_sub") or "").strip(), f.get("ad_cta") or "Shop now", (f.get("ad_offer") or "").strip()
+    img, checks = social.compose(meta["format"], scene, product, st, meta["hook"], sub, cta, offer, box, adj=adj, info=meta.setdefault("_info", {}))
+    words = _checks([meta["hook"]], f) + _checks([sub, offer], f)
+    allc = checks + [c for c in words if c.get("level") != "ok"]
+    return img, allc, [c["text"] for c in allc if c.get("level") in ("warn", "block")]
+
+
+def batch_preview(rid: str, slot: str, adj: dict | None) -> dict:
+    """One batch ad with these hand changes, not saved. Local, free."""
+    import base64, io
+    run = get_run(rid)
+    meta = dict(_batch_ad(run, slot))
+    img, checks, _ = _batch_render(run, meta, adj)
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=85)
+    return {"image": "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode(), "info": meta["_info"],
+            "checks": checks, "adj": social.clean_adj(adj)}
+
+
+def batch_layout(rid: str, slot: str, adj: dict | None, all_sizes: bool = False) -> dict:
+    """Keep a hand layout for one batch ad (or the same scene and headline in every size) and make it again. An ad that
+    now passes every check goes into the set; one that doesn't waits under Held back with its reasons. Free."""
+    with _run_lock(rid):
+        run = get_run(rid)
+        f = run["fields"]
+        me = _batch_ad(run, slot)
+        hand = f.setdefault("_layout_batch", {})
+        adj = social.clean_adj(adj) if adj else {}
+        sib = [x for x in run["outputs"] + (f.get("_held") or []) if x.get("scene") == me.get("scene") and x.get("hook_n") == me.get("hook_n")] \
+            if all_sizes else [me]
+        keys = ("scene", "scene_n", "hook_n", "hook", "format", "ad_name")
+        for o in sib:
+            a = social.map_adj(adj, me["format"], o["format"]) if adj else {}
+            if a:
+                hand[o["slot"]] = a
+            else:
+                hand.pop(o["slot"], None)
+            meta = {k: o.get(k) for k in keys}
+            img, allc, reasons = _batch_render(run, dict(meta), a or None)
+            run["outputs"] = [x for x in run["outputs"] if x.get("slot") != o["slot"]]
+            f["_held"] = [x for x in f.get("_held") or [] if x["slot"] != o["slot"]]
+            if reasons:
+                fd, tmp = tempfile.mkstemp(suffix=".jpg")
+                os.close(fd)
+                img.save(tmp, quality=90)
+                ra = assets.register(Path(tmp), origin=f"run:{run['id']}")
+                f["_held"].append({"slot": o["slot"], "label": o["label"], "asset": ra["id"], "url": ra["url"], "reasons": reasons, **meta})
+            else:
+                e = _store_social(run, o["slot"], o["label"], img, allc)
+                e.update(meta)
+        run["outputs"] = sorted(run["outputs"], key=lambda o: o.get("slot") or "")
+        _save(run)
+        return get_run(rid)
 
 
 def ad_batch_use(rid: str, slot: str) -> dict:

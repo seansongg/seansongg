@@ -2463,7 +2463,7 @@ async def run_social_update(rid: str, req: SocialReq):
 
 class LayoutReq(BaseModel):
     version: str = Field("a", pattern="^(a|b)$")
-    fmt: str
+    fmt: str = ""
     adj: dict | None = None            # None or {} = the automatic layout
     all_sizes: bool = False
 
@@ -2474,6 +2474,24 @@ async def run_social_preview(rid: str, req: LayoutReq):
     _run_or_404(rid)
     try:
         return await asyncio.to_thread(recipes.social_preview, rid, req.version, req.fmt, req.adj)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/runs/{rid}/batch/{slot}/preview")
+async def run_batch_preview(rid: str, slot: str, req: LayoutReq):
+    _run_or_404(rid)
+    try:
+        return await asyncio.to_thread(recipes.batch_preview, rid, slot, req.adj)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/runs/{rid}/batch/{slot}/layout")
+async def run_batch_layout(rid: str, slot: str, req: LayoutReq):
+    _run_or_404(rid)
+    try:
+        return await asyncio.to_thread(recipes.batch_layout, rid, slot, req.adj, req.all_sizes)
     except ValueError as e:
         raise HTTPException(400, str(e))
 

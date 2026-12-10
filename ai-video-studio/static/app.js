@@ -1040,8 +1040,19 @@ $('saClose').onclick = () => { $('saDlg').close(); refreshRuns(); };
 const LY = { adj: {}, info: null, busy: false, again: false, mode: 'words' };
 $('saSets').addEventListener('click', e => { const b = e.target.closest('.lay-open'); if (b) openLayout(b.dataset.fmt, b.dataset.v); });
 function openLayout(fmt, v) {
-  Object.assign(LY, { fmt, v, adj: JSON.parse(JSON.stringify(((S.sa.fields._layout || {})[v] || {})[fmt] || {})), info: null, mode: 'words' });
+  Object.assign(LY, { kind: 'social', fmt, v, adj: JSON.parse(JSON.stringify(((S.sa.fields._layout || {})[v] || {})[fmt] || {})), info: null, mode: 'words' });
   $('laySub').textContent = `${(SA_FMT.find(x => x[0] === fmt) || [])[1] || fmt} · version ${v.toUpperCase()}`;
+  layOpen();
+}
+// a batch ad: its own hand layout; one that now passes every check joins the set, one that doesn't waits under Held back
+function openLayoutBatch(slot) {
+  const f = S.ab.fields, o = S.ab.outputs.find(x => x.slot === slot) || (f._held || []).find(x => x.slot === slot);
+  Object.assign(LY, { kind: 'batch', slot, fmt: o.format, v: 'a', adj: JSON.parse(JSON.stringify((f._layout_batch || {})[slot] || {})), info: null, mode: 'words' });
+  $('laySub').textContent = o.label;
+  layOpen();
+}
+const layBase = () => LY.kind === 'batch' ? `/api/runs/${S.ab.id}/batch/${LY.slot}` : `/api/runs/${S.sa.id}/social`;
+function layOpen() {
   $('layScale').value = Math.round((LY.adj.scale || 1) * 100); $('layAlign').value = LY.adj.align || 'center'; $('layTone').value = LY.adj.tone || '';
   $('layZoom').value = Math.round(((LY.adj.photo || {}).zoom || 1) * 100);
   layMode('words'); layErr(''); $('layImg').removeAttribute('src'); $('layDlg').showModal(); layPreview();
@@ -1051,13 +1062,15 @@ function layMode(m) {
   LY.mode = m; $('layStage').classList.toggle('photo', m === 'photo');
   for (const b of $('layMode').children) b.classList.toggle('on', b.dataset.m === m);
   $('layHint').textContent = m === 'photo' ? 'Drag the photo to frame it; the slider zooms. The product\'s outline shows where it lands.'
+    : m === 'parts' ? 'Drag the logo, the words or the button on their own.'
     : 'Drag the words on the ad. The dotted lines are where a story\'s own bars cover it.';
+  if (LY.info) layDraw();
 }
 async function layPreview() {
   if (LY.busy) { LY.again = true; return; }
   LY.busy = true;
   try {
-    const r = await post(`/api/runs/${S.sa.id}/social/preview`, { version: LY.v, fmt: LY.fmt, adj: LY.adj });
+    const r = await post(layBase() + '/preview', { version: LY.v, fmt: LY.fmt, adj: LY.adj });
     LY.info = r.info; LY.checks = r.checks;
     const img = $('layImg');
     await new Promise(ok => { img.onload = ok; img.src = r.image; });
@@ -1076,14 +1089,20 @@ function layDraw() {
   const p = i.product; $('layProd').hidden = !p;
   if (p) Object.assign($('layProd').style, { left: p[0] * k + 'px', top: p[1] * k + 'px', width: (p[2] - p[0]) * k + 'px', height: (p[3] - p[1]) * k + 'px' });
   $('layMode').querySelector('[data-m=photo]').disabled = !i.has_scene; $('layZoom').disabled = !i.has_scene;
+  $('layBlock').hidden = LY.mode === 'parts';
+  for (const el of [...$('layStage').querySelectorAll('.lay-part')]) el.remove();
+  if (LY.mode === 'parts') for (const [name, r] of Object.entries(i.parts || {})) {
+    $('layStage').insertAdjacentHTML('beforeend', `<div class="lay-part" data-part="${name}" title="${esc(name)}" style="left:${r[0] * k}px;top:${r[1] * k}px;width:${(r[2] - r[0]) * k}px;height:${(r[3] - r[1]) * k}px"></div>`);
+  }
   $('layChecks').innerHTML = (LY.checks || []).filter(c => c.level !== 'info').map(c => `<li class="${c.level === 'warn' ? 'w' : 'ok'}">${esc(c.text)}</li>`).join('');
 }
 $('layMode').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b && !b.disabled) layMode(b.dataset.m); });
 $('layStage').addEventListener('pointerdown', e => {
-  if (!LY.info || (LY.mode === 'words' && !e.target.closest('#layBlock'))) return;
+  const part = e.target.closest('.lay-part');
+  if (!LY.info || (LY.mode === 'words' && !e.target.closest('#layBlock')) || (LY.mode === 'parts' && !part)) return;
   e.preventDefault();
   const st = $('layStage'), x0 = e.clientX, y0 = e.clientY, k = layScale();
-  const el = LY.mode === 'words' ? $('layBlock') : $('layImg');
+  const el = LY.mode === 'words' ? $('layBlock') : LY.mode === 'parts' ? part : $('layImg');
   st.setPointerCapture(e.pointerId);
   const move = ev => { el.style.transform = `translate(${ev.clientX - x0}px, ${ev.clientY - y0}px)`; };
   const up = ev => {
@@ -1093,6 +1112,12 @@ $('layStage').addEventListener('pointerdown', e => {
     if (LY.mode === 'words') {
       const b = LY.info.block;
       LY.adj.words = { x: ((b[0] + b[2]) / 2 + dx) / W, y: (b[1] + dy) / H };
+      delete LY.adj.parts;                                         // the block moves as one again
+    } else if (LY.mode === 'parts') {
+      const an = LY.info.anchors || {};
+      LY.adj.parts = LY.adj.parts || Object.fromEntries(Object.entries(an).map(([n, a]) => [n, { x: a[0] / W, y: a[1] / H }]));
+      const a = an[part.dataset.part];
+      LY.adj.parts[part.dataset.part] = { x: (a[0] + dx) / W, y: (a[1] + dy) / H };
     } else {
       const ph = LY.adj.photo || LY.info.photo || { zoom: 1, cx: 0.5, cy: 0.5 };
       const span = (LY.info.photo || {}).span || [W, H];
@@ -1109,8 +1134,9 @@ $('layTone').addEventListener('change', () => { if ($('layTone').value) LY.adj.t
 async function laySave(adj, all) {
   layErr('');
   try {
-    S.sa = await post(`/api/runs/${S.sa.id}/social/layout`, { version: LY.v, fmt: LY.fmt, adj, all_sizes: all });
-    $('layDlg').close(); renderAds(); saFill();
+    const r = await post(layBase() + '/layout', { version: LY.v, fmt: LY.fmt, adj, all_sizes: all });
+    $('layDlg').close();
+    if (LY.kind === 'batch') { S.ab = r; renderBatch(); refreshRuns(); } else { S.sa = r; renderAds(); saFill(); }
   } catch (x) { layErr(x.message); }
 }
 $('laySave').onclick = () => laySave(LY.adj, false);
@@ -1962,7 +1988,8 @@ function renderBatch() {
   $('abZip').href = `/api/runs/${r.id}/zip`;
   const card = (o, isHeld) => `<figure><img src="${esc(o.url)}" alt=""><figcaption>${esc(o.label)}<br><span class="sub">“${esc(o.hook || '')}”</span>${o.ad_name && !isHeld ? `<br><code class="adname">${esc(o.ad_name)}</code>` : ''}</figcaption>
     ${isHeld ? `<ul>${o.reasons.map(x => `<li>${esc(x)}</li>`).join('')}</ul><button type="button" class="btn ghost ab-use" data-slot="${esc(o.slot)}">Use anyway</button>`
-      : `<button type="button" class="linkbtn ab-hold" data-slot="${esc(o.slot)}">Take out</button>`}</figure>`;
+      : `<button type="button" class="linkbtn ab-hold" data-slot="${esc(o.slot)}">Take out</button>`}
+    <button type="button" class="btn ghost lay-open-b" data-slot="${esc(o.slot)}">Arrange</button></figure>`;
   $('abReady').innerHTML = ads.map(o => card(o, false)).join('') || '<p class="sub">None passed every check.</p>';
   $('abHeld').innerHTML = held.map(o => card(o, true)).join('') || '<p class="sub">Nothing held back.</p>';
   renderPerf(r.perf);
@@ -1970,6 +1997,7 @@ function renderBatch() {
 }
 $('abDlg').addEventListener('click', async e => {
   if (e.target.tagName === 'IMG') return e.target.classList.toggle('big');
+  const lb = e.target.closest('.lay-open-b'); if (lb) return openLayoutBatch(lb.dataset.slot);
   const u = e.target.closest('.ab-use'), h = e.target.closest('.ab-hold'); if (!u && !h) return;
   $('abErr').hidden = true;
   try {

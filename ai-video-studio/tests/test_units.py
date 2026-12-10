@@ -1785,3 +1785,34 @@ def test_a_talking_clip_can_keep_the_photo_as_it_is_as_its_own_person(monkeypatc
     assert made["imageProcessing"] == "none"
     assert next(b for u, b in sent if u == "/v1/avatar_videos")["avatar"]["avatarId"] == "av_none"
     assert avatar.known("as_photo") == "av_default" and avatar.known("as_photo:none") == "av_none"
+
+
+def test_the_logo_words_and_button_can_each_be_moved_and_each_is_checked(photos):
+    """Pieces moved on their own land where they were put, stay in the frame, and a piece on the product is
+    flagged even when the others are clear."""
+    prod, tall = Path(photos["product"]["path"]), Path(photos["tall"]["path"])
+    box = (180 / 576, 160 / 1024, 400 / 576, 380 / 1024)
+    auto = {}
+    social.compose("story_9x16", tall, prod, _st(), "Slow mornings", "Warm to the last sip", box=box, info=auto)
+    assert set(auto["anchors"]) >= {"text", "button"}
+    a = auto["anchors"]
+    moved = {}
+    adj = {"parts": {"text": {"x": a["text"][0] / 1080, "y": a["text"][1] / 1920}, "button": {"x": 0.8, "y": 0.7}}}
+    _, chk = social.compose("story_9x16", tall, prod, _st(), "Slow mornings", "Warm to the last sip", box=box, adj=adj, info=moved)
+    bt = moved["parts"]["button"]
+    assert abs((bt[0] + bt[2]) / 2 - 0.8 * 1080) <= 2 and abs(bt[1] - 0.7 * 1920) <= 2
+    assert moved["parts"]["text"][1] == auto["parts"]["text"][1]            # the words stayed where they were
+    assert not any("sit on the product" in c["text"] and c["level"] == "warn" for c in chk)
+    on = {}
+    p = moved["product"]
+    adj["parts"]["button"] = {"x": (p[0] + p[2]) / 2 / 1080, "y": (p[1] + p[3]) / 2 / 1920}
+    _, chk = social.compose("story_9x16", tall, prod, _st(), "Slow mornings", "", box=box, adj=adj, info=on)
+    assert any("sit on the product" in c["text"] and c["level"] == "warn" for c in chk)   # only the button is on it
+    t = moved["parts"]["text"]                                             # the button dragged onto the words
+    _, chk = social.compose("story_9x16", tall, prod, _st(), "Slow mornings", "Warm to the last sip", box=box, info={},
+                            adj={"parts": {**adj["parts"], "button": {"x": (t[0] + t[2]) / 2 / 1080, "y": (t[3] - 30) / 1920}}})
+    assert any(c["text"].startswith("Two pieces overlap") and c["level"] == "warn" for c in chk)
+    edge = {}
+    social.compose("feed_1x1", tall, prod, _st(), "Slow mornings", "", box=box, adj={"parts": {"button": {"x": 0.99, "y": 0.99}}}, info=edge)
+    r = edge["parts"]["button"]
+    assert r[2] <= 1080 and r[3] <= 1080                                   # pulled back inside the frame
