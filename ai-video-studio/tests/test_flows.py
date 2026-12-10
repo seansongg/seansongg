@@ -1575,3 +1575,56 @@ def test_an_ad_arranged_by_hand_is_kept_on_one_or_all_sizes_and_can_go_back(clie
     r = client.post(f"/api/runs/{rid}/social/layout", json={"fmt": "feed_1x1", "adj": None}).json()
     assert "feed_1x1" not in r["fields"]["_layout"]["a"]
     assert client.post(f"/api/runs/{rid}/social/layout", json={"fmt": "billboard", "adj": adj}).status_code == 400
+
+
+def _board(client, nodes, edges):
+    c = client.post("/api/canvases", json={"name": "Test board"}).json()
+    r = client.put(f"/api/canvases/{c['id']}", json={"rev": c["rev"], "doc": {"nodes": nodes, "edges": edges}})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_a_canvas_joins_words_and_pictures_into_a_generation_and_asks_the_cost_first(client, photos):
+    nodes = [{"id": "t1", "type": "text", "x": 0, "y": 0, "data": {"text": "a teal mug on linen"}},
+             {"id": "p1", "type": "image", "x": 0, "y": 200, "data": {"asset": photos["product"]["id"]}},
+             {"id": "g1", "type": "gen_image", "x": 400, "y": 0, "data": {"prompt": "soft morning light", "count": 2, "aspect": "4:5"}},
+             {"id": "v1", "type": "gen_video", "x": 800, "y": 0, "data": {"prompt": "slow push in", "duration": 5}}]
+    edges = [{"from": "t1", "to": "g1"}, {"from": "p1", "to": "g1"}, {"from": "g1", "to": "v1"},
+             {"from": "p1", "to": "t1"}, {"from": "g1", "to": "g1"}, {"from": "zz", "to": "g1"}]   # not allowed / unknown
+    c = _board(client, nodes, edges)
+    assert [(e["from"], e["to"]) for e in c["edges"]] == [("t1", "g1"), ("p1", "g1"), ("g1", "v1")]
+    before = len(store.list_jobs())
+    q = client.post(f"/api/canvases/{c['id']}/nodes/g1/run", json={"quote": True})
+    assert q.status_code == 200 and "credits" in q.json() and len(store.list_jobs()) == before   # a quote starts nothing
+    r = client.post(f"/api/canvases/{c['id']}/nodes/v1/run", json={})
+    assert r.status_code == 400 and "Waiting for a picture" in r.json()["detail"]                # nothing made upstream yet
+    r = client.post(f"/api/canvases/{c['id']}/nodes/g1/run", json={})
+    assert r.status_code == 200, r.text
+    g = next(n for n in r.json()["nodes"] if n["id"] == "g1")
+    assert len(g["data"]["jobs"]) == 2
+    j = store.get_job(g["data"]["jobs"][0])
+    assert j["params"]["prompt"].startswith("a teal mug on linen soft morning light") and j["params"]["aspect"] == "4:5"
+    assert [x["asset"] for x in j["inputs"]["refs"]] == [photos["product"]["id"]]
+    done = wait_until(lambda: (lambda n: n if all(x["status"] == "succeeded" for x in n["results"]) else None)(
+        next(n for n in client.get(f"/api/canvases/{c['id']}").json()["nodes"] if n["id"] == "g1")), 120)
+    pick = done["results"][-1]["asset"]
+    cur = client.get(f"/api/canvases/{c['id']}").json()
+    for n in cur["nodes"]:
+        if n["id"] == "g1":
+            n["data"]["pick"] = pick
+    r = client.put(f"/api/canvases/{c['id']}", json={"rev": cur["rev"], "doc": cur})
+    assert r.status_code == 200
+    r = client.post(f"/api/canvases/{c['id']}/nodes/v1/run", json={})
+    assert r.status_code == 200, r.text
+    vj = store.get_job(next(n for n in r.json()["nodes"] if n["id"] == "v1")["data"]["jobs"][0])
+    assert vj["inputs"]["asset"] == pick                     # the picked result is the video's first frame
+
+
+def test_a_canvas_save_from_an_old_copy_is_refused_and_cannot_claim_jobs(client):
+    c = _board(client, [{"id": "g1", "type": "gen_image", "x": 0, "y": 0, "data": {"prompt": "x", "jobs": ["job_someone_elses"]}}], [])
+    assert "jobs" not in c["nodes"][0]["data"]               # a card's jobs come from runs, never from the page
+    stale = c["rev"] - 1
+    r = client.put(f"/api/canvases/{c['id']}", json={"rev": stale, "doc": c})
+    assert r.status_code == 409
+    assert client.get("/api/canvases/cv_nothere1").status_code == 404
+    assert client.get("/api/canvases/..%2Fsecrets").status_code == 404

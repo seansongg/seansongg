@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import approvals, assets, boards, direction, structure, voices, motion_stats, reframe, router, voice, checks, finishing, lessons, listing, media, metrics, mixing, products, recipes, regions, store, worker
+from . import approvals, assets, boards, canvas, direction, structure, voices, motion_stats, reframe, router, voice, checks, finishing, lessons, listing, media, metrics, mixing, products, recipes, regions, store, worker
 from . import review as picreview
 from .config import BRAND, DATA, INPUTS, MEASURED_CREDITS, OUTPUTS, ROOT, RUNWAY, TASKS
 from .providers import PROVIDERS, pick
@@ -87,6 +87,7 @@ class GenReq(BaseModel):
     priority: str = "balanced"        # Auto only: balanced (cost of a usable clip), cheapest, best
     compare: bool = False             # Auto only: also one take on the runner-up model, side by side
     used: float | None = Field(None, ge=0.3, le=15)   # free still move only: seconds of the clip the film uses
+    quote: bool = False               # only say what it would cost; start nothing
     sweep: bool = False               # free still move only: a key light crosses the picture (an ad revealed by light)
 
 
@@ -118,6 +119,7 @@ class ImageReq(BaseModel):
     parent_id: str | None = None      # set by "Vary"
     board: str | None = None
     brand: bool = False               # add the brand kit's look and people line
+    quote: bool = False               # only say what it would cost; start nothing
 
 
 class BoardReq(BaseModel):
@@ -444,6 +446,8 @@ async def generate(req: GenReq):
             raise HTTPException(400, "The first frame must be a photo.")
         inputs = {"image": a["path"], "character_url": a["url"], "character_type": "image", "asset": a["id"]}
     est = prov.estimate(task, params, inputs)
+    if req.quote:
+        return {"credits": _times(est.credits, req.takes), "usd": _times(est.usd, req.takes), "provider": prov.name, "note": est.note}
     first = _launch(req.takes, task_type=task, provider=prov.id, model=prov.model, params=params, inputs=inputs,
                     est_seconds=est.seconds, est_credits=est.credits, est_usd=est.usd,
                     project_code=req.project_code or None)
@@ -457,6 +461,11 @@ async def generate(req: GenReq):
                                    est_seconds=ae.seconds, est_credits=ae.credits, est_usd=ae.usd,
                                    project_code=req.project_code or None)["id"]
     return first
+
+
+def _times(v, n):
+    """A price for n of them; an unknown price stays unknown, never 0."""
+    return None if v is None else v * n
 
 
 def _launch(takes: int, **fields) -> dict:
@@ -1061,6 +1070,8 @@ async def images(req: ImageReq):
         raise HTTPException(400, str(e)) from e
     inputs = {"refs": refs, "character_url": refs[0]["url"] if refs else None}
     est = prov.estimate("image_gen", params, inputs)
+    if req.quote:
+        return {"credits": _times(est.credits, req.count), "usd": _times(est.usd, req.count), "provider": prov.name, "note": est.note}
     return _launch(req.count, task_type="image_gen", provider=prov.id, model=prov.model, params=params,
                    inputs=inputs, est_credits=est.credits, est_usd=est.usd,
                    project_code=req.project_code or None, parent_id=req.parent_id)
@@ -1128,6 +1139,90 @@ def add_to_board(bid: str, req: BoardAddReq):
         raise HTTPException(400, "Nothing to add.")
     return boards.add_item(bid, aid, req.role)
 
+
+
+# ---------- canvas ----------
+class CanvasNew(BaseModel):
+    name: str = Field("", max_length=60)
+
+
+class CanvasSave(BaseModel):
+    rev: int
+    doc: dict
+
+
+class CanvasRun(BaseModel):
+    quote: bool = False
+    project_code: str = ""
+
+
+def _canvas(cid: str) -> dict:
+    try:
+        return canvas.get(cid)
+    except KeyError:
+        raise HTTPException(404, "No such canvas.") from None
+
+
+@app.get("/api/canvases")
+def list_canvases():
+    return canvas.all_canvases()
+
+
+@app.post("/api/canvases")
+def new_canvas(req: CanvasNew):
+    return canvas.create(req.name)
+
+
+@app.get("/api/canvases/{cid}")
+def get_canvas(cid: str):
+    return canvas.live(_canvas(cid))
+
+
+@app.put("/api/canvases/{cid}")
+def save_canvas(cid: str, req: CanvasSave):
+    _canvas(cid)
+    try:
+        return canvas.live(canvas.save(cid, req.doc, req.rev))
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from e
+
+
+@app.delete("/api/canvases/{cid}")
+def delete_canvas(cid: str):
+    _canvas(cid)
+    canvas.delete(cid)
+    return {"ok": True}
+
+
+@app.post("/api/canvases/{cid}/nodes/{nid}/run")
+async def run_canvas_node(cid: str, nid: str, req: CanvasRun):
+    """Generate from one card with what is joined into it. With quote, only the cost; nothing starts."""
+    c = _canvas(cid)
+    n = next((n for n in c["nodes"] if n["id"] == nid), None)
+    if not n or n["type"] not in ("gen_image", "gen_video"):
+        raise HTTPException(400, "Only a generation card can run.")
+    got = canvas.inputs(c, nid)
+    if any(w["busy"] for w in got["waiting"]):
+        raise HTTPException(400, "Still generating: " + ", ".join(w["card"] for w in got["waiting"] if w["busy"]) + ". Run this card when it has finished.")
+    if got["waiting"]:
+        raise HTTPException(400, "Waiting for a picture from: " + ", ".join(w["card"] for w in got["waiting"]) + ". Generate or pick one there first.")
+    if len(got["prompt"]) < 3:
+        raise HTTPException(400, "Write what to make, on the card or in a joined text card.")
+    d = n["data"]
+    if n["type"] == "gen_image":
+        r = ImageReq(prompt=got["prompt"][:3000], aspect=d.get("aspect") or "1:1", count=int(d.get("count") or 2),
+                     refs=[ImageRef(asset=a) for a in got["pictures"][:16]], project_code=req.project_code, quote=req.quote)
+        out = await images(r)
+    else:
+        if len(got["pictures"]) > 1:
+            raise HTTPException(400, "A video starts from one picture: join only one.")
+        r = GenReq(prompt=got["prompt"][:1000], image=(got["pictures"] or [None])[0], duration=int(d.get("duration") or 5),
+                   ratio=d.get("ratio") or "720:1280", project_code=req.project_code, quote=req.quote)
+        out = await generate(r)
+    if req.quote:
+        return out
+    ids = [j["id"] for j in store.list_jobs() if out.get("group_id") and j.get("group_id") == out["group_id"]] or [out["id"]]
+    return canvas.live(canvas.add_jobs(cid, nid, sorted(set(ids), key=ids.index)))
 
 
 # ---------- audio ----------

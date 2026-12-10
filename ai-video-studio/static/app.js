@@ -15,6 +15,7 @@ const post = (path, data) => api(path, { method: 'POST', headers: { 'content-typ
 const ICONS = (() => {
   const svg = d => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
   return {
+    canvas: svg('<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="9" cy="18" r="2.5"/><path d="M8.3 7l7.3.7M16.6 10.1 10.6 16M6.6 8.4l1.8 7.2"/>'),
     templates: svg('<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/>'),
     performance: svg('<circle cx="12" cy="4.5" r="2"/><path d="M12 7v6l-3 7M12 13l3 7M7 10l5-2 5 2"/>'),
     image_gen: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-8 9"/>'),
@@ -42,7 +43,7 @@ async function boot() {
   audSetup();
   tplSetup();
   loadKits();
-  setMode({ templates: 'templates', dance: 'performance', images: 'image_gen', generate: 'text_to_video', edit: 'video_edit', audio: 'audio' }[m] || 'templates');
+  setMode({ canvas: 'canvas', templates: 'templates', dance: 'performance', images: 'image_gen', generate: 'text_to_video', edit: 'video_edit', audio: 'audio' }[m] || 'templates');
   $('provider').innerHTML = '<option value="auto">Auto</option>' + S.cfg.providers.filter(p => p.tasks.includes('performance'))
     .map(p => `<option value="${esc(p.id)}" ${p.available ? '' : 'disabled'}>${esc(p.name)}${p.available ? '' : ' (not set up)'}</option>`).join('');
   await refresh();
@@ -51,6 +52,8 @@ async function boot() {
 
 /* ---------- modes ---------- */
 const MODES = {
+  canvas: { form: 'cvForm', title: 'Canvas', hash: 'canvas',
+    hint: 'Put pictures, words and generations on a board and join them with lines. Branch from any result; every card keeps what it made.' },
   templates: { form: 'tplForm', title: 'Templates', hash: 'templates',
     hint: 'Pick a finished flow, fill a few fields and it runs every step on its own: shots, edit, sound, formats. Each step lands in the library, so you can redo any part.' },
   audio: { form: 'audForm', title: 'Audio', hash: 'audio',
@@ -71,6 +74,7 @@ function setMode(mode) {
   document.body.dataset.mode = mode; document.body.classList.remove('tpl-view');
   for (const b of $('taskTabs').querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.mode === mode);
   try { history.replaceState(null, '', '#' + m.hash); } catch {}
+  if (mode === 'canvas') window.cvOpen?.();
 }
 function fillProviders(sel, task) {
   $(sel).innerHTML = '<option value="auto">Auto</option>' + S.cfg.providers.filter(p => p.tasks.includes(task))
@@ -2464,4 +2468,5 @@ $('finGo').onclick = async () => {
   } catch (x) { $('finErr').textContent = x.message; $('finErr').hidden = false; }
 };
 $('finDlg').addEventListener('close', () => clearTimeout(finTimer));
+window.studio = { $, esc, api, post, uploadFile, S };   // for canvas.js
 }

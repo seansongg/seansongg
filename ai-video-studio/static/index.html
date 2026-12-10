@@ -123,6 +123,20 @@
       </fieldset>
     </form>
 
+    <div id="cvForm" class="cv" hidden>
+      <div class="cv-bar">
+        <select id="cvPick" aria-label="Canvas"></select>
+        <button type="button" class="btn ghost" id="cvNew">New canvas</button>
+        <input id="cvName" maxlength="60" aria-label="Canvas name">
+        <span class="cv-add" id="cvAdd"><span class="sub">Add</span><button type="button" class="btn ghost" data-add="text">Text</button><button type="button" class="btn ghost" data-add="image">Image</button><button type="button" class="btn ghost" data-add="gen_image">Generate image</button><button type="button" class="btn ghost" data-add="gen_video">Generate video</button></span>
+        <button type="button" class="btn ghost" id="cvFit">Fit to screen</button>
+        <span class="sub" id="cvSaved"></span>
+        <button type="button" class="linkbtn" id="cvDel">Delete canvas</button>
+      </div>
+      <div class="cv-view" id="cvView"><div class="cv-world" id="cvWorld"><svg class="cv-lines" id="cvLines" aria-hidden="true"></svg></div>
+        <p class="cv-empty" id="cvEmpty">Add a card from the bar above. Join cards by dragging from a card's right dot to another card. Drag the empty space to move around; scroll to zoom.</p></div>
+      <p class="err" id="cvErr" hidden></p>
+    </div>
     <form id="tplForm" hidden>
       <ul class="tpl-cards" id="tplCards"></ul>
       <div id="tplBody" hidden>
@@ -797,5 +811,6 @@
 <script src="/static/i18n.js"></script>
 <script src="/static/i18n-es.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/canvas.js"></script>
 </body>
 </html>
