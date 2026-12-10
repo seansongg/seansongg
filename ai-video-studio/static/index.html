@@ -142,6 +142,47 @@
         <p class="cv-empty" id="cvEmpty">Add a card from the bar above. Join cards by dragging from a card's right dot to another card. Drag the empty space to move around; scroll to zoom. Shift-click card titles to select several; Delete removes them.</p></div>
       <p class="err" id="cvErr" hidden></p>
     </div>
+    <div id="tlForm" class="tl" hidden>
+      <div class="cv-bar">
+        <select id="tlPick" aria-label="Edit"></select>
+        <button type="button" class="btn ghost" id="tlNew">New edit</button>
+        <input id="tlName" maxlength="60" aria-label="Edit name">
+        <label class="inline">Shape <select id="tlFormat"><option>9:16</option><option>4:5</option><option>1:1</option><option>16:9</option></select></label>
+        <label class="inline">Between clips <select id="tlXf"><option value="0">Cut</option><option value="0.3">Short fade</option><option value="0.6">Long fade</option></select></label>
+        <label class="inline"><input type="checkbox" id="tlKeep" checked> Keep the clips' own sound</label>
+        <span class="sub" id="tlSaved"></span>
+        <button type="button" class="linkbtn" id="tlDel">Delete edit</button>
+      </div>
+      <div class="tl-main">
+        <div class="tl-preview">
+          <div class="tl-screen" id="tlScreen"><video id="tlVideo" playsinline preload="auto"></video><p class="tl-cap" id="tlCap"></p><p class="tl-empty" id="tlEmpty">Add clips from the library on the right.</p></div>
+          <div class="inline gap"><button type="button" class="btn ghost" id="tlPlay">Play</button><span class="sub" id="tlTime">0:00 / 0:00</span><span class="sub">The preview plays the cuts and captions; music and voices are heard in the made video.</span></div>
+        </div>
+        <aside class="tl-bin">
+          <div class="seg" id="tlBinTab"><button type="button" data-b="videos" class="on">Videos</button><button type="button" data-b="sounds">Sounds</button></div>
+          <div class="tl-binlist" id="tlBin"></div>
+          <label class="drop wide"><input type="file" id="tlUpload" accept="video/*,audio/*"><span class="drop-text"><b>Add a file</b><small>A video for the video track, or a sound</small></span></label>
+        </aside>
+      </div>
+      <div class="tl-tracks" id="tlTracks">
+        <div class="tl-ruler" id="tlRuler"></div>
+        <div class="tl-track"><span class="tl-lab">Video</span><div class="tl-row" id="tlClips"></div></div>
+        <div class="tl-track"><span class="tl-lab">Music</span><div class="tl-row" id="tlMusic"></div></div>
+        <div class="tl-track"><span class="tl-lab">Voice</span><div class="tl-row" id="tlVoices"></div></div>
+        <div class="tl-track"><span class="tl-lab">Captions</span><div class="tl-row" id="tlCaps"></div></div>
+        <i class="tl-head" id="tlHead"></i>
+      </div>
+      <div class="tl-under">
+        <div class="tl-edit" id="tlEdit"><p class="sub">Click a clip, sound or caption to change it. Drag clips to reorder them.</p></div>
+        <div class="tl-do">
+          <button type="button" class="btn ghost" id="tlAddCap">Add a caption at the playhead</button>
+          <button type="button" class="btn ghost" id="tlCapScript">Captions from a script</button>
+          <button type="button" class="btn" id="tlRender">Make the video · free</button>
+          <p class="err" id="tlErr" hidden></p>
+          <div id="tlOut"></div>
+        </div>
+      </div>
+    </div>
     <form id="tplForm" hidden>
       <ul class="tpl-cards" id="tplCards"></ul>
       <div id="tplBody" hidden>
@@ -817,5 +858,6 @@
 <script src="/static/i18n-es.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/canvas.js"></script>
+<script src="/static/timeline.js"></script>
 </body>
 </html>

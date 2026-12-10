@@ -11,6 +11,8 @@ import asyncio
 import csv
 import io
 import json
+import shutil
+import subprocess
 import threading
 import uuid
 from contextlib import asynccontextmanager
@@ -21,7 +23,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import approvals, assets, boards, canvas, direction, structure, voices, motion_stats, reframe, router, voice, checks, finishing, lessons, listing, media, metrics, mixing, products, recipes, regions, store, worker
+from . import approvals, assets, boards, canvas, timeline, direction, structure, voices, motion_stats, reframe, router, voice, checks, finishing, lessons, listing, media, metrics, mixing, products, recipes, regions, store, worker
 from . import review as picreview
 from .config import BRAND, DATA, INPUTS, MEASURED_CREDITS, OUTPUTS, ROOT, RUNWAY, TASKS
 from .providers import PROVIDERS, pick
@@ -1199,6 +1201,112 @@ def talking_job(req: TalkingReq) -> dict:
 @app.post("/api/talking")
 async def talking(req: TalkingReq):
     return talking_job(req)
+
+
+# ---------- timeline: edit by hand, made on this computer ----------
+class TimelineNew(BaseModel):
+    name: str = Field("", max_length=60)
+
+
+class TimelineSave(BaseModel):
+    rev: int
+    name: str | None = Field(None, max_length=60)
+    doc: dict
+
+
+def _timeline(tid: str) -> dict:
+    try:
+        return timeline.get(tid)
+    except KeyError:
+        raise HTTPException(404, "No such edit.") from None
+
+
+@app.get("/api/timelines")
+def list_timelines():
+    return timeline.all_timelines()
+
+
+@app.post("/api/timelines")
+def new_timeline(req: TimelineNew):
+    return timeline.create(req.name)
+
+
+@app.get("/api/timelines/{tid}")
+def get_timeline(tid: str):
+    return _timeline(tid)
+
+
+@app.put("/api/timelines/{tid}")
+def save_timeline(tid: str, req: TimelineSave):
+    _timeline(tid)
+    try:
+        return timeline.save(tid, req.name, req.doc, req.rev)
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from e
+
+
+@app.delete("/api/timelines/{tid}")
+def delete_timeline(tid: str):
+    _timeline(tid)
+    timeline.delete(tid)
+    return {"ok": True}
+
+
+@app.get("/api/timeline-media")
+def timeline_media():
+    """What can go on the timeline: finished videos and sounds from the library, newest first."""
+    from .providers.image_edit import IMAGE_TASKS
+    vids, sounds = [], []
+    for j in store.list_jobs(400):
+        if j["status"] != "succeeded":
+            continue
+        ra = (j.get("inputs") or {}).get("result_asset")
+        if j["task_type"] in ("tts", "music", "sfx") and ra:
+            sounds.append({"asset": ra["id"], "url": ra["url"], "kind": {"tts": "voice"}.get(j["task_type"], j["task_type"]),
+                           "label": (j.get("params") or {}).get("prompt") or j["task_type"], "seconds": ra.get("seconds")})
+        elif j["task_type"] not in IMAGE_TASKS and j.get("output_path") and str(j["output_path"]).endswith(".mp4"):
+            vids.append({"source": j["id"], "url": f"/files/outputs/{j['output_path']}",
+                         "thumb": f"/files/outputs/{j['inputs']['thumb']}" if (j.get("inputs") or {}).get("thumb") else None,
+                         "label": (j.get("params") or {}).get("prompt") or j["task_type"], "seconds": j.get("est_seconds")})
+    return {"videos": vids[:80], "sounds": sounds[:80]}
+
+
+@app.post("/api/timelines/{tid}/render")
+async def render_timeline(tid: str):
+    """Make the edit as it is saved: free, on this computer. The result lands in the library like any video."""
+    t = _timeline(tid)
+    doc = timeline.clean(t["doc"])
+    if not doc["clips"]:
+        raise HTTPException(400, "Put at least one clip on the timeline.")
+    job = store.create_job(task_type="timeline", provider="local", model="ffmpeg",
+                           params={"prompt": f"{t['name']}: edit of {len(doc['clips'])} clip(s)", "timeline": tid, "format": doc["format"]},
+                           inputs={}, est_seconds=timeline.length(doc), est_credits=0, est_usd=0)
+    store.update_job(job["id"], status="running", progress=0.3)
+    work = timeline.work_dir()
+    b = brand()
+    try:
+        font = Path(assets.get(b["font_text"])["path"]) if b.get("font_text") else None
+    except HTTPException:
+        font = None
+    try:
+        out, secs, notes = await asyncio.to_thread(timeline.render, doc, work, font)
+    except (ValueError, RuntimeError, subprocess.CalledProcessError, HTTPException) as e:
+        msg = getattr(e, "detail", None) or str(e)
+        store.update_job(job["id"], status="failed", error=str(msg)[:500])
+        raise HTTPException(400, str(msg)) from e
+    final = OUTPUTS / f"{job['id']}.mp4"
+    shutil.move(str(out), final)
+    extra = {"notes": notes, "timeline": tid}
+    if (work / "captions.srt").exists():
+        srt = OUTPUTS / f"{job['id']}.srt"
+        shutil.move(str(work / "captions.srt"), srt)
+        extra["srt"] = f"/files/outputs/{srt.name}"
+    thumb = OUTPUTS / f"{job['id']}_thumb.jpg"
+    if await asyncio.to_thread(finishing.poster, final, thumb):
+        extra["thumb"] = thumb.name
+    shutil.rmtree(work, ignore_errors=True)
+    store.update_job(job["id"], status="succeeded", progress=1, output_path=final.name, est_seconds=secs, inputs=json.dumps(extra))
+    return store.get_job(job["id"])
 
 
 # ---------- canvas ----------

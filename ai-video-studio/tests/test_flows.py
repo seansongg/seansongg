@@ -1840,3 +1840,46 @@ def test_a_batch_ad_arranged_by_hand_joins_the_set_when_it_passes_and_waits_when
     assert held and any("product" in x for x in held["reasons"]) and not any(o.get("slot") == slot for o in r["outputs"])
     r = client.post(f"/api/runs/{run['id']}/batch/{slot}/layout", json={"adj": None}).json()
     assert any(o.get("slot") == slot for o in r["outputs"]) and slot not in r["fields"]["_layout_batch"]   # back to automatic: in the set
+
+
+def test_a_timeline_edit_is_made_with_its_trims_order_sound_and_captions(client, tmp_path):
+    """Editing by hand: clips trimmed and reordered, music and a voice line, captions; the video comes out at the
+    edit's length and shape, with sound and an SRT, for free."""
+    import subprocess
+    def make(name, colour, secs, tone=None):
+        p = tmp_path / name
+        args = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c={colour}:s=640x360:d={secs}:r=24"]
+        if tone:
+            args += ["-f", "lavfi", "-i", f"sine=frequency={tone}:duration={secs}", "-c:a", "aac"]
+        subprocess.run(args + ["-pix_fmt", "yuv420p", str(p)], check=True)
+        with open(p, "rb") as fh:
+            return client.post("/api/assets", files={"file": (name, fh, "video/mp4")}).json()
+    red, blue = make("red.mp4", "red", 4, 300), make("blue.mp4", "blue", 3)            # the blue one has no sound
+    music = tmp_path / "m.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=500:duration=10", str(music)], check=True)
+    with open(music, "rb") as fh:
+        m = client.post("/api/assets", files={"file": ("m.wav", fh, "audio/wav")}).json()
+    t = client.post("/api/timelines", json={"name": "Test edit"}).json()
+    doc = {"format": "9:16", "crossfade": 0, "keep_sound": True,
+           "clips": [{"source": blue["id"], "in": 0.5, "out": 2.5, "label": "blue"}, {"source": red["id"], "in": 1, "out": 3, "label": "red"},
+                     {"source": "zz_bad", "in": 0, "out": 2}, {"source": red["id"], "in": 2, "out": 2.1}],      # unknown and too short: dropped
+           "music": {"asset": m["id"], "volume": 0.4, "label": "bed"}, "voices": [{"asset": m["id"], "start": 1, "volume": 1}],
+           "captions": [{"start": 0.2, "end": 1.8, "text": "Slow mornings"}, {"start": 2, "end": 3.8, "text": "Warm to the last sip"}, {"start": 1, "end": 1.05, "text": "x"}]}
+    r = client.put(f"/api/timelines/{t['id']}", json={"rev": t["rev"], "doc": doc})
+    assert r.status_code == 200, r.text
+    saved = r.json()
+    assert [c["label"] for c in saved["doc"]["clips"]] == ["blue", "red"] and len(saved["doc"]["captions"]) == 2
+    assert client.put(f"/api/timelines/{t['id']}", json={"rev": t["rev"], "doc": doc}).status_code == 409   # an old copy
+    j = client.post(f"/api/timelines/{t['id']}/render").json()
+    assert j["status"] == "succeeded" and j["est_credits"] == 0, j
+    from app.config import OUTPUTS
+    from app import media
+    meta = media.probe(OUTPUTS / j["output_path"])
+    assert abs(meta["seconds"] - 4.0) < 0.3 and (meta["width"], meta["height"]) == (1080, 1920) and meta.get("has_audio")
+    srt = client.get(j["inputs"]["srt"]).text
+    assert "Slow mornings" in srt and "00:00:02,000 --> " in srt
+    frame = lambda s: subprocess.run(["ffmpeg", "-v", "error", "-ss", str(s), "-i", str(OUTPUTS / j["output_path"]), "-frames:v", "1",
+                                      "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
+    first, second = frame(1.0), frame(3.0)
+    assert first[2] > first[0] and second[0] > second[2]                                # blue first, then red: the order kept
+    assert any(v["source"] == j["id"] for v in client.get("/api/timeline-media").json()["videos"])  # in the library too
