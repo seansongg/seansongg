@@ -3544,7 +3544,8 @@ RECIPES = {
         "fields": [
             {"id": "person_photo", "type": "image", "label": "Photo of the person (face clear, looking at the camera)", "required": True},
             {"id": "script", "type": "textarea", "label": "What they say", "placeholder": "Hi, I'm here to show you the mug we made for slow mornings.", "required": True},
-            {"id": "avatar_voice", "type": "select", "label": "Voice", "options": [v.capitalize() for v in _AVATAR_VOICES]},
+            {"id": "avatar_voice", "type": "select", "label": "Voice", "options": [v.capitalize() for v in _AVATAR_VOICES],
+             "names": True},          # people's names: the same in every language
             {"id": "mood", "type": "select", "label": "Music", "options": ["None"] + list(MOODS)},
             {"id": "captions", "type": "checkbox", "label": "Captions (SRT file)", "default": True},
             {"id": "languages", "type": "languages", "label": "Language versions (optional): the script in each language"},

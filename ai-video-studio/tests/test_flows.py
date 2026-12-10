@@ -1400,7 +1400,7 @@ def test_every_template_reads_in_korean():
     for t in recipes.catalogue():
         texts += [t["title"], t["length"], t["what"]]
         for f in t["fields"]:
-            texts += [f["label"]] + [o for o in f.get("options") or [] if isinstance(o, str)]
+            texts += [f["label"]] + [o for o in f.get("options") or [] if isinstance(o, str) and not f.get("names")]
         for sec in t.get("sections") or []:
             texts += [sec.get("title") or "", sec.get("hint") or ""]
     texts = sorted({x for x in texts if x and any(c.isalpha() for c in x)})
