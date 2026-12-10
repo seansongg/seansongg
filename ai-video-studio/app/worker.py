@@ -11,7 +11,7 @@ from pathlib import Path
 
 import httpx
 
-from . import assets, budget, egress, finishing, media, mixing, regions, speechcheck, store
+from . import assets, budget, egress, finishing, media, mixing, regions, speechcheck, store, keepset
 from .config import OUTPUTS, POLL_SECONDS, RUNWAY
 from .providers import PROVIDERS
 from .providers.image_edit import IMAGE_TASKS, output_suffix
@@ -128,6 +128,18 @@ async def _finish(job: dict, src: str) -> tuple[str, dict]:
         return name, extra
     if job["task_type"] in ("image_to_video", "text_to_video"):
         extra.update(await asyncio.to_thread(motion_check, job, raw))
+    if job["task_type"] == "talking_video" and job["params"].get("keep_set") and job["inputs"].get("image"):
+        # the avatar redraws the set behind the person; put the talking head back on the photo (see keepset)
+        kept = OUTPUTS / f"{job['id']}_set.mp4"
+        try:
+            extra["keep_set"] = await asyncio.to_thread(keepset.onto_photo, Path(job["inputs"]["image"]), raw, kept)
+            name = kept.name
+            if await asyncio.to_thread(finishing.poster, kept, thumb):
+                extra["thumb"] = thumb.name
+        except Exception as e:  # noqa: BLE001 - the avatar clip itself is still good
+            log.exception("keeping the set failed")
+            extra["keep_set_error"] = str(e)[:300]
+        return name, extra
     if job["task_type"] not in ("performance", "video_edit"):
         return name, extra  # generated clips come back finished (Veo adds its own sound)
     audio = job["inputs"].get("audio")

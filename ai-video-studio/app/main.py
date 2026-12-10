@@ -1194,6 +1194,7 @@ class TalkingReq(BaseModel):
     voice: str = "victoria"
     audio: str | None = None          # a recording (asset) to say instead of the script
     image_processing: str | None = Field(None, pattern="^(optimize|none)$")   # Runway's photo preparation; None: its default
+    keep_set: bool = False            # put the talking head back on the photo, so its own background stays
     project_code: str = ""
     quote: bool = False
 
@@ -1208,7 +1209,8 @@ def talking_job(req: TalkingReq) -> dict:
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
     params = {"text": req.text.strip(), "voice": req.voice.lower(), "has_audio": bool(req.audio),
-              **({"image_processing": req.image_processing} if req.image_processing else {}), "prompt": (req.text.strip() or "Recording")[:120]}
+              **({"image_processing": req.image_processing} if req.image_processing else {}),
+              **({"keep_set": True} if req.keep_set else {}), "prompt": (req.text.strip() or "Recording")[:120]}
     inputs = {"asset": a["id"], "image": a["path"], "character_url": a["url"], "character_type": "image"}
     if req.audio:
         au = assets.get(req.audio)
@@ -1486,6 +1488,7 @@ async def run_canvas_node(cid: str, nid: str, req: CanvasRun):
             raise HTTPException(400, "Join one photo of the person into this card." if not pics else "This card takes one picture: join only one.")
         rec = next((x["asset"] for x in got["sounds"] if x["kind"] == "voice"), None)
         out = talking_job(TalkingReq(photo=pics[0], text=got["prompt"][:5000], voice=d.get("voice") or "victoria", audio=rec,
+                                     keep_set=(d.get("background") or "keep") == "keep",
                                      project_code=req.project_code, quote=req.quote))
     elif kind == "ad_set":                         # a template run: words checked, three sizes laid out here
         if not pics:

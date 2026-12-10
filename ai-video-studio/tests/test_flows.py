@@ -2542,3 +2542,49 @@ def test_a_risky_line_is_flagged_before_the_take_is_paid_for(client):
         loud[i] = -55.0
     assert sc.halting(words, loud) == []
     assert sc.compare("내일은 맑고", "내일은 맑고", ["맑고"])["verdict"] == "warn"
+
+
+def test_a_talking_person_keeps_the_photos_own_background(tmp_path, monkeypatch):
+    """Runway's avatar clip came back as a re-centred close-up with the set redrawn: the weather map beside the
+    presenter was gone (2026-12-10). With "keep the photo's background", only the head is taken from the clip and put
+    back on the photo, at the photo's size, with the clip's sound."""
+    import subprocess
+
+    import cv2
+    import numpy as np
+
+    from app import keepset
+    # photo: a grey set with a blue "map" on the right and a skin-coloured face on the left
+    P = np.full((360, 640, 3), 90, np.uint8)
+    P[40:320, 380:620] = (200, 120, 40)
+    cv2.ellipse(P, (160, 150), (40, 55), 0, 0, 360, (150, 170, 210), -1)
+    photo = tmp_path / "p.png"
+    cv2.imwrite(str(photo), P)
+    # clip: a close-up, face twice as big at the centre, on a plain green backdrop the avatar "redrew"
+    clip = tmp_path / "c.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x00a000:s=320x240:d=1:r=12",
+                    "-f", "lavfi", "-i", "sine=f=440:d=1", "-vf", "drawbox=x=120:y=60:w=80:h=110:color=0xd2aa96:t=fill",
+                    "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(clip)], check=True)
+
+    def fake(img):                                          # x, y, w, h, then eyes, nose, mouth corners
+        if img.shape[1] == 640:
+            x, y, w, h = 120, 95, 80, 110
+        else:
+            x, y, w, h = 120, 60, 80, 110
+        cx = x + w / 2
+        return np.array([x, y, w, h, cx - 18, y + 40, cx + 18, y + 40, cx, y + 60, cx - 14, y + 80, cx + 14, y + 80, .9],
+                        np.float32)
+    out = tmp_path / "o.mp4"
+    r = keepset.onto_photo(photo, clip, out, detect=fake)
+    assert r["size"] == [640, 360]
+    cap = cv2.VideoCapture(str(out))
+    ok, fr = cap.read()
+    assert ok and fr.shape[:2] == (360, 640)
+    assert abs(int(fr[180, 500, 0]) - 200) < 25                # the map on the right is still the photo's
+    assert fr[150, 160, 1] < 200                               # the face area is the clip's, not the green backdrop
+    assert not (fr[30, 30, 1] > 140 and fr[30, 30, 0] < 60)     # the corner is the photo's set, not the clip's green
+    from app import media
+    assert media.probe(out).get("has_audio")
+    import pytest
+    with pytest.raises(ValueError):
+        keepset.onto_photo(photo, clip, tmp_path / "x.mp4", detect=lambda img: None)

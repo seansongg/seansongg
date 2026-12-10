@@ -1810,6 +1810,8 @@ function showMonitor() {
   if (isVideo(j) && j.inputs.compare) links.push(`<a href="/files/outputs/${esc(j.inputs.compare)}" target="_blank" rel="noopener">Side-by-side with the ${j.task_type === 'video_edit' ? 'original' : 'reference'}</a>`);
   if (isVideo(j) && j.inputs.test) links.push('Test passed. Press Generate to make the full length.');
   if (j.inputs.finish_error) links.push('Finishing step failed: ' + esc(j.inputs.finish_error));
+  if (j.inputs.keep_set) links.push(`<span class="${j.inputs.keep_set.moved > 0.25 ? 'w' : 'ok'}">${esc(tr(j.inputs.keep_set.note))}</span>`);
+  if (j.inputs.keep_set_error) links.push(`<span class="w">${esc(tr("The photo's background couldn't be kept; this is the avatar clip as it came."))} (${esc(j.inputs.keep_set_error)})</span>`);
   const sc = j.inputs.speech_check;               // the video listened to and compared with its script
   if (sc) links.push(sc.verdict === 'ok' ? `<span class="ok">${esc(tr('Speech check: it says the script.'))}</span>`
     : `<span class="w">${esc(tr('Speech check: listen before using it.'))} ${esc(tr('Heard'))}: “${esc(sc.heard)}”`

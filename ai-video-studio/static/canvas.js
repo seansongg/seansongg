@@ -83,8 +83,9 @@ function card(n) {
   if (n.type === 'music') body = area('prompt', 'The music: mood, instruments, tempo') + `<div class="cv-opts">${sel('duration', [15, 30, 60].map(x => [x, x + ' s']), d.duration || 30)}</div>` + go;
   if (n.type === 'sfx') body = area('prompt', 'The sound: what makes it, where') + `<div class="cv-opts">${sel('duration', [2, 4, 8].map(x => [x, x + ' s']), d.duration || 4)}</div>` + go;
   if (n.type === 'talking') body = `<p class="sub">${esc(t('Join one photo of the person, and the words to say (a text card) or a voiceover card.'))}</p>`
-    + area('prompt', 'What they say (joined text comes first)') + `<div class="cv-opts">${sel('voice', talkVoices().map(v => [v, v[0].toUpperCase() + v.slice(1)]), d.voice || 'victoria')}</div>`
-    + `<p class="sub cv-small">${esc(t('The clip comes back landscape with the person re-framed to the centre and the background redrawn: things beside them, like a map or a product, do not stay.'))}</p>`
+    + area('prompt', 'What they say (joined text comes first)') + `<div class="cv-opts">${sel('voice', talkVoices().map(v => [v, v[0].toUpperCase() + v.slice(1)]), d.voice || 'victoria')}`
+    + `${sel('background', [['keep', "Keep the photo's background"], ['redraw', 'Avatar close-up (background redrawn)']], d.background || 'keep')}</div>`
+    + `<p class="sub cv-small">${esc(t((d.background || 'keep') === 'keep' ? "Only the head is taken from the avatar clip and put back on your photo, so what is beside the person (a map, a product) stays. The body doesn't move." : 'The clip comes back landscape with the person re-framed to the centre and the background redrawn: things beside them, like a map or a product, do not stay.'))}</p>`
     + `<p class="sub cv-small">${esc(t('Use only a photo of someone who agreed to it, and say the video is AI-made where it is shown.'))}</p>` + go;
   if (n.type === 'ad_set') body = `<p class="sub">${esc(t('Join the product photo, a generated scene, or both. Joined text is the headline when the card has none.'))}</p>`
     + line('product_name', 'What the product is', 'a matte ceramic coffee mug') + line('ad_headline', 'Headline', 'Coffee tastes better slow.')

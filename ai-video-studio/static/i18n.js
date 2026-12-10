@@ -703,6 +703,12 @@
     'unclear': '발음이 다름',
     'Before you spend: the line may come out wrong.': '쓰기 전에: 이 대사는 틀리게 나올 수 있어요.',
     'stalls': '끊김',
+    "Keep the photo's background": '사진 배경 그대로',
+    'Avatar close-up (background redrawn)': '아바타 클로즈업 (배경 새로 그림)',
+    "Only the head is taken from the avatar clip and put back on your photo, so what is beside the person (a map, a product) stays. The body doesn't move.": '아바타 영상에서 머리만 가져와 원래 사진에 합성해요. 사람 옆에 있는 것(지도, 제품)이 그대로 남아요. 몸은 움직이지 않아요.',
+    "The photo's own background is kept; only the head comes from the avatar clip.": '사진의 원래 배경을 살렸어요. 머리만 아바타 영상에서 가져왔어요.',
+    "The photo's own background is kept; only the head comes from the avatar clip. The head moves a lot in this clip: check the edges of the hair.": '사진의 원래 배경을 살렸어요. 머리만 아바타 영상에서 가져왔어요. 이 영상은 고개 움직임이 커서 머리카락 가장자리를 확인해 주세요.',
+    "The photo's background couldn't be kept; this is the avatar clip as it came.": '사진 배경을 살리지 못해, 아바타 영상을 그대로 보여 드려요.',
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',
   };

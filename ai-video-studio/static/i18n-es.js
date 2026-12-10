@@ -3,6 +3,12 @@
    English. To add another language, copy this file. */
 (() => {
   const ES = {
+  "The photo's background couldn't be kept; this is the avatar clip as it came.": 'No se pudo mantener el fondo de la foto; este es el clip del avatar tal como llegó.',
+  "Keep the photo's background": 'Mantener el fondo de la foto',
+  'Avatar close-up (background redrawn)': 'Primer plano del avatar (fondo redibujado)',
+  "Only the head is taken from the avatar clip and put back on your photo, so what is beside the person (a map, a product) stays. The body doesn't move.": 'Solo la cabeza se toma del clip del avatar y se coloca sobre su foto, así lo que está junto a la persona (un mapa, un producto) se mantiene. El cuerpo no se mueve.',
+  "The photo's own background is kept; only the head comes from the avatar clip.": 'Se mantiene el fondo de la foto; solo la cabeza viene del clip del avatar.',
+  "The photo's own background is kept; only the head comes from the avatar clip. The head moves a lot in this clip: check the edges of the hair.": 'Se mantiene el fondo de la foto; solo la cabeza viene del clip del avatar. La cabeza se mueve mucho en este clip: revise los bordes del pelo.',
   'Before you spend: the line may come out wrong.': 'Antes de gastar: la frase puede salir mal.',
   'stalls': 'se traba',
   'unclear': 'poco claro',
