@@ -892,3 +892,5 @@ body[data-mode=timeline] .monitor,body[data-mode=timeline] .runs,body[data-mode=
 #apGrid .ap-pic img{aspect-ratio:auto;object-fit:contain;height:auto;cursor:crosshair}
 #apGrid figure.vid{grid-column:span 3}
 #apGrid figure.vid video{max-height:420px;object-fit:contain}
+#saVer{flex-wrap:wrap}
+#saVer select{border:0;background:transparent;color:var(--muted);font:inherit;padding:4px 8px;cursor:pointer}

@@ -65,15 +65,42 @@ class Style:
         self.line = _rgb(DEFAULT_STYLE["line"])
         self.logo = logo if logo and Path(logo).exists() else None
         self.sizes: list[int] = []
+        self.base = dict(self.faces)
+        self.script_note = ""          # why another font was used, for the checks
+        self.missing = False           # no font on this computer has the letters: they would draw as boxes
 
     def font(self, face: str, size: int) -> ImageFont.FreeTypeFont:
         if face in ("text", "light"):
             self.sizes.append(size)
         return ImageFont.truetype(str(self.faces[face]), size)
 
-    def start(self) -> None:
-        """Begin a new image: forget the text sizes of the last one."""
+    def start(self, *texts) -> None:
+        """Begin a new image: forget the text sizes of the last one, and pick fonts that have every letter of its
+        texts. The bundled faces are Latin only: Korean ad copy drew as "NO GLYPH" boxes while the checks passed
+        (2026-12-10). A face missing letters gives way to a system font for the script (as captions do)."""
         self.sizes = []
+        self.faces, self.script_note, self.missing = dict(self.base), "", False
+        text = " ".join(str(t) for t in _flat(texts) if t)
+        if not text.strip():
+            return
+        from . import voice
+        lang = voice.lang_of(text)
+        swap = {}
+        for k, path in self.faces.items():
+            if voice.covers(path, text):
+                continue
+            if path not in swap:
+                font, why = voice.caption_font(text, None, lang if lang != "en" else None)
+                swap[path] = font
+                if font is None:
+                    self.missing = True
+                    self.script_note = why.replace("captions would show empty boxes, so only the SRT file is made",
+                                                   "the words would show as empty boxes")
+                else:
+                    self.script_note = (f"The brand font has no {voice.LANG_NAMES.get(lang, lang)} letters; "
+                                        f"the words use {font.stem}.")
+            if swap[path] is not None:
+                self.faces[k] = swap[path]
 
 
 # ---------------------------------------------------------------- helpers
@@ -87,17 +114,47 @@ def _cover(img: Image.Image, w: int, h: int, focus=(0.5, 0.5)) -> Image.Image:
     return im.crop((x, y, x + w, y + h))
 
 
+_NO_SPACE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]")      # kana and Han: no spaces between words
+_NOT_FIRST = set("、。，．・：；？！ー）」』】〕〉》％,.:;?!)")                 # never at the start of a line
+
+
+def _flat(xs):
+    for x in xs:
+        if isinstance(x, (list, tuple)):
+            yield from _flat(x)
+        elif isinstance(x, dict):
+            yield from _flat(list(x.values()))
+        else:
+            yield x
+
+
+def _tokens(word: str) -> list[tuple[str, str]]:
+    """A word as breakable pieces with what joins them: Japanese and Chinese break between characters (they have
+    no spaces; a whole headline was one unbreakable word), other scripts only at spaces."""
+    if not _NO_SPACE.search(word):
+        return [(word, " ")]
+    out: list[tuple[str, str]] = []
+    for ch in word:
+        if out and (ch in _NOT_FIRST or not _NO_SPACE.match(ch) and not _NO_SPACE.match(out[-1][0][-1])):
+            out[-1] = (out[-1][0] + ch, out[-1][1])           # punctuation and Latin runs stay with what comes before
+        else:
+            out.append((ch, ""))
+    out[0] = (out[0][0], " ")
+    return out
+
+
 def _wrap(d: ImageDraw.ImageDraw, text: str, font, width: int) -> list[str]:
     lines: list[str] = []
     for para in text.split("\n"):
         cur = ""
         for w in para.split():
-            t = (cur + " " + w).strip()
-            if d.textlength(t, font=font) > width and cur:
-                lines.append(cur)
-                cur = w
-            else:
-                cur = t
+            for tok, join in _tokens(w):
+                t = (cur + join + tok) if cur else tok
+                if d.textlength(t, font=font) > width and cur:
+                    lines.append(cur)
+                    cur = tok
+                else:
+                    cur = t
         lines.append(cur)
     return lines
 
@@ -356,7 +413,7 @@ def features(photo: Path, st: Style, headline: str, sub: str, items: list[dict],
     Text is sized for phones: titles and bodies scale with the number of benefits, so three read
     comfortably at thumbnail size and four still fit.
     """
-    st.start()
+    st.start(headline, sub, items, footer)
     c = Image.new("RGB", (S, S), st.paper)
     d = ImageDraw.Draw(c)
     y = _header(c, d, st, headline, sub)
@@ -396,7 +453,7 @@ def steps(images: list[Path], st: Style, headline: str, sub: str, captions: list
           closing: str = "", footnote: str = "") -> Image.Image:
     """Three pictures in a row, numbered, each with a caption. The pictures take whatever height the
     text leaves, so short captions mean bigger pictures instead of empty paper."""
-    st.start()
+    st.start(headline, sub, captions, closing, footnote)
     c = Image.new("RGB", (S, S), st.paper)
     d = ImageDraw.Draw(c)
     y = _header(c, d, st, headline, sub)
@@ -436,7 +493,7 @@ def steps(images: list[Path], st: Style, headline: str, sub: str, captions: list
 def lifestyle(image: Path, st: Style, headline: str, line: str = "") -> Image.Image:
     """A scene over most of the frame and a headline band below; the band is only as tall as its text,
     so the picture gets the rest."""
-    st.start()
+    st.start(headline, line)
     c = Image.new("RGB", (S, S), st.paper)
     d = ImageDraw.Draw(c)
     f, lines = _fit(d, headline, st, "serif", 104, S - 240, max_lines=2, min_size=64)
@@ -455,7 +512,7 @@ def lifestyle(image: Path, st: Style, headline: str, line: str = "") -> Image.Im
 
 def dimensions(photo: Path, st: Style, width: str, height: str, depth: str = "", headline: str = "", note: str = "") -> Image.Image:
     """The product cut out on paper with labelled width and height arrows."""
-    st.start()
+    st.start(width, height, depth, headline, note)
     c = Image.new("RGB", (S, S), st.paper)
     d = ImageDraw.Draw(c)
     y = _header(c, d, st, headline or "Size", note, top=110) if (headline or note) else 120
@@ -536,7 +593,7 @@ def _texture(kind: str, w: int, h: int, seed: int) -> Image.Image:
 def layers(st: Style, headline: str, sub: str, items: list[dict], footer: str = "") -> Image.Image:
     """An exploded cross-section: material sheets from outside (left) to inside (right), labelled, with
     the outside signal drawn stopping at the shielding."""
-    st.start()
+    st.start(headline, sub, items, footer)
     c = Image.new("RGB", (S, S), st.paper)
     d = ImageDraw.Draw(c)
     y = _header(c, d, st, headline, sub)

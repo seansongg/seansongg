@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 import tempfile
 from pathlib import Path
 
-from . import aplus, assets, beats, config, faces, youtube, depth, finishing, router, direction, sfx, locate, media, motion_stats, perf, reframe, voice, lessons, listing, products, regions, review, social, store, metrics
+from . import aplus, assets, beats, config, faces, youtube, depth, finishing, router, direction, sfx, locate, media, motion_stats, perf, reframe, voice, lessons, listing, products, regions, review, social, store, metrics, translate
 from .config import OUTPUTS
 from .providers.audio import DUB_LANGS
 
@@ -434,8 +434,36 @@ def _run_lock(rid: str) -> threading.Lock:
 
 
 def _ad_words(f: dict, variant: str) -> dict:
+    """The words of one version. A language version (en, ja, ...) is all its own: a line it leaves out stays out
+    rather than showing the original language beside the new one."""
     v = (f.get("_variants") or {}).get(variant) or {}
-    return {k: (v.get(k) if v.get(k) is not None else f.get(k)) or "" for k in AD_FIELDS}
+    if variant in translate.LANGS:
+        w = {k: (v.get(k) or "") for k in AD_FIELDS}
+        w["ad_cta"] = w["ad_cta"] or translate.DEFAULT_CTA[variant]
+        return w
+    w = {k: (v.get(k) if v.get(k) is not None else f.get(k)) or "" for k in AD_FIELDS}
+    if not w["ad_cta"]:                      # a Korean ad got an English "Shop now" button
+        w["ad_cta"] = translate.DEFAULT_CTA.get(voice.lang_of(w["ad_headline"] + w["ad_sub"]), "Shop now")
+    return w
+
+
+def _version_label(variant: str) -> str:
+    if variant == "a":
+        return ""
+    if variant in translate.LANGS:
+        return f" · {translate.LANGS[variant]}"
+    return f" · version {variant.upper()}"
+
+
+def _hand_layout(f: dict, variant: str) -> dict:
+    """A version's hand layout; a language version without its own follows the original's."""
+    lay = f.get("_layout") or {}
+    return lay.get(variant) or (lay.get("a") if variant in translate.LANGS else None) or {}
+
+
+def _ad_guide_checks(brand: dict, st, words: dict, info: dict) -> list[dict]:
+    return social.guide_checks(social.guide(brand), [words["ad_headline"], words["ad_sub"], words["ad_cta"], words["ad_offer"]],
+                               st, info)
 
 
 def build_social_set(run: dict, variant: str = "a") -> None:
@@ -452,15 +480,21 @@ def build_social_set(run: dict, variant: str = "a") -> None:
     wchecks = _checks([words["ad_headline"], words["ad_sub"], words["ad_offer"]], f)
     if len(words["ad_headline"].split()) > 9:
         wchecks.append({"level": "warn", "text": "The headline is long for an ad; 3 to 7 words read at a glance."})
+    if variant in translate.LANGS and variant != "en":
+        wchecks.append({"level": "info", "text": "The claim check reads English: have someone who reads "
+                                                 f"{translate.LANGS[variant]} check this version before it runs."})
     box = tuple(f["_box"]) if f.get("_box") else None
-    hand = (f.get("_layout") or {}).get(variant) or {}
+    hand = _hand_layout(f, variant)
     for fmt, spec in social.FORMATS.items():
+        info = {}
         img, checks = social.compose(fmt, scene, product, st, words["ad_headline"].strip(), words["ad_sub"].strip(),
-                                     words["ad_cta"] or "Shop now", words["ad_offer"].strip(), box, adj=hand.get(fmt))
+                                     words["ad_cta"], words["ad_offer"].strip(), box, adj=hand.get(fmt), info=info)
         slot = fmt if variant == "a" else f"{fmt}_{variant}"
-        label = spec["label"] + ("" if variant == "a" else f" · version {variant.upper()}")
-        _store_social(run, slot, label, img, checks + [c for c in wchecks if c.get("level") != "ok"])
-    rank = {x: i for i, x in enumerate(list(social.FORMATS) + [f"{x}_b" for x in social.FORMATS])}
+        label = spec["label"] + _version_label(variant)
+        _store_social(run, slot, label, img, checks + _ad_guide_checks(brand, st, words, info)
+                      + [c for c in wchecks if c.get("level") != "ok"])
+    order = ["a", "b"] + list(translate.LANGS)
+    rank = {(x if v == "a" else f"{x}_{v}"): i * 10 + j for i, v in enumerate(order) for j, x in enumerate(social.FORMATS)}
     run["outputs"] = sorted(run["outputs"], key=lambda o: rank.get(o.get("slot"), 50 if o.get("reel") else 99))
     _save(run)
 
@@ -535,14 +569,17 @@ def _social_inputs(run: dict, variant: str):
     f = run["fields"]
     if run["recipe"] != "social_ads":
         raise ValueError("This run is not a social ad set.")
-    if variant not in ("a", "b"):
+    if variant not in ("a", "b") and variant not in translate.LANGS:
         raise ValueError("Unknown version.")
+    if variant in translate.LANGS and variant not in (f.get("_variants") or {}):
+        raise ValueError("Save this language's words first.")
     brand, logo = ACT["brand"](f.get("brand_kit"))
     sid = f["_scene"] if "_scene" in f else f.get("scene_photo")
     w = _ad_words(f, variant)
     return dict(scene=Path(assets.get(sid)["path"]) if sid else None, product=Path(assets.get(f["product_photo"])["path"]),
                 st=_style(brand, logo), headline=w["ad_headline"].strip() or " ", sub=w["ad_sub"].strip(),
-                cta=w["ad_cta"] or "Shop now", offer=w["ad_offer"].strip(), box=tuple(f["_box"]) if f.get("_box") else None)
+                cta=w["ad_cta"], offer=w["ad_offer"].strip(), box=tuple(f["_box"]) if f.get("_box") else None,
+                brand=brand, words=w)
 
 
 def social_preview(rid: str, variant: str, fmt: str, adj: dict | None) -> dict:
@@ -554,6 +591,7 @@ def social_preview(rid: str, variant: str, fmt: str, adj: dict | None) -> dict:
     info = {}
     img, checks = social.compose(fmt, a["scene"], a["product"], a["st"], a["headline"], a["sub"], a["cta"], a["offer"],
                                  a["box"], adj=adj, info=info)
+    checks = checks + _ad_guide_checks(a["brand"], a["st"], a["words"], info)
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=85)
     return {"image": "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode(), "info": info,
@@ -577,6 +615,42 @@ def social_layout(rid: str, variant: str, fmt: str, adj: dict | None, all_sizes:
                 hand.pop(k, None)
         build_social_set(run, variant)
         return get_run(rid)
+
+
+def social_lang_save(rid: str, lang: str, words: dict) -> dict:
+    """Keep a language version's words (typed, or a translation a person has read) and lay out its three ads. Free."""
+    if lang not in translate.LANGS:
+        raise ValueError("Unknown language.")
+    w = {k: str(words.get(k) or "").strip()[:200] for k in AD_FIELDS}
+    if not w["ad_headline"]:
+        raise ValueError("Write the headline in this language first.")
+    with _run_lock(rid):
+        run = get_run(rid)
+        if run["recipe"] != "social_ads":
+            raise ValueError("Languages are for social ad sets.")
+        run["fields"].setdefault("_variants", {})[lang] = w
+        build_social_set(run, lang)
+        return get_run(rid)
+
+
+def social_lang_drop(rid: str, lang: str) -> dict:
+    with _run_lock(rid):
+        run = get_run(rid)
+        (run["fields"].get("_variants") or {}).pop(lang, None)
+        (run["fields"].get("_layout") or {}).pop(lang, None)
+        run["outputs"] = [o for o in run["outputs"] if not (o.get("slot") or "").endswith("_" + lang)]
+        _save(run)
+        return run
+
+
+def social_translate(rid: str, langs: list[str]) -> dict:
+    """Suggested words for each language, from Claude (costs a few cents; the page asks first). Nothing is saved:
+    a person reads them, changes what they like, then saves each language."""
+    run = get_run(rid)
+    f = run["fields"]
+    brand, _ = ACT["brand"](f.get("brand_kit"))
+    return translate.translate(_ad_words(f, "a"), langs, brand.get("name") or "", f.get("product_name") or "",
+                               social.guide(brand)["banned"])
 
 
 def social_drop_variant(rid: str) -> dict:
@@ -1799,8 +1873,10 @@ def build_ad_batch(run: dict) -> dict:
         raise ValueError("Pick at least one scene, or turn on the product on your brand colour.")
     fmts = BATCH_FORMATS.get(f.get("formats") or "All three", BATCH_FORMATS["All three"])
     boxes = f.get("_boxes") or {}
-    sub, cta, offer = (f.get("ad_sub") or "").strip(), f.get("ad_cta") or "Shop now", (f.get("ad_offer") or "").strip()
+    sub, offer = (f.get("ad_sub") or "").strip(), (f.get("ad_offer") or "").strip()
+    cta = _batch_cta(f, " ".join(hooks) + " " + sub)
     base_words = _checks([sub, offer], f)
+    guide = social.guide(brand)
     run["outputs"] = [o for o in run["outputs"] if not (o.get("slot") or "").startswith("ad_")]
     held, n, tight = [], 0, []
     for aid, si in plan:
@@ -1815,8 +1891,10 @@ def build_ad_batch(run: dict) -> dict:
                     break
                 n += 1
                 slot = f"ad_{n:02d}"
+                info = {}
                 img, checks = social.compose(fmt, scene, product, st, hook, sub, cta, offer, box,
-                                             adj=(f.get("_layout_batch") or {}).get(slot))
+                                             adj=(f.get("_layout_batch") or {}).get(slot), info=info)
+                checks = checks + social.guide_checks(guide, [hook, sub, cta, offer], st, info)
                 if box and any(c["text"].startswith("Layout: the whole photo") for c in checks) and si + 1 not in tight:
                     tight.append(si + 1)
                 allc = checks + [c for c in words if c.get("level") != "ok"]
@@ -1882,6 +1960,11 @@ def _batch_ad(run: dict, slot: str) -> dict:
     return o
 
 
+def _batch_cta(f: dict, text: str) -> str:
+    """The button text: as written, else "Shop now" in the ad's language (a Korean ad had an English button)."""
+    return f.get("ad_cta") or translate.DEFAULT_CTA.get(voice.lang_of(text), "Shop now")
+
+
 def _batch_render(run: dict, meta: dict, adj: dict | None):
     """One batch ad again, from its scene, headline and size, with a hand layout. Returns (image, checks, reasons)."""
     f = run["fields"]
@@ -1891,8 +1974,10 @@ def _batch_render(run: dict, meta: dict, adj: dict | None):
     aid = meta.get("scene")
     scene = Path(assets.get(aid)["path"]) if aid else None
     box = tuple((f.get("_boxes") or {}).get(aid) or ()) or None if aid else None
-    sub, cta, offer = (f.get("ad_sub") or "").strip(), f.get("ad_cta") or "Shop now", (f.get("ad_offer") or "").strip()
+    sub, offer = (f.get("ad_sub") or "").strip(), (f.get("ad_offer") or "").strip()
+    cta = _batch_cta(f, meta["hook"] + " " + sub)
     img, checks = social.compose(meta["format"], scene, product, st, meta["hook"], sub, cta, offer, box, adj=adj, info=meta.setdefault("_info", {}))
+    checks = checks + social.guide_checks(social.guide(brand), [meta["hook"], sub, cta, offer], st, meta["_info"])
     words = _checks([meta["hook"]], f) + _checks([sub, offer], f)
     allc = checks + [c for c in words if c.get("level") != "ok"]
     return img, allc, [c["text"] for c in allc if c.get("level") in ("warn", "block")]

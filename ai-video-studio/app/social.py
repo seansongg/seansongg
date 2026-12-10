@@ -6,6 +6,7 @@ Layout rules (Meta's guidance for placements, checked 2026-12):
   profile bar and reply box cover them.
 - Feed: keep text off the outer edge (5%); text should cover a modest share of the picture.
 """
+import re
 from pathlib import Path
 
 import numpy as np
@@ -189,6 +190,54 @@ def map_adj(adj: dict, src: str, dst: str) -> dict:
     return out
 
 
+def script_checks(st: listing.Style) -> list[dict]:
+    """Which font drew the words when the brand's has no letters for them, and a stop when none could."""
+    if st.missing:
+        return [{"level": "warn", "text": st.script_note or "No font on this computer has these letters: the words would show as empty boxes."}]
+    return [{"level": "info", "text": st.script_note}] if st.script_note else []
+
+
+def guide(brand: dict) -> dict:
+    """The brand's rules for every ad, from its kit: palette, words never to use, a line every ad must carry,
+    the logo's smallest size and its clear space (both as % of the ad's width). Empty when none are set."""
+    hexes = re.findall(r"#[0-9a-fA-F]{6}", brand.get("guide_colors") or "")
+    num = lambda k: max(0.0, min(50.0, float(brand.get(k) or 0)))
+    return {"colors": [tuple(int(h[i:i + 2], 16) for i in (1, 3, 5)) for h in hexes],
+            "banned": [w.strip() for w in re.split(r"[\n,]", brand.get("guide_banned") or "") if w.strip()],
+            "required": (brand.get("guide_required") or "").strip(),
+            "logo_min": num("guide_logo_min"), "logo_clear": num("guide_logo_clear")}
+
+
+def guide_checks(g: dict, texts: list[str], st: listing.Style, info: dict | None) -> list[dict]:
+    """An ad against the brand's guide, so an art director doesn't have to catch these by eye."""
+    out = []
+    said = " ".join(t for t in texts if t).casefold()
+    for w in g.get("banned") or []:
+        if w.casefold() in said:
+            out.append({"level": "warn", "text": f"Brand guide: \u201c{w}\u201d is on the brand's do-not-use list."})
+    if g.get("required") and g["required"].casefold() not in said:
+        out.append({"level": "warn", "text": f"Brand guide: every ad must say \u201c{g['required']}\u201d."})
+    if g.get("colors"):
+        for name, rgb in (("text", st.ink), ("background", st.paper)):
+            if min(sum((a - b) ** 2 for a, b in zip(rgb, c)) ** 0.5 for c in g["colors"]) > 30:
+                out.append({"level": "warn", "text": f"Brand guide: the {name} colour #{''.join(f'{v:02x}' for v in rgb)} "
+                                                     "isn't in the brand palette."})
+    rects = (info or {}).get("parts") or {}
+    w = ((info or {}).get("size") or [0])[0]
+    logo = rects.get("logo")
+    if logo and w:
+        share = (logo[2] - logo[0]) / w * 100
+        if g.get("logo_min") and share < g["logo_min"] - 0.5:
+            out.append({"level": "warn", "text": f"Brand guide: the logo is {share:.0f}% of the width; the guide asks "
+                                                 f"for at least {g['logo_min']:.0f}%."})
+        pad = g.get("logo_clear", 0) * w / 100
+        if pad:
+            zone = (logo[0] - pad, logo[1] - pad, logo[2] + pad, logo[3] + pad)
+            if any(_overlap(zone, r) for k, r in rects.items() if k != "logo" and r):
+                out.append({"level": "warn", "text": "Brand guide: words or the button sit inside the logo's clear space."})
+    return out
+
+
 def _overlap(a, b) -> bool:
     return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
 
@@ -209,7 +258,7 @@ def compose(fmt: str, scene: Path | None, product: Path, st: listing.Style, head
     spec = FORMATS[fmt]
     w, h = spec["size"]
     top_safe, bottom_safe = int(h * spec["safe"][0]), int(h * spec["safe"][1])
-    st.start()
+    st.start(headline, sub, cta, offer)
     probe = ImageDraw.Draw(Image.new("RGB", (w, h)))
     margin = int(w * 0.07)
     block_h, f = _words(probe, st, w - 2 * margin, headline, sub, offer, bool(st.logo), fmt)
@@ -295,7 +344,7 @@ def compose(fmt: str, scene: Path | None, product: Path, st: listing.Style, head
                                              "side": "Layout: photo on the left, words on the right.",
                                              "panel": "Layout: the whole photo above the words (no crop into the product).",
                                              "plain": "Layout: the product on your brand colour."}[layout]})
-    return c, checks
+    return c, checks + script_checks(st)
 
 
 def _framing(img, w, h, fit) -> dict:
@@ -313,7 +362,7 @@ def _compose_adjusted(fmt, scene, product, st, headline, sub, cta, offer, box, a
     spec = FORMATS[fmt]
     w, h = spec["size"]
     top_safe, bottom_safe = int(h * spec["safe"][0]), int(h * spec["safe"][1])
-    st.start()
+    st.start(headline, sub, cta, offer)
     auto = {}
     compose(fmt, scene, product, st, headline, sub, cta, offer, box, info=auto)   # where the automatic layout put things
     probe = ImageDraw.Draw(Image.new("RGB", (w, h)))
@@ -403,7 +452,7 @@ def _compose_adjusted(fmt, scene, product, st, headline, sub, cta, offer, box, a
                     safe=list(spec["safe"]), photo=photo, has_scene=scene is not None,
                     product=[round(v) for v in product_rect] if product_rect else None,
                     parts=rects, anchors=_anchors(rects, align))
-    return c, checks
+    return c, checks + script_checks(st)
 
 
 def _anchors(rects: dict, align: str) -> dict:

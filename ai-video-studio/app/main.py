@@ -24,7 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import approvals, assets, boards, canvas, timeline, direction, structure, voices, motion_stats, reframe, router, voice, checks, finishing, lessons, listing, media, metrics, mixing, products, recipes, regions, store, worker
-from . import review as picreview
+from . import review as picreview, translate
 from .config import BRAND, DATA, INPUTS, MEASURED_CREDITS, OUTPUTS, ROOT, RUNWAY, TASKS
 from .providers import PROVIDERS, pick
 
@@ -238,6 +238,12 @@ class BrandReq(BaseModel):
     pronunciations: str | None = Field(None, max_length=2000)   # "Thorne & Vale = Thorn and Vale", one per line
     auto_review: bool | None = None   # check every new picture with Claude before it is used (costs a few cents each)
     logo: str | None = None           # asset id; "" removes it
+    # the brand guide every ad is checked against (all optional)
+    guide_colors: str | None = Field(None, max_length=300)     # "#1f2123 #f6f6f4 #c9a24b"
+    guide_banned: str | None = Field(None, max_length=1000)    # words never to use, one per line or comma
+    guide_required: str | None = Field(None, max_length=80)    # a line every ad must carry
+    guide_logo_min: float | None = Field(None, ge=0, le=50)    # % of the ad's width
+    guide_logo_clear: float | None = Field(None, ge=0, le=50)  # % of the ad's width around the logo
 
 
 class JobReq(BaseModel):
@@ -269,7 +275,8 @@ def config():
         provs.append({"id": p.id, "name": p.name, "model": p.model, "tasks": sorted(p.tasks),
                       "available": ok, "reason": why, "options": p.options()})
     return {"studio": studio(), "brand": get_brand(), "tasks": TASKS, "providers": provs, "ratios": RUNWAY["ratios"],
-            "formats": list(finishing.FORMATS), "review_available": picreview.available()}
+            "formats": list(finishing.FORMATS), "review_available": picreview.available(),
+            "translate_usd": translate.USD_PER_TRANSLATION}
 
 
 @app.post("/api/assets")
@@ -2656,7 +2663,7 @@ async def run_social_update(rid: str, req: SocialReq):
 
 
 class LayoutReq(BaseModel):
-    version: str = Field("a", pattern="^(a|b)$")
+    version: str = Field("a", pattern="^(a|b|en|ko|ja|zh|es|fr|de)$")
     fmt: str = ""
     adj: dict | None = None            # None or {} = the automatic layout
     all_sizes: bool = False
@@ -2698,6 +2705,49 @@ async def run_social_layout(rid: str, req: LayoutReq):
         return await asyncio.to_thread(recipes.social_layout, rid, req.version, req.fmt, req.adj, req.all_sizes)
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+
+class LangWordsReq(BaseModel):
+    ad_headline: str = Field(max_length=200)
+    ad_sub: str = Field("", max_length=200)
+    ad_cta: str = Field("", max_length=60)
+    ad_offer: str = Field("", max_length=120)
+
+
+@app.put("/api/runs/{rid}/social/lang/{lang}")
+async def run_social_lang(rid: str, lang: str, req: LangWordsReq):
+    """A language version of the ad set: its words (typed or a translation someone has read), laid out. Free."""
+    _run_or_404(rid)
+    try:
+        return await asyncio.to_thread(recipes.social_lang_save, rid, lang, req.model_dump())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/runs/{rid}/social/lang/{lang}")
+async def run_social_lang_drop(rid: str, lang: str):
+    _run_or_404(rid)
+    return recipes.social_lang_drop(rid, lang)
+
+
+class TranslateReq(BaseModel):
+    langs: list[str] = Field(min_length=1, max_length=7)
+
+
+@app.post("/api/runs/{rid}/social/translate")
+async def run_social_translate(rid: str, req: TranslateReq):
+    """Suggested words in other languages from Claude (about $0.05, asked first on the page). Nothing is saved."""
+    _run_or_404(rid)
+    try:
+        out = await asyncio.to_thread(recipes.social_translate, rid, req.langs)
+    except RuntimeError as e:
+        raise HTTPException(400, str(e))
+    from .translate import USD_PER_TRANSLATION
+    # in the cost panel like any paid step (an estimate: the call's own usage isn't read back)
+    run = recipes.get_run(rid)
+    store.add_usage({"id": "tr_" + uuid.uuid4().hex[:10], "provider": "claude", "model": picreview.MODEL, "task_type": "translate",
+                     "project_code": run.get("project_code"), "est_seconds": 0}, 0, USD_PER_TRANSLATION, "succeeded")
+    return {"words": out, "usd": USD_PER_TRANSLATION}
 
 
 @app.delete("/api/runs/{rid}/social/b")

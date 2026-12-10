@@ -992,19 +992,37 @@ async function openAds(id) {
   renderAds(); saFill(); $('saDlg').showModal();
 }
 function saErr(m) { $('saErr').textContent = m || ''; $('saErr').hidden = !m; }
+// a version is A, B (other words for an A/B test) or a language (its own words, laid out free)
+const AD_LANGS = { en: 'English', ko: 'Korean', ja: 'Japanese', zh: 'Chinese (Simplified)', es: 'Spanish', fr: 'French', de: 'German' };
+const AD_CTA = { en: 'Shop now', ko: '지금 구매', ja: '今すぐ購入', zh: '立即购买', es: 'Comprar ahora', fr: 'Acheter', de: 'Jetzt kaufen' };
+const saLangs = () => Object.keys(S.sa.fields._variants || {}).filter(k => AD_LANGS[k]);
 function saWords(v) {
-  const f = S.sa.fields, b = (f._variants || {}).b || {};
-  const pick = k => v === 'b' && b[k] != null ? b[k] : (f[k] || '');
+  const f = S.sa.fields, x = (f._variants || {})[v] || {};
+  if (AD_LANGS[v]) return { ad_headline: x.ad_headline || '', ad_sub: x.ad_sub || '', ad_cta: x.ad_cta || AD_CTA[v], ad_offer: x.ad_offer || '' };
+  const pick = k => v === 'b' && x[k] != null ? x[k] : (f[k] || '');
   return { ad_headline: pick('ad_headline'), ad_sub: pick('ad_sub'), ad_cta: pick('ad_cta') || 'Shop now', ad_offer: pick('ad_offer') };
 }
+function saVersions() {
+  const langs = saLangs(), cur = AD_LANGS[S.saVer] && !langs.includes(S.saVer) ? [S.saVer] : [];
+  $('saVer').innerHTML = [['a', 'A'], ['b', 'B'], ...langs.concat(cur).map(l => [l, tr(AD_LANGS[l])])]
+    .map(([v, l]) => `<button type="button" data-v="${v}" class="${v === S.saVer ? 'on' : ''}">${esc(l)}</button>`).join('')
+    + `<select id="saAddLang" aria-label="${esc(tr('Add a language'))}"><option value="">${esc(tr('+ Language'))}</option>${Object.entries(AD_LANGS)
+      .filter(([k]) => !langs.includes(k)).map(([k, l]) => `<option value="${k}">${esc(tr(l))}</option>`).join('')}</select>`;
+}
 function saFill() {
-  const w = saWords(S.saVer), hasB = S.sa.outputs.some(o => (o.slot || '').endsWith('_b'));
+  const v = S.saVer, lang = AD_LANGS[v], w = saWords(v);
+  const has = S.sa.outputs.some(o => (o.slot || '').endsWith('_' + v));
   $('saHead').value = w.ad_headline; $('saSubLine').value = w.ad_sub; $('saCta').value = w.ad_cta; $('saOffer').value = w.ad_offer;
-  for (const b of $('saVer').children) b.classList.toggle('on', b.dataset.v === S.saVer);
-  $('saVerLabel').textContent = '· version ' + S.saVer.toUpperCase();
-  $('saApply').textContent = S.saVer === 'b' && !hasB ? 'Make version B · free' : 'Update this version · free';
-  $('saBNote').innerHTML = S.saVer === 'b' ? (hasB ? '<button type="button" class="linkbtn" id="saDropB">Remove version B</button>'
-    : 'Version B uses the same picture with other words, for an A/B test. Change the headline, then make it.') : '';
+  saVersions();
+  $('saVerLabel').textContent = lang ? '· ' + tr(lang) : '· ' + tr('version') + ' ' + v.toUpperCase();
+  $('saApply').textContent = tr(v === 'b' && !has ? 'Make version B · free' : lang && !has ? 'Lay out this language · free' : 'Update this version · free');
+  $('saTranslate').hidden = !lang; $('saTranslate').disabled = !S.cfg?.review_available;
+  $('saTranslate').title = S.cfg?.review_available ? '' : tr('Needs Claude on this computer. You can type each language yourself.');
+  $('saTranslate').textContent = tr('Translate from version A with Claude') + ` · ${tr('about')} $${S.cfg?.translate_usd ?? 0.05}`;
+  $('saBNote').innerHTML = v === 'b' ? (has ? '<button type="button" class="linkbtn" id="saDropB">Remove version B</button>'
+    : 'Version B uses the same picture with other words, for an A/B test. Change the headline, then make it.')
+    : lang ? (has ? `<button type="button" class="linkbtn" id="saDropLang">${esc(tr('Remove this language'))}</button>`
+      : esc(tr('Type the words in this language, or translate them, read them, then lay them out. Laying out is free.'))) : '';
 }
 function renderAds() {
   const r = S.sa, f = r.fields;
@@ -1013,12 +1031,12 @@ function renderAds() {
   const reel = r.outputs.find(o => o.reel || /\.mp4$/i.test(o.url));
   $('saReelLink').innerHTML = reel ? `<a class="linkbtn" href="${esc(reel.url)}" target="_blank" rel="noopener">${esc(reel.label)}</a>` : '';
   const row = (v, title) => {
-    const ads = SA_FMT.map(([k, label]) => [r.outputs.find(o => o.slot === (v === 'a' ? k : k + '_b')), label, k]).filter(x => x[0]);
+    const ads = SA_FMT.map(([k, label]) => [r.outputs.find(o => o.slot === (v === 'a' ? k : k + '_' + v)), label, k]).filter(x => x[0]);
     if (!ads.length) return '';
     return `<section class="sa-row"><h4>${esc(title)}</h4><div class="sa-imgs">${ads.map(([o, label, k]) => `<figure class="sa-ad"><a href="${esc(o.url)}" target="_blank" rel="noopener"><img src="${esc(o.url)}" alt=""></a>
       <figcaption>${esc(label)}${(((f._layout || {})[v] || {})[k]) ? ' · arranged by hand' : ''}</figcaption><button type="button" class="btn ghost lay-open" data-fmt="${k}" data-v="${v}">Arrange</button><ul>${(o.checks || []).filter(c => c.level === 'warn').map(c => `<li class="w">${esc(c.text)}</li>`).join('') || '<li>All checks passed.</li>'}</ul></figure>`).join('')}</div></section>`;
   };
-  $('saSets').innerHTML = row('a', 'Version A') + row('b', 'Version B');
+  $('saSets').innerHTML = row('a', 'Version A') + row('b', 'Version B') + saLangs().map(l => row(l, tr(AD_LANGS[l]))).join('');
   const cur = '_scene' in f ? f._scene : f.scene_photo;
   const tiles = [`<button type="button" data-scene="" class="${!cur ? 'on' : ''}" title="Product on your brand colour">Product only</button>`]
     .concat(S.saScenes.map(x => `<button type="button" data-scene="${esc(x.asset)}" class="${x.asset === cur ? 'on' : ''}"><img src="${esc(x.url)}" alt=""></button>`));
@@ -1035,15 +1053,38 @@ async function saPost(body) {
   try { S.sa = await post(`/api/runs/${S.sa.id}/social`, body); renderAds(); saFill(); } catch (x) { saErr(x.message); }
   saBusy(false);
 }
-$('saVer').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) { S.saVer = b.dataset.v; saFill(); } });
+$('saVer').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) { S.saVer = b.dataset.v; saErr(''); saFill(); } });
+$('saVer').addEventListener('change', e => { if (e.target.id === 'saAddLang' && e.target.value) { S.saVer = e.target.value; saErr(''); saFill(); $('saHead').focus(); } });
+const saTyped = () => ({ ad_headline: $('saHead').value.trim(), ad_sub: $('saSubLine').value.trim(), ad_cta: $('saCta').value.trim(), ad_offer: $('saOffer').value.trim() });
 $('saApply').onclick = async () => {
-  const b = $('saApply'), t = b.textContent; b.textContent = 'Updating…';
-  await saPost({ version: S.saVer, changes: { ad_headline: $('saHead').value.trim(), ad_sub: $('saSubLine').value.trim(), ad_cta: $('saCta').value, ad_offer: $('saOffer').value.trim() } });
-  if (b.textContent === 'Updating…') b.textContent = t;
+  const b = $('saApply'), t = b.textContent; b.textContent = tr('Updating…');
+  if (AD_LANGS[S.saVer]) {
+    if (!S.saBusy) {
+      saErr(''); saBusy(true);
+      try { S.sa = await api(`/api/runs/${S.sa.id}/social/lang/${S.saVer}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(saTyped()) }); renderAds(); saFill(); }
+      catch (x) { saErr(x.message); }
+      saBusy(false);
+    }
+  } else await saPost({ version: S.saVer, changes: saTyped() });
+  if (b.textContent === tr('Updating…')) b.textContent = t;
+};
+// Claude writes a suggestion (asked first, with its price); nothing is laid out until someone has read it
+$('saTranslate').onclick = async () => {
+  const v = S.saVer, usd = S.cfg?.translate_usd ?? 0.05;
+  if (!AD_LANGS[v] || S.saBusy) return;
+  if (!confirm(tr('Translate version A into') + ' ' + tr(AD_LANGS[v]) + ` ${tr('with Claude')}? ${tr('About')} $${usd} (${tr('an estimate')}). ${tr('You read and can change every line before it is laid out.')}`)) return;
+  saErr(''); saBusy(true); const b = $('saTranslate'); b.textContent = tr('Translating…');
+  try {
+    const r = await post(`/api/runs/${S.sa.id}/social/translate`, { langs: [v] }), w = r.words[v];
+    $('saHead').value = w.ad_headline; $('saSubLine').value = w.ad_sub; $('saCta').value = w.ad_cta; $('saOffer').value = w.ad_offer;
+    $('saBNote').textContent = tr('Read the translation and change anything, then lay it out.');
+  } catch (x) { saErr(x.message); }
+  saBusy(false); b.textContent = tr('Translate from version A with Claude') + ` · ${tr('about')} $${usd}`;
+  $('saTranslate').hidden = false;
 };
 $('saBNote').addEventListener('click', async e => {
-  if (e.target.id !== 'saDropB') return;
-  S.sa = await api(`/api/runs/${S.sa.id}/social/b`, { method: 'DELETE' }); S.saVer = 'a'; renderAds(); saFill();
+  if (e.target.id === 'saDropB') { S.sa = await api(`/api/runs/${S.sa.id}/social/b`, { method: 'DELETE' }); S.saVer = 'a'; renderAds(); saFill(); }
+  if (e.target.id === 'saDropLang') { S.sa = await api(`/api/runs/${S.sa.id}/social/lang/${S.saVer}`, { method: 'DELETE' }); S.saVer = 'a'; renderAds(); saFill(); }
 });
 $('saBg').addEventListener('click', e => { const b = e.target.closest('[data-scene]'); if (b) saPost({ version: 'a', scene: b.dataset.scene }); });
 $('saUpload').addEventListener('change', async e => {
@@ -1062,7 +1103,8 @@ $('saClose').onclick = () => { $('saDlg').close(); refreshRuns(); };
 const LY = { adj: {}, info: null, busy: false, again: false, mode: 'words' };
 $('saSets').addEventListener('click', e => { const b = e.target.closest('.lay-open'); if (b) openLayout(b.dataset.fmt, b.dataset.v); });
 function openLayout(fmt, v) {
-  Object.assign(LY, { kind: 'social', fmt, v, adj: JSON.parse(JSON.stringify(((S.sa.fields._layout || {})[v] || {})[fmt] || {})), info: null, mode: 'words' });
+  const lay = S.sa.fields._layout || {}, own = lay[v] || (AD_LANGS[v] ? lay.a : null) || {};   // a language follows A's hand layout
+  Object.assign(LY, { kind: 'social', fmt, v, adj: JSON.parse(JSON.stringify(own[fmt] || {})), info: null, mode: 'words' });
   $('laySub').textContent = `${(SA_FMT.find(x => x[0] === fmt) || [])[1] || fmt} · version ${v.toUpperCase()}`;
   layOpen();
 }
@@ -1864,6 +1906,8 @@ async function loadKit() {
   $('kPeopleNotes').value = b.people_notes || '';
   $('kLook').value = b.scene_look || ''; $('kLook').placeholder = b.default_look || '';
   $('kPron').value = b.pronunciations || '';
+  $('kGuideColors').value = b.guide_colors || ''; $('kGuideBanned').value = b.guide_banned || ''; $('kGuideRequired').value = b.guide_required || '';
+  $('kGuideLogoMin').value = b.guide_logo_min || ''; $('kGuideLogoClear').value = b.guide_logo_clear || '';
   $('kPeoplePrompt').textContent = b.people_prompt ? 'Added to scene prompts: ' + b.people_prompt : '';
   $('kReview').checked = !!b.auto_review; $('kReview').disabled = !b.review_available;
   $('kReviewNote').textContent = b.review_available ? '' : 'Needs Claude on this computer: run "ant auth login" (or set ANTHROPIC_API_KEY) and restart the studio. Until then, the checks show as a checklist when you pick a picture.';
@@ -1890,7 +1934,9 @@ $('kSave').onclick = async () => {
       primary: $('kPrimary').value, accent: $('kAccent').value, logo: S.kitLogo || '',
       font_display: S.kitFont.display, font_text: S.kitFont.text, listing_paper: $('kPaper').value, listing_ink: $('kInk').value,
       people_gender: $('kGender').value, people_age: $('kAge').value, people_style: $('kStyle').value,
-      people_notes: $('kPeopleNotes').value.trim(), scene_look: $('kLook').value.trim(), pronunciations: $('kPron').value.trim(), auto_review: $('kReview').checked }) });
+      people_notes: $('kPeopleNotes').value.trim(), scene_look: $('kLook').value.trim(), pronunciations: $('kPron').value.trim(), auto_review: $('kReview').checked,
+      guide_colors: $('kGuideColors').value.trim(), guide_banned: $('kGuideBanned').value.trim(), guide_required: $('kGuideRequired').value.trim(),
+      guide_logo_min: Number($('kGuideLogoMin').value) || 0, guide_logo_clear: Number($('kGuideLogoClear').value) || 0 }) });
     S.brand = b; renderPeople(); renderBrandSwitches();
     $('kit').close();
   } catch (x) { $('kLogoName').textContent = x.message; }

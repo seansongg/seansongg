@@ -2069,3 +2069,95 @@ def test_a_pin_is_placed_on_the_whole_picture_in_the_studio_as_on_the_client_lin
     assert rule and "object-fit:contain" in rule.group(1) and "aspect-ratio:auto" in rule.group(1)
     style = (st / "review.html").read_text().split("</style>")[0]
     assert "figure img{width:100%" in style and "object-fit:cover" not in style      # the client sees it whole
+
+
+def test_korean_and_japanese_ad_copy_is_drawn_with_letters_not_boxes(tmp_path, monkeypatch):
+    """The bundled ad fonts are Latin only: Korean copy drew as "NO GLYPH" boxes while every check passed
+    (2026-12-10). A face missing letters gives way to a system font for the script, Japanese and Chinese break
+    between characters, and with no such font at all the ad is flagged instead of passing."""
+    from PIL import Image, ImageDraw
+    from app import listing, social, voice
+    if voice.caption_font("아침", None, "ko")[0] is None or voice.caption_font("朝", None, "ja")[0] is None:
+        pytest.skip("no Korean or Japanese font on this computer")
+    prod = tmp_path / "p.png"
+    im = Image.new("RGB", (600, 600), (246, 246, 244))
+    ImageDraw.Draw(im).rectangle((220, 180, 380, 420), fill=(30, 110, 110))
+    im.save(prod)
+    st = listing.Style({}, None, {})
+    for text, sub in (("아침을 천천히", "따뜻함이 오래 가요"), ("朝をゆっくり、温かさが長く続くマグカップ", "手作りの釉薬")):
+        img, checks = social.compose("feed_4x5", None, prod, st, text, sub, "", "")
+        assert all(voice.covers(st.faces[k], text + sub) for k in ("serif", "text")), st.faces
+        assert any("letters; the words use" in c["text"] for c in checks)
+        assert not any(c["level"] == "warn" and "boxes" in c["text"] for c in checks)
+    # Japanese without spaces still breaks into lines that fit
+    d = ImageDraw.Draw(Image.new("RGB", (10, 10)))
+    st.start("朝をゆっくり、温かさが長く続くマグカップ")
+    f = st.font("serif", 80)
+    lines = listing._wrap(d, "朝をゆっくり、温かさが長く続くマグカップ", f, 600)
+    assert len(lines) > 1 and all(d.textlength(l, font=f) <= 600 for l in lines)
+    assert not any(l.startswith(("、", "。")) for l in lines)                    # no line starts with a comma
+    assert st.faces["serif"] != listing.FACES["serif"]
+    st.start("Slow mornings")                                                    # back to the brand font for Latin
+    assert st.faces == listing.Style({}, None, {}).faces
+    # a Korean ad with no button text gets a Korean button, not "Shop now"
+    from app import recipes
+    assert recipes._ad_words({"ad_headline": "아침을 천천히", "ad_sub": "따뜻함이 오래 가요"}, "a")["ad_cta"] == "지금 구매"
+    assert recipes._ad_words({"ad_headline": "Slow mornings"}, "a")["ad_cta"] == "Shop now"
+    # no font with the letters: flagged, never a silent pass
+    monkeypatch.setattr(voice, "caption_font", lambda *a, **k: (None, "No font with Korean letters on this computer: captions would show empty boxes, so only the SRT file is made."))
+    _, checks = social.compose("feed_4x5", None, prod, listing.Style({}, None, {}), "아침을 천천히", "", "", "")
+    assert any(c["level"] == "warn" and "empty boxes" in c["text"] for c in checks)
+
+
+def test_an_ad_set_in_other_languages_and_the_brand_guide(client, photos, monkeypatch):
+    """One ad set in several markets: a language version is its own words (typed, or a translation someone has
+    read), laid out free in all three sizes with the right button text, signed off with the rest. Every ad is
+    checked against the brand's guide: do-not-use words, a required line, the palette, the logo's size."""
+    from app import recipes, translate
+    run = _social(client, photos, scene_photo=photos["scene"]["id"])
+    rid = run["id"]
+    # translation: Claude is asked only through the page's confirm; here it is replaced
+    calls = []
+    def fake(words, langs, brand_name="", product_name="", avoid=None):
+        calls.append((langs, avoid))
+        return {l: {"ad_headline": {"ja": "車の鍵を安全に", "es": "Tu llave, a salvo"}[l], "ad_sub": "x", "ad_cta": "", "ad_offer": ""} for l in langs}
+    monkeypatch.setattr(translate, "translate", fake)
+    monkeypatch.setattr(recipes.translate, "translate", fake)
+    t = client.post(f"/api/runs/{rid}/social/translate", json={"langs": ["ja", "es"]}).json()
+    assert set(t["words"]) == {"ja", "es"} and t["usd"] > 0
+    assert recipes.get_run(rid)["outputs"] == run["outputs"] or len([o for o in recipes.get_run(rid)["outputs"] if o.get("slot")]) == 3  # nothing saved yet
+    r = client.put(f"/api/runs/{rid}/social/lang/ja", json={"ad_headline": "車の鍵を安全に", "ad_sub": "二重のシールド"})
+    assert r.status_code == 200, r.text
+    outs = [o for o in r.json()["outputs"] if (o.get("slot") or "").endswith("_ja")]
+    assert [o["slot"] for o in outs] == ["feed_1x1_ja", "feed_4x5_ja", "story_9x16_ja"]
+    assert all(o["label"].endswith("· Japanese") for o in outs)
+    assert any("Japanese letters" in c["text"] or "reads English" in c["text"] for c in outs[0]["checks"])
+    assert recipes._ad_words(r.json()["fields"], "ja")["ad_cta"] == "今すぐ購入"       # not "Shop now" on a Japanese ad
+    assert client.put(f"/api/runs/{rid}/social/lang/xx", json={"ad_headline": "x"}).status_code == 400
+    assert client.put(f"/api/runs/{rid}/social/lang/es", json={"ad_headline": ""}).status_code == 400
+    # the layout editor works on a language version too
+    p = client.post(f"/api/runs/{rid}/social/preview", json={"version": "ja", "fmt": "feed_4x5", "adj": {}})
+    assert p.status_code == 200, p.text
+    # signed off with the rest
+    a = client.get(f"/api/runs/{rid}/approval").json()
+    assert {"feed_1x1_ja", "story_9x16_ja"} <= {o["slot"] for o in a["outputs"]}
+    d = client.delete(f"/api/runs/{rid}/social/lang/ja").json()
+    assert not any((o.get("slot") or "").endswith("_ja") for o in d["outputs"])
+    # the brand guide
+    kit = client.get("/api/brand").json()
+    client.put("/api/brand", json={"guide_banned": "cheapest\nsafely", "guide_required": "Free returns",
+                                   "guide_colors": "#000000, #ffffff", "guide_logo_min": 20})
+    r = client.post(f"/api/runs/{rid}/social/preview", json={"version": "a", "fmt": "feed_4x5", "adj": {}}).json()
+    texts = [c["text"] for c in r["checks"] if c["level"] == "warn"]
+    assert any("“safely” is on the brand's do-not-use list" in x for x in texts)
+    assert any("must say “Free returns”" in x for x in texts)
+    assert any("isn't in the brand palette" in x for x in texts)
+    from app import social, listing
+    g = social.guide({"guide_logo_min": 20, "guide_logo_clear": 5})
+    st = listing.Style({}, None, {})
+    info = {"size": [1000, 1000], "parts": {"logo": [450, 100, 550, 140], "text": [300, 150, 700, 300]}}
+    got = [c["text"] for c in social.guide_checks(g, ["Hello"], st, info)]
+    assert any("logo is 10% of the width" in x for x in got) and any("clear space" in x for x in got)
+    assert social.guide_checks(social.guide({}), ["cheapest"], st, info) == []          # no guide, no checks
+    client.put("/api/brand", json={"guide_banned": "", "guide_required": "", "guide_colors": "", "guide_logo_min": 0})
+    assert kit is not None

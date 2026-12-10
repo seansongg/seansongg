@@ -722,8 +722,10 @@
         <div class="seg" id="saVer"><button type="button" data-v="a" class="on">A</button><button type="button" data-v="b">B</button></div>
         <label>Headline<input id="saHead" maxlength="120"></label>
         <label>Line under the headline<input id="saSubLine" maxlength="160"></label>
-        <label>Button<select id="saCta"><option>Shop now</option><option>Learn more</option><option>Get yours</option><option>See how it works</option><option>Order now</option></select></label>
+        <label>Button<input id="saCta" maxlength="40" list="saCtaList"></label>
+        <datalist id="saCtaList"><option>Shop now</option><option>Learn more</option><option>Get yours</option><option>See how it works</option><option>Order now</option><option>지금 구매</option><option>자세히 보기</option></datalist>
         <label>Offer badge<input id="saOffer" maxlength="40"></label>
+        <button type="button" class="btn ghost" id="saTranslate" hidden>Translate from version A with Claude</button>
         <button type="button" class="btn" id="saApply">Update this version · free</button>
         <p class="sub" id="saBNote"></p>
         <h3>Background</h3>
@@ -836,6 +838,16 @@
     <div class="row two">
       <label>Background <input type="color" id="kPaper"></label>
       <label>Text colour <input type="color" id="kInk"></label>
+    </div>
+
+    <h3 class="kit-h">Brand guide</h3>
+    <p class="sub">Every ad is checked against these before sign-off; a batch ad that breaks one is held back. All optional.</p>
+    <label>Palette <small>(the colours text and backgrounds may use)</small><input id="kGuideColors" maxlength="300" placeholder="#1f2123 #f6f6f4 #c9a24b"></label>
+    <label>Words never to use <small>(one per line)</small><textarea id="kGuideBanned" rows="2" maxlength="1000" placeholder="cheapest&#10;guaranteed"></textarea></label>
+    <label>A line every ad must carry <small>(optional)</small><input id="kGuideRequired" maxlength="80" placeholder="e.g. Free returns"></label>
+    <div class="row three">
+      <label>Smallest logo <small>(% of width)</small><input type="number" id="kGuideLogoMin" min="0" max="50" step="1" placeholder="0"></label>
+      <label>Logo clear space <small>(% of width)</small><input type="number" id="kGuideLogoClear" min="0" max="50" step="1" placeholder="0"></label>
     </div>
 
     <h3 class="kit-h">Look and people in generated scenes</h3>
