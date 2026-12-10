@@ -25,7 +25,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import approvals, assets, mosaic, boards, canvas, timeline, direction, structure, voices, motion_stats, reframe, router, voice, checks, finishing, lessons, listing, media, metrics, mixing, products, recipes, regions, store, worker
-from . import review as picreview, translate, auth, budget, egress
+from . import review as picreview, translate, auth, budget, egress, speechcheck
 from .config import BRAND, DATA, INPUTS, MEASURED_CREDITS, OUTPUTS, ROOT, RUNWAY, TASKS
 from .providers import PROVIDERS, pick
 
@@ -439,6 +439,12 @@ def route_preview(prompt: str = "", image: bool = True, duration: int = 5, ratio
         raise HTTPException(400, str(e)) from e
 
 
+@app.get("/api/speech/preflight")
+def speech_preflight(prompt: str = "", seconds: float = 8, audio: bool = True):
+    """Before a take is paid for: what in its quoted lines is likely to come out wrong (free, nothing is sent)."""
+    return {"warnings": speechcheck.preflight(prompt, seconds, audio)}
+
+
 @app.post("/api/generate")
 async def generate(req: GenReq):
     task = "image_to_video" if req.image else "text_to_video"
@@ -475,7 +481,8 @@ async def generate(req: GenReq):
         inputs = {"image": a["path"], "character_url": a["url"], "character_type": "image", "asset": a["id"]}
     est = prov.estimate(task, params, inputs)
     if req.quote:
-        return {"credits": _times(est.credits, req.takes), "usd": _times(est.usd, req.takes), "provider": prov.name, "note": est.note}
+        return {"credits": _times(est.credits, req.takes), "usd": _times(est.usd, req.takes), "provider": prov.name, "note": est.note,
+                "speech": speechcheck.preflight(text, duration, bool(audio))}
     first = _launch(req.takes, task_type=task, provider=prov.id, model=prov.model, params=params, inputs=inputs,
                     est_seconds=est.seconds, est_credits=est.credits, est_usd=est.usd,
                     project_code=req.project_code or None)
@@ -1542,7 +1549,8 @@ async def make_audio(req: AudioReq):
             params["duration"] = 30
     est = prov.estimate(req.kind, params, {})
     if req.quote:
-        return {"credits": _times(est.credits, req.takes), "usd": _times(est.usd, req.takes), "provider": prov.name, "note": est.note}
+        return {"credits": _times(est.credits, req.takes), "usd": _times(est.usd, req.takes), "provider": prov.name, "note": est.note,
+                "speech": speechcheck.preflight(text, duration, bool(audio))}
     return _launch(req.takes, task_type=req.kind, provider=prov.id, model=prov.model, params=params, inputs={},
                    est_seconds=est.seconds, est_credits=est.credits, est_usd=est.usd, project_code=req.project_code or None)
 

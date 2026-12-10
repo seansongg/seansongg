@@ -2506,3 +2506,39 @@ def test_a_script_word_said_wrongly_is_flagged_but_a_misheard_name_is_not():
     assert r["verdict"] == "warn" and r["unclear"] == ["싼슴하겠습니다 ≠ 쌀쌀하겠습니다"]
     assert sc.compare("안녕하세요, 아우름 날씨입니다.", "안녕하세요 아우룸 날씨입니다")["verdict"] == "ok"
     assert sc.compare("Good morning, here is the weather.", "Good morning here is the whether")["verdict"] == "ok"
+
+
+def test_a_risky_line_is_flagged_before_the_take_is_paid_for(client):
+    """Two Veo takes (180 credits) came out wrong before anything could check them: invented syllables mid-line, then
+    "맑고" said haltingly and "쌀쌀" as "싼슴" (2026-12-10). Before paying, the price line now names the risky words;
+    the prompt sent always says "only these words"; and a stalled word is flagged after the take."""
+    from app import speechcheck as sc
+    from app.providers import PROVIDERS
+    take2 = 'She says: "안녕하세요, 오늘의 날씨입니다. 내일은 전국이 맑고, 아침에는 쌀쌀하겠습니다."'
+    w = sc.preflight(take2, 8)
+    assert any("맑고" in x for x in w) and any("쌀쌀하겠습니다" in x for x in w)
+    assert sc.preflight('She says: "안녕하세요, 오늘의 날씨입니다."', 4) == []          # take 1's plain line is fine
+    assert sc.preflight(take2, 8, audio=False) == []
+    assert any("syllables" in x for x in sc.preflight('She says: "' + "가나다라마바사아자차" * 5 + '"', 4))
+    assert any("Hangul" in x for x in sc.preflight('He says: "오늘 3시에 AI 수업이 있어요."', 8))
+    r = client.get("/api/speech/preflight", params={"prompt": take2, "seconds": 8}).json()
+    assert len(r["warnings"]) == 2
+    # the prompt sent to the model says "only these words" when it quotes speech with sound, and fits the limit
+    job = {"params": {"prompt": take2, "duration": 8, "ratio": "1280:720", "audio": True}}
+    sent = PROVIDERS["veo_fast"].body(job, None)["promptText"]
+    assert sent.endswith(sc.GUARD) and "맑고" in sent
+    long = {"params": {**job["params"], "prompt": take2 + " Calm studio." * 90}}
+    assert len(PROVIDERS["veo_fast"].body(long, None)["promptText"]) <= 1000
+    assert sc.GUARD not in PROVIDERS["veo_fast"].body({"params": {**job["params"], "audio": False}}, None)["promptText"]
+    # after the take: 맑고 at 0.32 s a syllable with a silence inside is a stall; a comma's pause at a word's edge isn't
+    words = [[(0.0, 0.5, "안녕하세요"), (0.5, 1.1, "오늘의"), (1.1, 1.76, "날씨입니다.")],
+             [(2.34, 2.86, "내일은"), (2.86, 3.42, "전국이"), (3.42, 4.06, "맑고"), (4.06, 4.88, "아침에는"), (4.88, 5.8, "끝.")]]
+    loud = [-20.0] * 300
+    for i in range(int(3.70 / .02), int(3.84 / .02)):
+        loud[i] = -55.0
+    assert sc.halting(words, loud) == ["맑고"]
+    loud = [-20.0] * 300
+    for i in range(int(3.44 / .02), int(3.80 / .02)):                                  # the pause sits at the edge
+        loud[i] = -55.0
+    assert sc.halting(words, loud) == []
+    assert sc.compare("내일은 맑고", "내일은 맑고", ["맑고"])["verdict"] == "warn"

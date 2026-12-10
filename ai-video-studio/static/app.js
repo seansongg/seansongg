@@ -120,17 +120,29 @@ async function genEstimate() {
       const r = await api('/api/route?' + q), o = r.pick, alt = $('genCompare').checked ? r.runner_up : null;
       const n = Number($('genTakes').value), cr = o.credits * n + (alt ? alt.credits : 0);
       $('genEstimate').innerHTML = `<b>~${Math.round(cr)} credits</b> · ${esc(o.name)} · ${o.seconds} s${alt ? ` <span>+ 1 take on ${esc(alt.name)}</span>` : ''}<br>${whyList(r.why_parts)}`;
+      speechWarn(o.seconds, o.audio);
     } catch (x) { $('genEstimate').textContent = x.message; }
     return;
   }
   try {
     const e = await api(`/api/estimate?task_type=${task}&provider=${encodeURIComponent($('genProvider').value)}&duration=${$('genDuration').value}&audio=${$('genAudio').checked}`);
     $('genEstimate').innerHTML = `<b>${e.usd == null ? '–' : '$' + e.usd.toFixed(2)}</b> · ${esc($('genDuration').value)} s on ${esc(e.provider_name)}${e.credits ? ` · ${Math.round(e.credits)} credits` : ''}<br>${esc(e.note)}`;
+    speechWarn(Number($('genDuration').value), $('genAudio').checked);
   } catch (x) { $('genEstimate').textContent = x.message; }
+}
+// before a take is paid for: what in its quoted lines tends to come out wrong (Veo said 맑고 haltingly and 쌀쌀 as 싼슴)
+async function speechWarn(seconds, audio) {
+  const prompt = $('genPrompt').value.trim();
+  if (!audio || !/["“”「『]/.test(prompt)) return;
+  try {
+    const r = await api('/api/speech/preflight?' + new URLSearchParams({ prompt, seconds, audio }));
+    if (r.warnings.length) $('genEstimate').insertAdjacentHTML('beforeend',
+      `<br><span class="w">${esc(tr('Before you spend: the line may come out wrong.'))}</span> ` + r.warnings.map(w => `<span>${esc(tr(w))}</span>`).join(' '));
+  } catch {}
 }
 for (const id of ['genProvider']) $(id).addEventListener('change', genOptions);
 for (const id of ['genDuration', 'genAudio', 'genRatio', 'genPriority', 'genCompare', 'genTakes']) $(id).addEventListener('change', genEstimate);
-let genT; $('genPrompt').addEventListener('input', () => { clearTimeout(genT); if (genAuto()) genT = setTimeout(genEstimate, 500); });
+let genT; $('genPrompt').addEventListener('input', () => { clearTimeout(genT); genT = setTimeout(genEstimate, 500); });
 $('genImage').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;
   $('genImgLabel').textContent = 'Uploading…';
@@ -1803,7 +1815,8 @@ function showMonitor() {
     : `<span class="w">${esc(tr('Speech check: listen before using it.'))} ${esc(tr('Heard'))}: “${esc(sc.heard)}”`
       + (sc.extra.length ? ` · ${esc(tr('not in the script'))}: ${esc(sc.extra.join(', '))}` : '')
       + (sc.missing.length ? ` · ${esc(tr('missing'))}: ${esc(sc.missing.join(', '))}` : '')
-      + ((sc.unclear || []).length ? ` · ${esc(tr('unclear'))}: ${esc(sc.unclear.join(', '))}` : '') + '</span>');
+      + ((sc.unclear || []).length ? ` · ${esc(tr('unclear'))}: ${esc(sc.unclear.join(', '))}` : '')
+      + ((sc.slow || []).length ? ` · ${esc(tr('stalls'))}: ${esc(sc.slow.join(', '))}` : '') + '</span>');
   if (aud && j.status === 'succeeded') links.push(`<a href="${esc(outUrl(j))}" download>Download audio</a>`, 'Use it on a clip: open the clip, then Sound → Mix.');
   $('monLinks').innerHTML = links.join(' · ');
   renderMotion(j);

@@ -34,6 +34,17 @@ def _aspect(r: str) -> float | None:
         return None
 
 
+
+def spoken(p: dict, limit: int = 1000) -> str:
+    """The prompt as sent: with sound and quoted speech, "say only these words" is added (see speechcheck), and kept
+    within the limit by shortening the prompt, never the added line."""
+    from .. import speechcheck
+    text = p["prompt"]
+    out = speechcheck.guard(text, bool(p.get("audio")))
+    if out == text or len(out) <= limit:
+        return out[:limit]
+    return speechcheck.guard(text[:limit - len(speechcheck.GUARD) - 1].rstrip(), True)
+
 class _Gen(RunwayProvider):
     """Shared submit for prompt (+ optional first frame) generation."""
     durations: list[int] = []
@@ -69,7 +80,7 @@ class _Gen(RunwayProvider):
 
     def body(self, job: dict, image_uri: str | None) -> dict:
         p = job["params"]
-        b = {"model": self.model, "promptText": p["prompt"][:1000], "duration": int(p["duration"]),
+        b = {"model": self.model, "promptText": spoken(p), "duration": int(p["duration"]),
              "ratio": p["ratio"]}
         if image_uri:
             b["promptImage"] = image_uri
@@ -179,7 +190,7 @@ class Kling4VideoProvider(_Gen):
 
     def body(self, job, image_uri):
         p = job["params"]
-        return {"model": self.model, "promptText": p["prompt"][:1000], "duration": int(p["duration"]),
+        return {"model": self.model, "promptText": spoken(p), "duration": int(p["duration"]),
                 "ratio": "auto_720p", "promptImage": image_uri}
 
 
