@@ -35,10 +35,25 @@ def seconds(video: Path) -> float:
 
 # ---------------------------------------------------------------- silences
 
-def silences(video: Path, gap: float, noise_db: float = NOISE_DB) -> list[tuple[float, float]]:
-    """The quiet stretches at least gap seconds long, from ffmpeg's silencedetect."""
+def quiet_level(video: Path) -> float:
+    """The level below which this recording is silent, in dB: between its own background noise and its voice. A
+    fixed -35 dB would cut away the speech of a recording made quietly (a low mic gain puts a voice near -40)."""
+    x = _pcm(video)
+    n = 800                                                # 50 ms frames
+    if x.size < n * 10:
+        return NOISE_DB
+    rms = np.sqrt((x[: x.size // n * n].reshape(-1, n) ** 2).mean(1))
+    db = 20 * np.log10(np.maximum(rms, 1e-6))
+    floor, voice = float(np.percentile(db, 10)), float(np.percentile(db, 90))
+    return float(min(-30.0, max(-60.0, floor + 0.4 * (voice - floor))))
+
+
+def silences(video: Path, gap: float, noise_db: float | None = None) -> list[tuple[float, float]]:
+    """The quiet stretches at least gap seconds long, from ffmpeg's silencedetect, quiet meaning below this
+    recording's own silence level (quiet_level) unless one is given."""
+    noise_db = quiet_level(video) if noise_db is None else noise_db
     r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(video), "-af",
-                        f"silencedetect=noise={noise_db}dB:d={gap}", "-f", "null", "-"],
+                        f"silencedetect=noise={noise_db:.1f}dB:d={gap}", "-f", "null", "-"],
                        capture_output=True, text=True, timeout=1800)
     starts = [float(x) for x in re.findall(r"silence_start: (-?[\d.]+)", r.stderr)]
     ends = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", r.stderr)]
@@ -123,10 +138,13 @@ def remap(segs: list[dict], parts: list[tuple[float, float]]) -> list[dict]:
     """A transcript of the original moved onto the cut video: words that were cut go, the rest get their new times.
     The recording is recognised once, before cutting, instead of twice."""
     inside = lambda t: any(a - 0.01 <= t <= b + 0.01 for a, b in parts)
+    # a word is kept when any of it is kept: Whisper starts a sentence's first word early, inside the silence
+    # before it, and judging by the word's middle dropped that "I" from the captions (2026-12-10)
+    overlaps = lambda ws, we: any(ws < b and we > a for a, b in parts)
     out = []
     for s in segs:
         words = [(map_time(ws, parts), map_time(we, parts), w) for ws, we, w in s.get("words") or []
-                 if inside((ws + we) / 2) and re.sub(r"[^\w]", "", w.lower()) not in FILLERS]
+                 if overlaps(ws, we) and re.sub(r"[^\w]", "", w.lower()) not in FILLERS]
         if s.get("words") and not words:
             continue
         if not s.get("words") and not inside((s["start"] + s["end"]) / 2):
@@ -412,3 +430,83 @@ def short(video: Path, start: float, length: float, out: Path, fit: str = "crop"
     if r.returncode:
         raise RuntimeError("Making the Short failed: " + r.stderr[-300:])
     return length
+
+
+# ---------------------------------------------------------------- highlights for Shorts
+
+HIGHLIGHTS = 3
+SNAP = 3.0          # a Short starts and ends on a sentence's edge within this many seconds of the best window
+
+
+def _energy(video: Path, hop: float = 0.5) -> np.ndarray:
+    """Loudness of each half second of the sound (RMS)."""
+    x = _pcm(video)
+    n = int(16000 * hop)
+    if x.size < n:
+        return np.zeros(1)
+    x = x[: x.size // n * n].reshape(-1, n)
+    return np.sqrt((x ** 2).mean(1))
+
+
+def _sentences(segs: list[dict] | None) -> list[tuple[float, float, str]]:
+    """Sentences with their times, from the words (or the segments when there are no word times)."""
+    out = []
+    for s in segs or []:
+        words = s.get("words") or []
+        if not words:
+            out.append((s["start"], s["end"], s["text"]))
+            continue
+        cur = []
+        for w in words:
+            cur.append(w)
+            if re.search(r"[.?!。？！]\s*$", w[2]):
+                out.append((cur[0][0], cur[-1][1], "".join(x[2] for x in cur).strip()))
+                cur = []
+        if cur:
+            out.append((cur[0][0], cur[-1][1], "".join(x[2] for x in cur).strip()))
+    return out
+
+
+def highlights(video: Path, segs: list[dict] | None, length: float = 30.0, count: int = HIGHLIGHTS) -> list[dict]:
+    """The best moments for Shorts: windows of about `length` seconds where the voice is most lively (louder than
+    the video's own usual level, with more peaks), the most is said, and there are questions or exclamations.
+    Each starts at a sentence's start and ends at a sentence's end when a sentence edge is near; the picks never
+    overlap. Returns [{start, end, score, why, first}]."""
+    total = seconds(video)
+    length = max(10.0, min(length, SHORT_MAX))
+    if total < length + 5:
+        return []
+    env = _energy(video)
+    hop = total / max(1, len(env))
+    base = float(np.median(env[env > 0])) if (env > 0).any() else 0.0
+    high = float(np.percentile(env, 75)) if env.size else 0.0
+    sents = _sentences(segs)
+    rate = sum(len(t.split()) for _, _, t in sents) / total if sents else 0.0
+    cands = []
+    for t0 in np.arange(0.0, total - length + 0.01, 1.0):
+        t1 = t0 + length
+        e = env[int(t0 / hop): max(int(t0 / hop) + 1, int(t1 / hop))]
+        lively = min(2.0, float(e.mean()) / base) / 2 if base else 0.0
+        peaks = float((e > high).mean()) if e.size else 0.0
+        inside = [x for x in sents if x[0] >= t0 and x[1] <= t1]
+        said = (sum(len(x[2].split()) for x in inside) / length / rate / 1.5) if rate else 0.0
+        marks = sum(x[2].count("?") + x[2].count("!") for x in inside)
+        score = 0.35 * lively + 0.25 * peaks + 0.3 * min(1.0, said) + 0.1 * min(1.0, marks / 2)
+        cands.append((score, float(t0), float(t1), lively, said, marks))
+    picks = []
+    for score, t0, t1, lively, said, marks in sorted(cands, reverse=True):
+        if len(picks) >= count:
+            break
+        # snap to sentence edges near the window
+        starts = [a for a, _, _ in sents if abs(a - t0) <= SNAP]
+        a = min(starts, key=lambda x: abs(x - t0)) if starts else t0
+        ends = [b for _, b, _ in sents if a + length - SNAP * 2 <= b <= a + min(SHORT_MAX, length + SNAP)]
+        b = min(ends, key=lambda x: abs(x - (a + length))) if ends else min(total, a + length)
+        if any(a < p["end"] and b > p["start"] for p in picks):
+            continue
+        why = [w for w, on in (("lively voice", lively > 0.6), ("a lot said", said > 0.7),
+                               ("a question or exclamation", marks > 0)) if on] or ["the strongest stretch left"]
+        first = next((x[2] for x in sents if x[0] >= a - 0.05), "")
+        picks.append({"start": round(float(a), 2), "end": round(float(b), 2), "score": round(float(score), 3), "why": why,
+                      "first": " ".join(re.sub(r"[^\w\s'’?!.,-]", "", first).split()[:8])})
+    return sorted(picks, key=lambda p: p["start"])

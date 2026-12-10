@@ -2349,22 +2349,39 @@ async def run_youtube_edit(ctx: Ctx, f: dict) -> None:
             ctx.output(f"Thumbnail {i} (frame at {youtube.stamp(t)})", url(out))
         ctx.done(s, f"{len(frames)} frames picked for sharpness, light and colour" + (f", titled \"{title}\"." if title else "."))
 
+    fit = "fill" if (f.get("short_fit") or "").startswith("Whole") else "crop"
+    secs = float(f.get("short_length") or 30)
+
+    async def make_short(at: float, length: float, name: str) -> tuple[Path, float]:
+        out = d / f"{name}.mp4"
+        got = await asyncio.to_thread(youtube.short, final, at, length, out, fit)
+        if segs and on("burn", False):
+            lines = [(max(0.0, a - at), b - at, t) for a, b, t in youtube.caption_lines(segs) if b > at and a < at + got]
+            font = voice.caption_font(" ".join(t for _, _, t in lines), Path(finishing.font_path()))[0]
+            burned = d / f"{name}_captions.mp4"
+            if lines and font and await asyncio.to_thread(voice.burn, out, lines, burned, youtube.SHORT, font):
+                out = burned
+        return out, got
+
     start = _clock(f.get("short_start"))
     if start is not None:
         s = ctx.step("Short (9:16)")
         at = youtube.map_time(start, parts)               # the time in the original, found in the edited video
-        secs = float(f.get("short_length") or 30)
-        out = d / "short.mp4"
-        got = await asyncio.to_thread(youtube.short, final, at, secs, out,
-                                      "fill" if (f.get("short_fit") or "").startswith("Whole") else "crop")
-        if segs and on("burn", False):
-            lines = [(max(0.0, a - at), b - at, t) for a, b, t in youtube.caption_lines(segs) if b > at and a < at + got]
-            font = voice.caption_font(" ".join(t for _, _, t in lines), Path(finishing.font_path()))[0]
-            burned = d / "short_captions.mp4"
-            if lines and font and await asyncio.to_thread(voice.burn, out, lines, burned, youtube.SHORT, font):
-                out = burned
+        out, got = await make_short(at, secs, "short")
         ctx.output("Short 9:16", url(out))
         ctx.done(s, f"{got:.0f} s from {youtube.stamp(start)} of the original.")
+
+    if on("suggest_shorts"):
+        s = ctx.step("Shorts from the best moments")
+        picks = await asyncio.to_thread(youtube.highlights, final, segs, secs)
+        if not picks:
+            ctx.done(s, f"The video is too short to pick {secs:.0f} s moments from.")
+        else:
+            for k, h in enumerate(picks, 1):
+                out, got = await make_short(h["start"], h["end"] - h["start"], f"short_best_{k}")
+                ctx.output(f"Best moment {k} ({youtube.stamp(h['start'])}–{youtube.stamp(h['start'] + got)})", url(out))
+            ctx.done(s, " | ".join(f"{youtube.stamp(h['start'])}: {', '.join(h['why'])}" + (f" · “{h['first']}”" if h["first"] else "")
+                                   for h in picks))
 
 
 def structure_analyse(video: Path) -> dict:
@@ -3194,6 +3211,7 @@ RECIPES = {
             {"id": "chapters", "type": "checkbox", "label": "Chapters for the description", "default": True},
             {"id": "thumbnails", "type": "checkbox", "label": "Thumbnail candidates", "default": True},
             {"id": "thumb_title", "type": "text", "label": "Thumbnail title (optional)", "placeholder": "How I edit a video in 10 minutes"},
+            {"id": "suggest_shorts", "type": "checkbox", "label": "Shorts from the best moments (3, picked for you)", "default": True},
             {"id": "short_start", "type": "text", "label": "Short: start time in your video (optional)", "placeholder": "1:05"},
             {"id": "short_length", "type": "select", "label": "Short length (seconds)", "options": ["30", "15", "45", "60"]},
             {"id": "short_fit", "type": "select", "label": "Short framing", "options": ["Crop to the middle (a person talking)", "Whole picture on a blurred fill"]},
@@ -3203,8 +3221,8 @@ RECIPES = {
             {"id": "edit", "title": "Edit", "hint": "Silences are cut with a short breath kept on each side.", "fields": ["cut_silence", "gap", "fillers", "zoom_cuts", "level"]},
             {"id": "text", "title": "Captions and chapters", "hint": "Speech recognition runs on this computer (Whisper): free, nothing is uploaded.",
              "fields": ["captions", "cap_lang", "burn", "chapters"]},
-            {"id": "pack", "title": "Thumbnails and Short", "hint": "Three frames from the start, middle and end, sharp and well lit.",
-             "fields": ["thumbnails", "thumb_title", "short_start", "short_length", "short_fit"]},
+            {"id": "pack", "title": "Thumbnails and Shorts", "hint": "Thumbnails: sharp, well-lit frames from the start, middle and end. Shorts: the liveliest moments, starting and ending on a sentence.",
+             "fields": ["thumbnails", "thumb_title", "suggest_shorts", "short_start", "short_length", "short_fit"]},
         ],
         "run": run_youtube_edit,
     },

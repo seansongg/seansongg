@@ -1239,8 +1239,10 @@ def test_storyboard_status_lines_read_in_korean():
              "for a 3 s test on Offline demo (no key), then", "for the full 7.0 s.", "for 4 images on Offline demo (no key)",
              # a YouTube cut's summary
              "12.3 s cut (3 silence(s) of 0.7 s or longer; 2 filler word(s)): 1:08 → 0:55.",
-             "Nothing to cut: no silences of 0.7 s or longer; no filler words.", "812 words."]
-    left = [(e, k) for e, k in zip(texts, _korean(texts)) if k == e or re.search(r"\b(?:the|shot|still|est|take|Take|Demo|credits|test|full|images?|silences?|filler|words|cut)\b", k)]
+             "Nothing to cut: no silences of 0.7 s or longer; no filler words.", "812 words.",
+             "Best moment 2 (1:05–1:35)", "0:42: lively voice, a question or exclamation · “Why does this work?”",
+             "The video is too short to pick 30 s moments from."]
+    left = [(e, k) for e, k in zip(texts, _korean(texts)) if k == e or re.search(r"\b(?:the|shot|still|est|take|Take|Demo|credits|test|full|images?|silences?|filler|words|cut|Best|moment|lively|said)\b", k)]
     assert not left, left
 
 
@@ -1345,12 +1347,13 @@ def test_a_youtube_edit_cuts_silences_and_packages_the_video_locally(client, tmp
     a = assets.register(_talk_video(tmp_path / "talk.mp4", 60))
     f = {"video": a["id"], "cut_silence": True, "gap": "Natural (0.7 s)", "level": True, "captions": True,
          "chapters": True, "thumbnails": True, "thumb_title": "Slow coffee", "short_start": "0:02", "short_length": "15",
-         "short_fit": "Crop to the middle (a person talking)"}
+         "short_fit": "Crop to the middle (a person talking)", "suggest_shorts": True}
     assert client.post("/api/templates/youtube_edit/quote", json={"fields": f}).json()["usd"] == 0
     run = wait_run(client, client.post("/api/templates/youtube_edit/run", json={"fields": f}).json()["id"], 300)
     assert run["status"] == "done", run.get("error")
     out = {o["label"].split(" (")[0]: o["url"] for o in run["outputs"]}
     assert {"Edited video", "Captions", "Chapters", "Thumbnail 1", "Thumbnail 2", "Thumbnail 3", "Short 9:16"} <= set(out), out
+    assert any(k.startswith("Best moment 1") for k in out), out          # Shorts picked from the liveliest moments
     from app.config import DATA
     path = lambda u: DATA / u.removeprefix("/files/")
     assert youtube.seconds(path(out["Edited video"])) < 45                  # 24 s of the 60 were silence

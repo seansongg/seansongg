@@ -1416,3 +1416,52 @@ def test_youtube_jump_cut_zoom_frames_every_other_stretch_closer(tmp_path):
     assert abs(frame(plain, 1.0) - frame(zoomed, 1.0)).mean() < 6        # first stretch as it was
     assert abs(frame(plain, 4.5) - frame(zoomed, 4.5)).mean() > 15       # second stretch framed closer
     assert abs(youtube.seconds(zoomed) - 6.0) < 0.2
+
+
+def test_youtube_highlights_find_the_lively_part_and_start_on_a_sentence(tmp_path):
+    """Shorts picked for the user: the liveliest stretch (louder than the video's usual level, exclamations), each
+    starting and ending on a sentence edge, never overlapping."""
+    import subprocess
+    from app import youtube
+    v = tmp_path / "v.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=320x180:d=90", "-f", "lavfi",
+                    "-i", "aevalsrc='(if(between(t,40,70),0.45,0.06))*sin(2*PI*220*t)*(0.6+0.4*sin(2*PI*2*t))':d=90:s=44100",
+                    "-shortest", "-pix_fmt", "yuv420p", "-c:a", "aac", str(v)], check=True, timeout=60)
+    segs = []
+    for k in range(0, 90, 5):                       # a sentence every 5 s; exclamations in the loud part
+        text = "This is amazing, look at it!" if 40 <= k < 70 else "Here is a plain sentence about it."
+        n = len(text.split())
+        segs.append({"start": k + 0.5, "end": k + 4.5, "text": text,
+                     "words": [(k + 0.5 + i * 4 / n, k + 0.5 + (i + 1) * 4 / n, " " + w) for i, w in enumerate(text.split())]})
+    picks = youtube.highlights(v, segs, 25)
+    assert picks and len(picks) <= 3
+    best = max(picks, key=lambda p: p["score"])
+    assert 36 <= best["start"] <= 46 and "lively voice" in best["why"] and "a question or exclamation" in best["why"]
+    assert all(any(abs(p["start"] - (k + 0.5)) < 0.01 for k in range(0, 90, 5)) for p in picks)    # on a sentence start
+    assert all(a["end"] <= b["start"] for a, b in zip(picks, picks[1:]))                            # no overlap
+
+
+def test_silence_is_judged_against_the_recordings_own_level(tmp_path):
+    """A voice recorded quietly (around -42 dB) was all "silence" to a fixed -35 dB threshold and would be cut away;
+    the threshold now sits between the recording's background and its voice."""
+    import subprocess
+    from app import youtube
+    v = tmp_path / "quiet.mp4"
+    # a voice-like tone at about -42 dB for 4 s of every 6 s, and a -70 dB hiss between
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-nostdin", "-f", "lavfi", "-i", "color=c=gray:s=160x90:d=30", "-f", "lavfi",
+                    "-i", "aevalsrc='if(lt(mod(t,6),4),0.011*sin(2*PI*200*t),0.0003*(random(0)-0.5))':d=30:s=44100",
+                    "-shortest", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", str(v)], check=True, timeout=60)
+    quiet = youtube.silences(v, 0.7)
+    cut = sum(b - a for a, b in quiet)
+    assert 8 <= cut <= 12, quiet           # the five 2 s gaps, not the voice
+
+
+def test_a_word_starting_inside_a_cut_silence_stays_in_the_captions():
+    """Whisper put "I" mostly inside the silence before it; judged by its middle it was dropped, so the caption and
+    the Short's title read "have tried a lot…"."""
+    from app import youtube
+    segs = [{"start": 9.6, "end": 12.0, "text": "I have tried.",
+             "words": [(9.6, 10.0, " I"), (10.0, 10.4, " have"), (10.4, 12.0, " tried.")]}]
+    parts = [(0.0, 5.0), (9.88, 20.0)]               # the silence 5-10 cut, 0.12 s of breath kept
+    got = youtube.remap(segs, parts)
+    assert got[0]["text"] == "I have tried." and got[0]["words"][0][0] == 5.0
