@@ -677,7 +677,7 @@ async function tplSetup() {
   try { S.tpls = await api('/api/templates'); } catch { return; }
   // the studio's core (video and voice) up front; the rest one click away. Ten cards with clipped descriptions
   // were clutter; a card's description shows once it is picked (2026-12-09)
-  const CORE = ['storyboard_film', 'product_launch', 'social_3cut', 'localise_talk'];
+  const CORE = ['storyboard_film', 'youtube_edit', 'product_launch', 'social_3cut', 'localise_talk'];
   const card = t => `<li><button type="button" data-id="${esc(t.id)}"><b>${esc(t.title)}</b><small>${esc(t.length)}</small></button></li>`;
   const core = CORE.map(id => S.tpls.find(t => t.id === id)).filter(Boolean), rest = S.tpls.filter(t => !CORE.includes(t.id));
   $('tplCards').innerHTML = core.map(card).join('') + (rest.length ? `<li class="tpl-more"><details><summary>Other templates (${rest.length})</summary><ul class="tpl-cards">${rest.map(card).join('')}</ul></details></li>` : '');
@@ -700,7 +700,7 @@ function pickTpl(id) {
     if (f.type === 'product') return `<label>${esc(f.label)}<span class="prod-pick"><select data-id="${f.id}" class="prod-sel">${prodOptions()}</select><button type="button" class="btn ghost prod-manage">Edit cards…</button></span></label>`;
     if (f.type === 'voice') return `<label>${esc(f.label)}<select data-id="${f.id}">${voices.map(o => `<option ${o === 'Serene' ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`;
     if (f.type === 'number') return `<label>${esc(f.label)}<input type="number" min="0" step="0.1" data-id="${f.id}"></label>`;
-    if (f.type === 'checkbox') return `<label class="switch"><input type="checkbox" data-id="${f.id}"><span>${esc(f.label)}</span></label>`;
+    if (f.type === 'checkbox') return `<label class="switch"><input type="checkbox" data-id="${f.id}" ${f.default ? 'checked' : ''}><span>${esc(f.label)}</span></label>`;
     if (f.type === 'langs') return `<fieldset class="langs" data-id="${f.id}"><legend class="sub">${esc(f.label)}${req}</legend>${Object.entries(langs).map(([k, v]) => `<label class="switch tiny"><input type="checkbox" value="${esc(k)}"><span>${esc(v)}</span></label>`).join('')}</fieldset>`;
     if (f.type === 'people') return `<div class="people"><p class="sub"><b>${esc(f.label)}</b> <span class="ppl-sum">…</span> <button type="button" class="linkbtn ppl-edit">Change in brand kit</button></p>
       <textarea rows="2" data-id="${f.id}" placeholder="Only for this run, e.g. a man in his 30s, refined, neutral styling"></textarea></div>`;
@@ -1335,7 +1335,7 @@ function editProd(p) {
   $('pDel').hidden = !PC.id; pErr(''); drawProdPhotos(); drawProdList();
 }
 function drawProdPhotos() {
-  $('pPhotos').innerHTML = PC.photos.map((x, i) => `<li><img src="${esc(x.url || '')}" alt=""><input data-i="${i}" value="${esc(x.part)}" placeholder="Which part, e.g. latch, closed" maxlength="60"><button type="button" class="linkbtn" data-pick="${i}">Pick a colour</button><button type="button" class="linkbtn" data-rm="${i}">Remove</button></li>`).join('');
+  $('pPhotos').innerHTML = PC.photos.map((x, i) => `<li><img src="${esc(x.url || '')}" alt=""><input data-i="${i}" value="${esc(x.part)}" placeholder="Which part, e.g. handle, side view" maxlength="60"><button type="button" class="linkbtn" data-pick="${i}">Pick a colour</button><button type="button" class="linkbtn" data-rm="${i}">Remove</button></li>`).join('');
 }
 function pErr(m) { $('pErr').textContent = m || ''; $('pErr').hidden = !m; }
 async function openProducts() { await loadProducts(); editProd(S.products.find(p => p.id === document.querySelector('.prod-sel')?.value) || S.products[0]); $('prodDlg').showModal(); }

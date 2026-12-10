@@ -1305,3 +1305,99 @@ def test_a_listing_with_only_the_product_says_which_sections_it_didnt_make(clien
     last = run["steps"][-1]
     assert "Not made" in last.get("title", last.get("name", "")) and "Benefits image" in str(last)
     assert {o["slot"] for o in run["outputs"] if o.get("slot")} == {"main"}
+
+
+def test_the_screens_name_no_client_and_no_client_product():
+    """The product card's example name was "Thorne & Vale key box, grey" and seven other examples were the key box's
+    latch, suede and signal fabric: one client's product in a white-label studio's screens."""
+    import pathlib, re
+    root = pathlib.Path(__file__).resolve().parents[1] / "static"
+    words = re.compile(r"thorne|vale\b|signal|car key|suede|latch|faraday|key box|relay", re.I)
+    text = (root / "index.html").read_text() + (root / "app.js").read_text()
+    examples = re.findall(r'(?:placeholder|title|aria-label)="([^"]*)"', text) + re.findall(r"e\.g\. [^<'\"`]{0,80}", text)
+    leaks = [x for x in examples if words.search(x)]
+    assert not leaks, leaks
+
+
+def _talk_video(path, seconds=40):
+    """A synthetic recording: a moving picture, a tone for speech for 6 s of every 10 s, silence for the rest."""
+    import subprocess
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc2=size=640x360:rate=25:duration={seconds}",
+                    "-f", "lavfi", "-i", f"aevalsrc='if(lt(mod(t,10),6),0.4*sin(2*PI*220*t),0)':d={seconds}:s=44100",
+                    "-shortest", "-pix_fmt", "yuv420p", "-c:a", "aac", str(path)], check=True, timeout=120)
+    return path
+
+
+def test_a_youtube_edit_cuts_silences_and_packages_the_video_locally(client, tmp_path, monkeypatch):
+    """YouTube editing in the studio, free: silences cut, sound levelled, captions, chapters, thumbnails, a Short."""
+    from app import youtube
+    said = [{"start": 0.2, "end": 5.6, "text": "Welcome back, today we make coffee slowly.", "words": []},
+            {"start": 6.4, "end": 11.8, "text": "First grind the beans to a medium size.", "words": []},
+            {"start": 12.6, "end": 17.9, "text": "Then pour the water in slow circles.", "words": []},
+            {"start": 18.7, "end": 23.9, "text": "Wait four minutes and press down gently.", "words": []}]
+    monkeypatch.setattr(youtube, "can_transcribe", lambda: True)
+    monkeypatch.setattr(youtube, "transcribe", lambda video, lang=None, model=None: said)
+    a = assets.register(_talk_video(tmp_path / "talk.mp4", 60))
+    f = {"video": a["id"], "cut_silence": True, "gap": "Natural (0.7 s)", "level": True, "captions": True,
+         "chapters": True, "thumbnails": True, "thumb_title": "Slow coffee", "short_start": "0:02", "short_length": "15",
+         "short_fit": "Crop to the middle (a person talking)"}
+    assert client.post("/api/templates/youtube_edit/quote", json={"fields": f}).json()["usd"] == 0
+    run = wait_run(client, client.post("/api/templates/youtube_edit/run", json={"fields": f}).json()["id"], 300)
+    assert run["status"] == "done", run.get("error")
+    out = {o["label"].split(" (")[0]: o["url"] for o in run["outputs"]}
+    assert {"Edited video", "Captions", "Chapters", "Thumbnail 1", "Thumbnail 2", "Thumbnail 3", "Short 9:16"} <= set(out), out
+    from app.config import DATA
+    path = lambda u: DATA / u.removeprefix("/files/")
+    assert youtube.seconds(path(out["Edited video"])) < 45                  # 24 s of the 60 were silence
+    assert "First grind the beans" in path(out["Captions"]).read_text()
+    ch = path(out["Chapters"]).read_text().splitlines()
+    assert ch[0].startswith("0:00 ") and len(ch) >= 3
+    from app import media
+    assert (media.probe(path(out["Short 9:16"]))["width"], media.probe(path(out["Short 9:16"]))["height"]) == (1080, 1920)
+    from PIL import Image
+    assert Image.open(path(out["Thumbnail 1"])).size == (1280, 720)
+
+
+def test_youtube_chapters_follow_youtubes_rules():
+    """First at 0:00, at least three, each at least ten seconds; none for a video too short to have three."""
+    from app import youtube
+    ch = youtube.chapters(600, [33.0, 34.0, 290.0, 291.0, 595.0], None)
+    times = [t for t, _ in ch]
+    assert times[0] == 0 and len(ch) >= 3 and all(b - a >= 10 for a, b in zip(times, times[1:])) and 600 - times[-1] >= 10
+    assert youtube.chapters(25, [10.0], None) == []
+    said = [{"start": a, "end": b, "text": t} for a, b, t in ((0.2, 5.6, "a"), (6.4, 11.8, "b"), (12.6, 17.9, "c"), (18.7, 23.9, "d"))]
+    assert len(youtube.chapters(36.7, [], said)) == 3          # the strongest pause first blocked the rest: none
+    assert youtube.chapter_text([(0, "Intro"), (75, "Part 2"), (3725, "Part 3")]) == "0:00 Intro\n1:15 Part 2\n1:02:05 Part 3"
+    assert youtube.keep(30.0, [(6.0, 10.0), (26.0, 30.0)]) == [(0.0, 6.12), (9.88, 26.12)]
+
+
+def test_every_template_reads_in_korean():
+    """Each template's title, description, labels, options and section notes have Korean: 13 had none, and a new
+    template (YouTube edit) would otherwise slip through the same way."""
+    texts = []
+    for t in recipes.catalogue():
+        texts += [t["title"], t["length"], t["what"]]
+        for f in t["fields"]:
+            texts += [f["label"]] + [o for o in f.get("options") or [] if isinstance(o, str)]
+        for sec in t.get("sections") or []:
+            texts += [sec.get("title") or "", sec.get("hint") or ""]
+    texts = sorted({x for x in texts if x and any(c.isalpha() for c in x)})
+    left = [e for e, k in zip(texts, _korean(texts)) if k == e]
+    assert not left, left
+
+
+def test_youtube_chapter_titles_start_a_sentence_and_a_quiet_level_is_described_truly(tmp_path):
+    """A chapter was titled "this method Finally pour the water…" (a sentence's tail after a cut), and a voice
+    recording left at -15.8 LUFS by its peaks was said to be one "platforms will turn up", which YouTube never does."""
+    import re
+    import subprocess
+    from app import voice, youtube
+    words = [(0, .5, " Welcome"), (.5, 1, " back."), (14, 15, " this"), (15, 16, " method."), (16, 17, " Finally"),
+             (17, 18, " pour"), (18, 19, " the"), (19, 20, " water.")]
+    segs = [{"start": 0, "end": 1, "text": "Welcome back.", "words": words[:2]},
+            {"start": 14, "end": 20, "text": "this method. Finally pour the water.", "words": words[2:]}]
+    assert youtube._title_at(13.5, 30, segs) == "Finally pour the water"
+    quiet = voice.loudness_check({"after": -15.8, "peak": -0.8})["text"]     # said "platforms will turn it up"
+    assert "turn it up" not in quiet and "never turn quiet ones up" in quiet
+    assert "turn it down" in voice.loudness_check({"after": -11.0, "peak": -1.0})["text"]
+    assert all(re.search("[가-힣]", k) for k in _korean([quiet, voice.loudness_check({"after": -11.0, "peak": -1.0})["text"]]))

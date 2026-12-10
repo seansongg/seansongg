@@ -277,7 +277,11 @@ def loudness_check(level: dict) -> dict:
     ok = a is not None and abs(a - TARGET_LUFS) <= 1.0 and (level.get("peak") or 0) <= TARGET_TP + 0.5
     return {"level": "ok" if ok else "warn",
             "text": f"Sound level {a} LUFS (target {TARGET_LUFS:.0f}), peak {level.get('peak')} dBTP." if ok
-            else f"Sound level came out at {a} LUFS, peak {level.get('peak')} dBTP: platforms will turn it {'down' if (a or 0) > TARGET_LUFS else 'up'}."}
+            else (f"Sound level came out at {a} LUFS, peak {level.get('peak')} dBTP: louder than the target, so platforms will turn it down."
+                  if (a or 0) > TARGET_LUFS else
+                  f"Sound level came out at {a} LUFS (target {TARGET_LUFS:.0f}): its peaks are already near the top, so it "
+                  f"plays a little quieter than most videos. YouTube and most apps turn loud videos down but never turn "
+                  f"quiet ones up.")}
 
 
 TRANSLATE_SCHEMA = {

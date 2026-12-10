@@ -1,0 +1,342 @@
+"""YouTube editing, all on this computer and free: silences cut out, sound levelled, captions (speech recognition
+on this computer when faster-whisper is installed), chapters for the description, thumbnail candidates and a
+vertical Short.
+
+Each function works on files and returns plain data, so the recipe in recipes.py only arranges the steps.
+"""
+import re
+import subprocess
+from pathlib import Path
+
+import numpy as np
+
+from . import media
+
+FF = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y"]
+
+# silences: quieter than NOISE_DB for at least the chosen gap; PAD of each side is kept so words aren't clipped
+NOISE_DB = -35
+PAD = 0.12
+GAPS = {"Tight (0.4 s)": 0.4, "Natural (0.7 s)": 0.7, "Only long pauses (1.2 s)": 1.2}
+
+# YouTube's chapter rules: the first at 0:00, at least three, each at least ten seconds
+CHAPTER_MIN = 10.0
+CHAPTER_EVERY = 90.0       # about one chapter per minute and a half of video
+CHAPTER_MAX = 12
+
+THUMB = (1280, 720)
+SHORT = (1080, 1920)
+SHORT_MAX = 60.0
+
+
+def seconds(video: Path) -> float:
+    return float(media.probe(video).get("seconds") or 0.0)
+
+
+# ---------------------------------------------------------------- silences
+
+def silences(video: Path, gap: float, noise_db: float = NOISE_DB) -> list[tuple[float, float]]:
+    """The quiet stretches at least gap seconds long, from ffmpeg's silencedetect."""
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(video), "-af",
+                        f"silencedetect=noise={noise_db}dB:d={gap}", "-f", "null", "-"],
+                       capture_output=True, text=True, timeout=1800)
+    starts = [float(x) for x in re.findall(r"silence_start: (-?[\d.]+)", r.stderr)]
+    ends = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", r.stderr)]
+    total = seconds(video)
+    out = []
+    for i, a in enumerate(starts):
+        b = ends[i] if i < len(ends) else total            # silent to the end
+        out.append((max(0.0, a), min(total, b)))
+    return out
+
+
+def keep(total: float, quiet: list[tuple[float, float]], pad: float = PAD) -> list[tuple[float, float]]:
+    """The stretches to keep: everything but the silences, each silence shrunk by pad on both sides so the
+    breath before and after a word stays."""
+    out, t = [], 0.0
+    for a, b in quiet:
+        a2, b2 = (a + pad if a > 0 else 0.0), (b - pad if b < total else total)
+        if b2 - a2 <= 0.05:
+            continue
+        if a2 > t:
+            out.append((t, a2))
+        t = b2
+    if total - t > 0.05:
+        out.append((t, total))
+    return [(round(a, 3), round(b, 3)) for a, b in out if b - a > 0.05]
+
+
+def cut(video: Path, parts: list[tuple[float, float]], out: Path) -> None:
+    """Join the kept stretches, picture and sound in step."""
+    if not parts:
+        raise ValueError("The whole video is silent: nothing to keep.")
+    sel = "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in parts)
+    has_audio = bool(media.probe(video).get("has_audio", True))
+    vf = f"select='{sel}',setpts=N/FRAME_RATE/TB"
+    args = FF + ["-i", str(video), "-vf", vf]
+    if has_audio:
+        args += ["-af", f"aselect='{sel}',asetpts=N/SR/TB"]
+    args += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-c:a", "aac",
+             "-b:a", "192k", "-movflags", "+faststart", str(out)]
+    r = subprocess.run(args, capture_output=True, text=True, timeout=3600)
+    if r.returncode:
+        raise RuntimeError("Cutting the silences failed: " + r.stderr[-300:])
+
+
+def map_time(t: float, parts: list[tuple[float, float]]) -> float:
+    """Where a moment of the original lands in the cut video."""
+    done = 0.0
+    for a, b in parts:
+        if t < a:
+            return done
+        if t <= b:
+            return done + (t - a)
+        done += b - a
+    return done
+
+
+# ---------------------------------------------------------------- captions
+
+def can_transcribe() -> bool:
+    try:
+        import faster_whisper  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+def transcribe(video: Path, lang: str | None = None, model: str | None = None) -> list[dict]:
+    """Speech to text on this computer with Whisper (faster-whisper): [{start, end, text, words}]. The model is
+    downloaded once (free); nothing leaves the computer after that."""
+    from faster_whisper import WhisperModel
+    import os
+    # "small" reads Korean well on a laptop; a faster or better one can be set (base, medium, large-v3)
+    m = WhisperModel(model or os.getenv("STUDIO_WHISPER_MODEL", "small"), device="cpu", compute_type="int8")
+    # the sound read by ffmpeg, not by faster-whisper's own reader: its PyAV call broke with a newer PyAV
+    segs, _ = m.transcribe(_pcm(video), language=lang or None, vad_filter=True, word_timestamps=True)
+    return [{"start": s.start, "end": s.end, "text": s.text.strip(),
+             "words": [(w.start, w.end, w.word) for w in (s.words or [])]} for s in segs]
+
+
+def _pcm(video: Path) -> np.ndarray:
+    """The sound as 16 kHz mono float samples, what Whisper reads."""
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(video), "-vn", "-ac", "1", "-ar", "16000",
+                        "-f", "f32le", "-"], capture_output=True, timeout=1800)
+    if r.returncode:
+        raise RuntimeError("Couldn't read the sound: " + r.stderr.decode(errors="ignore")[-200:])
+    return np.frombuffer(r.stdout, dtype=np.float32).copy()
+
+
+def caption_lines(segs: list[dict], width: int = 42, most: float = 6.0) -> list[tuple[float, float, str]]:
+    """Captions of at most two lines of about width characters and most seconds each, split on words."""
+    out = []
+    for s in segs:
+        words = s.get("words") or [(s["start"], s["end"], s["text"])]
+        cur, a = [], None
+        for ws, we, w in words:
+            w = w.strip()
+            if not w:
+                continue
+            if a is None:
+                a = ws
+            if cur and (len(" ".join(cur + [w])) > width * 2 or we - a > most):
+                out.append((a, prev_end, _two_lines(" ".join(cur), width)))
+                cur, a = [], ws
+            cur.append(w)
+            prev_end = we
+        if cur:
+            out.append((a, prev_end, _two_lines(" ".join(cur), width)))
+    return [(round(float(a), 2), round(float(max(b, a + 0.5)), 2), t) for a, b, t in out]
+
+
+def _two_lines(text: str, width: int) -> str:
+    if len(text) <= width:
+        return text
+    words, best = text.split(), None
+    for i in range(1, len(words)):
+        a, b = " ".join(words[:i]), " ".join(words[i:])
+        score = max(len(a), len(b))
+        if best is None or score < best[0]:
+            best = (score, a + "\n" + b)
+    return best[1] if best else text
+
+
+# ---------------------------------------------------------------- chapters
+
+def chapters(total: float, cuts: list[float], segs: list[dict] | None = None) -> list[tuple[float, str]]:
+    """Chapters that follow YouTube's rules (first at 0:00, at least three, each at least ten seconds), placed on
+    the longest pauses in the speech when there is a transcript, otherwise on picture cuts, otherwise evenly. Each
+    title is the first words said in it; without a transcript, "Part n" to rename."""
+    want = int(min(CHAPTER_MAX, max(3, round(total / CHAPTER_EVERY))))
+    if total < CHAPTER_MIN * 3:
+        return []
+    cands = []                                                # (time, strength)
+    if segs:
+        for x, y in zip(segs, segs[1:]):
+            cands.append(((x["end"] + y["start"]) / 2, y["start"] - x["end"]))
+    cands += [(t, 0.5) for t in cuts]
+    # aim at even spacing and move each mark to the strongest pause or cut near it: picking the strongest pauses
+    # first could take one that blocked every other (a 37 s video got no chapters)
+    step = total / want
+    chosen = [0.0]
+    for k in range(1, want):
+        aim = k * step
+        near = [c for c in cands if abs(c[0] - aim) <= step / 3]
+        t = max(near, key=lambda c: (round(c[1], 2), -abs(c[0] - aim)))[0] if near else aim
+        if t - chosen[-1] >= CHAPTER_MIN and total - t >= CHAPTER_MIN:
+            chosen.append(t)
+    chosen = sorted(chosen)
+    if len(chosen) < 3:
+        return []
+    out = []
+    for i, t in enumerate(chosen):
+        title = _title_at(t, chosen[i + 1] if i + 1 < len(chosen) else total, segs) or ("Intro" if i == 0 else f"Part {i + 1}")
+        out.append((round(t), title))
+    return out
+
+
+def _title_at(a: float, b: float, segs: list[dict] | None) -> str:
+    """The first sentence that starts inside the chapter, at most six words. A segment's first words could be the
+    end of the sentence before ("this method Finally pour the water…")."""
+    if not segs:
+        return ""
+    words = [w for s in segs for w in (s.get("words") or [])]
+    if words:
+        starts = [i for i, w in enumerate(words) if (i == 0 or re.search(r"[.?!。？！]\s*$", words[i - 1][2]))
+                  and not re.match(r"\s*[a-z]", w[2])]          # "this method." after a cut is a sentence's tail
+        i = next((i for i in starts if a - 0.5 <= words[i][0] < b), None)
+        if i is None:
+            return ""
+        sent = []
+        for ws, we, w in words[i:]:
+            sent.append(w.strip())
+            if re.search(r"[.?!。？！]\s*$", w) or len(sent) >= 7:
+                break
+        text = " ".join(sent)
+    else:
+        s = next((x for x in segs if a - 0.5 <= x["start"] < b), None)
+        if not s:
+            return ""
+        text = re.split(r"(?<=[.?!])\s", s["text"].strip())[0]
+    ws = re.sub(r"[^\w\s'’-]", "", text).split()
+    return " ".join(ws[:6]) + ("…" if len(ws) > 6 else "")
+
+
+def stamp(t: float) -> str:
+    t = int(t)
+    h, r = divmod(t, 3600)
+    m, s = divmod(r, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
+def chapter_text(ch: list[tuple[float, str]]) -> str:
+    return "\n".join(f"{stamp(t)} {title}" for t, title in ch)
+
+
+# ---------------------------------------------------------------- thumbnails
+
+def _frames(video: Path, total: float, n: int = 120) -> list[tuple[float, np.ndarray]]:
+    import cv2
+    cap = cv2.VideoCapture(str(video))
+    out = []
+    for k in range(n):
+        t = (k + 0.5) * total / n
+        cap.set(cv2.CAP_PROP_POS_MSEC, t * 1000)
+        ok, fr = cap.read()
+        if ok:
+            out.append((t, fr))
+    cap.release()
+    return out
+
+
+def frame_score(fr: np.ndarray) -> float:
+    """Sharp, well exposed and colourful scores high; blurred, dark, blown-out or grey scores low."""
+    import cv2
+    g = cv2.cvtColor(cv2.resize(fr, (320, 180)), cv2.COLOR_BGR2GRAY)
+    sharp = min(1.0, cv2.Laplacian(g, cv2.CV_64F).var() / 400)
+    mean = g.mean() / 255
+    exposure = max(0.0, 1 - abs(mean - 0.5) * 2.2)
+    hsv = cv2.cvtColor(cv2.resize(fr, (160, 90)), cv2.COLOR_BGR2HSV)
+    colour = min(1.0, hsv[..., 1].mean() / 120)
+    clipped = float(((g < 8) | (g > 247)).mean())
+    return sharp * 0.5 + exposure * 0.3 + colour * 0.2 - clipped * 0.5
+
+
+def thumb_frames(video: Path, count: int = 3) -> list[tuple[float, np.ndarray]]:
+    """The best frame from each part of the video (start, middle, end thirds), so the candidates differ."""
+    total = seconds(video)
+    frames = [(t, fr) for t, fr in _frames(video, total) if 0.03 * total < t < 0.97 * total]
+    out = []
+    for k in range(count):
+        part = [x for x in frames if k * total / count <= x[0] < (k + 1) * total / count]
+        if part:
+            out.append(max(part, key=lambda x: frame_score(x[1])))
+    return out
+
+
+def thumbnail(fr: np.ndarray, title: str, out: Path, font: str | None = None, accent: str = "#ffd400") -> None:
+    """A 1280x720 thumbnail: the frame filling the picture, a dark fade at the bottom, the title big in two lines
+    at most. No title: just the frame."""
+    import cv2
+    from PIL import Image, ImageDraw, ImageFont
+    im = Image.fromarray(cv2.cvtColor(fr, cv2.COLOR_BGR2RGB))
+    w, h = THUMB
+    sc = max(w / im.width, h / im.height)
+    im = im.resize((round(im.width * sc), round(im.height * sc)), Image.LANCZOS)
+    im = im.crop(((im.width - w) // 2, (im.height - h) // 2, (im.width - w) // 2 + w, (im.height - h) // 2 + h))
+    title = (title or "").strip()
+    if title:
+        fade = Image.new("L", (1, h))
+        for y in range(h):
+            fade.putpixel((0, y), int(200 * max(0.0, (y - h * 0.45) / (h * 0.55)) ** 1.2))
+        im = Image.composite(Image.new("RGB", (w, h), (0, 0, 0)), im, fade.resize((w, h)))
+        d = ImageDraw.Draw(im)
+        size, lines = 120, [title]
+        while size > 56:
+            f = ImageFont.truetype(font, size) if font else ImageFont.load_default(size)
+            lines = _wrap(d, title.upper() if len(title) < 30 else title, f, w - 120)
+            if len(lines) <= 2:
+                break
+            size -= 8
+        y = h - 60 - len(lines) * int(size * 1.05)
+        for i, ln in enumerate(lines[:2]):
+            d.text((60, y), ln, font=f, fill=accent if i == 0 and len(lines) > 1 else "#ffffff",
+                   stroke_width=max(3, size // 18), stroke_fill="#000000")
+            y += int(size * 1.05)
+    im.save(out, quality=92)
+
+
+def _wrap(d, text: str, f, width: int) -> list[str]:
+    lines, cur = [], ""
+    for w in text.split():
+        t = (cur + " " + w).strip()
+        if d.textlength(t, font=f) <= width or not cur:
+            cur = t
+        else:
+            lines.append(cur)
+            cur = w
+    return lines + ([cur] if cur else [])
+
+
+# ---------------------------------------------------------------- Shorts
+
+def short(video: Path, start: float, length: float, out: Path, fit: str = "crop") -> float:
+    """A vertical 1080x1920 piece of the video, at most a minute: cropped to the middle (a person talking to the
+    camera) or the whole picture on a blurred fill (anything wider). Returns its length."""
+    total = seconds(video)
+    start = max(0.0, min(start, max(0.0, total - 1)))
+    length = max(1.0, min(length, SHORT_MAX, total - start))
+    w, h = SHORT
+    if fit == "crop":
+        vf = f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1"
+    else:
+        vf = (f"split=2[bg][fg];[bg]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},gblur=sigma=40,"
+              f"eq=brightness=-0.08[bgb];[fg]scale={w}:{h}:force_original_aspect_ratio=decrease[fgs];"
+              f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2,setsar=1")
+    r = subprocess.run(FF + ["-ss", f"{start:.3f}", "-i", str(video), "-t", f"{length:.3f}", "-filter_complex", vf,
+                             "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                             "-b:a", "192k", "-movflags", "+faststart", str(out)],
+                       capture_output=True, text=True, timeout=1800)
+    if r.returncode:
+        raise RuntimeError("Making the Short failed: " + r.stderr[-300:])
+    return length

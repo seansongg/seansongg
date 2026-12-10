@@ -1386,6 +1386,8 @@ def _quote(rid: str, f: dict) -> dict:
     elif rid == "ad_batch":
         n = recipes.batch_size(f)
         lines.append((f"{n} ads, laid out and checked (local)", 0))
+    elif rid == "youtube_edit":
+        lines.append(("Cut, level, captions, chapters, thumbnails and Short (on this computer)", 0))
     elif rid == "lookbook":
         n = len([x for x in (f.get("scene1"), f.get("scene2"), f.get("scene3"), f.get("scene4")) if x and x.strip()]) or 4
         lines.append((f"{n} images", n * est("image_gen", {"refs": [{}]}).credits))

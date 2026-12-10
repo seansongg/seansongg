@@ -11,6 +11,7 @@ import asyncio
 import os
 import re
 import shutil
+import subprocess
 import json
 import threading
 import traceback
@@ -20,7 +21,7 @@ from datetime import datetime, timezone
 import tempfile
 from pathlib import Path
 
-from . import aplus, assets, beats, depth, finishing, router, direction, sfx, locate, media, motion_stats, perf, reframe, voice, lessons, listing, products, regions, review, social, store, metrics
+from . import aplus, assets, beats, youtube, depth, finishing, router, direction, sfx, locate, media, motion_stats, perf, reframe, voice, lessons, listing, products, regions, review, social, store, metrics
 from .config import OUTPUTS
 from .providers.audio import DUB_LANGS
 
@@ -2211,6 +2212,146 @@ async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
         ctx.done(ctx.step("Not made: nothing written for them"), ", ".join(skipped))
 
 
+# ---------------------------------------------------------------- YouTube edit (local, free)
+
+YT_CUTS_MAX = 600
+YT_LANGS = {"Detect it": None, "Korean": "ko", "English": "en", "Japanese": "ja", "Chinese": "zh", "Spanish": "es",
+            "French": "fr", "German": "de"}
+
+
+def _clock(text) -> float | None:
+    """'1:05', '65' or '1:02:03' as seconds; None when empty or unreadable."""
+    t = str(text or "").strip()
+    if not t:
+        return None
+    try:
+        n = [float(x) for x in t.split(":")]
+    except ValueError:
+        return None
+    return sum(v * 60 ** i for i, v in enumerate(reversed(n)))
+
+
+async def run_youtube_edit(ctx: Ctx, f: dict) -> None:
+    on = lambda k, d=True: bool(f.get(k, d))
+    src = Path(assets.get(f["video"])["path"])
+    rid = ctx.run["id"]
+    d = OUTPUTS / "yt" / rid
+    d.mkdir(parents=True, exist_ok=True)
+    url = lambda p: f"/files/outputs/yt/{rid}/{p.name}"
+    total = youtube.seconds(src)
+    if total <= 0:
+        raise ValueError("Couldn't read the video's length: is it a video file?")
+    cur, parts = src, [(0.0, total)]
+
+    if on("cut_silence"):
+        s = ctx.step("Cut out the silences")
+        gap = youtube.GAPS.get(f.get("gap") or "", 0.7)
+        quiet = await asyncio.to_thread(youtube.silences, src, gap)
+        kept = youtube.keep(total, quiet)
+        if not quiet or kept == [(0.0, round(total, 3))]:
+            ctx.done(s, f"No silences of {gap} s or longer.")
+        else:
+            out = d / "cut.mp4"
+            await asyncio.to_thread(youtube.cut, src, kept, out)
+            cur, parts = out, kept
+            new = youtube.seconds(out)
+            ctx.done(s, f"{total - new:.1f} s of silence cut in {len(quiet)} place(s): {youtube.stamp(total)} → {youtube.stamp(new)}.")
+
+    if on("level"):
+        s = ctx.step("Level the sound for YouTube")
+        out = d / "level.mp4"
+        try:
+            lv = await asyncio.to_thread(voice.normalise, cur, out)
+            cur = out
+            ctx.done(s, voice.loudness_check(lv)["text"])
+        except (RuntimeError, subprocess.CalledProcessError) as e:
+            ctx.done(s, f"Not levelled: {e}")
+
+    final = d / "edited.mp4"
+    shutil.copyfile(cur, final)
+    ctx.output("Edited video", url(final))
+    length = youtube.seconds(final)
+
+    segs = None
+    if on("captions"):
+        s = ctx.step("Captions (speech recognition on this computer)")
+        if not youtube.can_transcribe():
+            ctx.done(s, "Speech recognition isn't installed on this computer. Run: pip install -r requirements-youtube.txt, "
+                        "then run the template again (free; the model downloads once).")
+        else:
+            lang = YT_LANGS.get(f.get("cap_lang") or "Detect it")
+            segs = await asyncio.to_thread(youtube.transcribe, final, lang)
+            lines = youtube.caption_lines(segs)
+            srt = d / "captions.srt"
+            srt.write_text(voice.srt(lines), encoding="utf-8")
+            ctx.output("Captions (SRT: upload in YouTube Studio > Subtitles)", url(srt))
+            note = f"{len(lines)} captions."
+            if lines and on("burn", False):
+                text = " ".join(t for _, _, t in lines)
+                font, why = voice.caption_font(text, Path(finishing.font_path()), lang)
+                meta = media.probe(final)
+                burned = d / "edited_captions.mp4"
+                if font and await asyncio.to_thread(voice.burn, final, lines, burned, (meta["width"], meta["height"]), font):
+                    ctx.output("Edited video with captions burned in", url(burned))
+                else:
+                    note += " " + (why or "This computer's ffmpeg can't draw captions; upload the SRT instead.")
+            ctx.done(s, note if lines else "No speech found.")
+
+    if on("chapters"):
+        s = ctx.step("Chapters for the description")
+        cuts = []
+        if length <= YT_CUTS_MAX:      # picture cuts read every frame: kept for shorter videos
+            try:
+                a = await asyncio.to_thread(structure_analyse, final)
+                cuts = [sh["start"] for sh in a.get("shots", [])[1:]]
+            except Exception:  # noqa: BLE001 - chapters still come from speech or evenly
+                cuts = []
+        ch = youtube.chapters(length, cuts, segs)
+        if not ch:
+            ctx.done(s, "Too short for chapters: YouTube needs at least three of 10 s or more.")
+        else:
+            txt = d / "chapters.txt"
+            txt.write_text(youtube.chapter_text(ch) + "\n", encoding="utf-8")
+            ctx.output("Chapters (paste into the description)", url(txt))
+            ctx.done(s, youtube.chapter_text(ch).replace("\n", " | ")
+                     + ("" if segs else " (titles are placeholders: rename them; with captions on they come from the speech)"))
+
+    if on("thumbnails"):
+        s = ctx.step("Thumbnail candidates")
+        title = (f.get("thumb_title") or "").strip()
+        font = voice.caption_font(title, Path(finishing.font_path()))[0] if title else None
+        brand, _ = ctx.act["brand"](f.get("brand_kit"))
+        frames = await asyncio.to_thread(youtube.thumb_frames, final, 3)
+        for i, (t, fr) in enumerate(frames, 1):
+            out = d / f"thumbnail_{i}.jpg"
+            await asyncio.to_thread(youtube.thumbnail, fr, title, out, str(font) if font else None,
+                                    brand.get("accent") or "#ffd400")
+            ctx.output(f"Thumbnail {i} (frame at {youtube.stamp(t)})", url(out))
+        ctx.done(s, f"{len(frames)} frames picked for sharpness, light and colour" + (f", titled \"{title}\"." if title else "."))
+
+    start = _clock(f.get("short_start"))
+    if start is not None:
+        s = ctx.step("Short (9:16)")
+        at = youtube.map_time(start, parts)               # the time in the original, found in the edited video
+        secs = float(f.get("short_length") or 30)
+        out = d / "short.mp4"
+        got = await asyncio.to_thread(youtube.short, final, at, secs, out,
+                                      "fill" if (f.get("short_fit") or "").startswith("Whole") else "crop")
+        if segs and on("burn", False):
+            lines = [(max(0.0, a - at), b - at, t) for a, b, t in youtube.caption_lines(segs) if b > at and a < at + got]
+            font = voice.caption_font(" ".join(t for _, _, t in lines), Path(finishing.font_path()))[0]
+            burned = d / "short_captions.mp4"
+            if lines and font and await asyncio.to_thread(voice.burn, out, lines, burned, youtube.SHORT, font):
+                out = burned
+        ctx.output("Short 9:16", url(out))
+        ctx.done(s, f"{got:.0f} s from {youtube.stamp(start)} of the original.")
+
+
+def structure_analyse(video: Path) -> dict:
+    from . import structure
+    return structure.analyse(video)
+
+
 # ---------------------------------------------------------------- listing review actions
 
 def get_run(rid: str) -> dict:
@@ -3016,6 +3157,34 @@ RECIPES = {
         ],
         "one_of": [["scenes", "include_plain"]],
         "run": run_ad_batch,
+    },
+    "youtube_edit": {
+        "title": "YouTube edit", "length": "your video, cut and packaged",
+        "what": "Your recording with the silences cut out and the sound levelled for YouTube, captions from the speech, chapters for the description, three thumbnail candidates and a vertical Short. All made on this computer: no credits.",
+        "fields": [
+            {"id": "video", "type": "video", "label": "Your video", "required": True},
+            {"id": "cut_silence", "type": "checkbox", "label": "Cut out silences", "default": True},
+            {"id": "gap", "type": "select", "label": "Silences to cut", "options": ["Natural (0.7 s)", "Tight (0.4 s)", "Only long pauses (1.2 s)"]},
+            {"id": "level", "type": "checkbox", "label": "Level the sound for YouTube (-14 LUFS)", "default": True},
+            {"id": "captions", "type": "checkbox", "label": "Captions from the speech (on this computer)", "default": True},
+            {"id": "cap_lang", "type": "select", "label": "Spoken language", "options": list(YT_LANGS)},
+            {"id": "burn", "type": "checkbox", "label": "Also burn the captions into the video"},
+            {"id": "chapters", "type": "checkbox", "label": "Chapters for the description", "default": True},
+            {"id": "thumbnails", "type": "checkbox", "label": "Thumbnail candidates", "default": True},
+            {"id": "thumb_title", "type": "text", "label": "Thumbnail title (optional)", "placeholder": "How I edit a video in 10 minutes"},
+            {"id": "short_start", "type": "text", "label": "Short: start time in your video (optional)", "placeholder": "1:05"},
+            {"id": "short_length", "type": "select", "label": "Short length (seconds)", "options": ["30", "15", "45", "60"]},
+            {"id": "short_fit", "type": "select", "label": "Short framing", "options": ["Crop to the middle (a person talking)", "Whole picture on a blurred fill"]},
+        ],
+        "sections": [
+            {"id": "video", "title": "Video", "hint": "A recording up to about 30 minutes works best on a laptop.", "fields": ["video"]},
+            {"id": "edit", "title": "Edit", "hint": "Silences are cut with a short breath kept on each side.", "fields": ["cut_silence", "gap", "level"]},
+            {"id": "text", "title": "Captions and chapters", "hint": "Speech recognition runs on this computer (Whisper): free, nothing is uploaded.",
+             "fields": ["captions", "cap_lang", "burn", "chapters"]},
+            {"id": "pack", "title": "Thumbnails and Short", "hint": "Three frames from the start, middle and end, sharp and well lit.",
+             "fields": ["thumbnails", "thumb_title", "short_start", "short_length", "short_fit"]},
+        ],
+        "run": run_youtube_edit,
     },
     "storyboard_film": {
         "title": "Storyboard film", "length": "2 to 8 shots, keyframes first",

@@ -11,6 +11,8 @@ fi
 [ -d .venv ] || python3 -m venv .venv
 . .venv/bin/activate
 pip install -q -r requirements.txt
+# captions for YouTube edits (optional): a failed install only turns that one feature off
+pip install -q -r requirements-youtube.txt || echo "(Captions for YouTube edits are off: faster-whisper didn't install.)"
 KEYFILE="$HOME/.studio-desk-runway-key"
 if [ -z "$RUNWAYML_API_SECRET" ] && [ -f "$KEYFILE" ]; then RUNWAYML_API_SECRET="$(cat "$KEYFILE")"; fi
 if [ -z "$RUNWAYML_API_SECRET" ]; then

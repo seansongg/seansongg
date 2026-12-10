@@ -1,0 +1,2 @@
+# Optional: captions for the YouTube edit template, made on this computer (free; the Whisper model downloads once).
+faster-whisper>=1.1

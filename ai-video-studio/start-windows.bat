@@ -8,6 +8,7 @@ where ffmpeg >nul 2>nul || (winget install -e --id Gyan.FFmpeg || (echo Install 
 if not exist .venv python -m venv .venv
 call .venv\Scripts\activate.bat
 pip install -q -r requirements.txt
+pip install -q -r requirements-youtube.txt || echo (Captions for YouTube edits are off: faster-whisper didn't install.)
 set "KEYFILE=%USERPROFILE%\.studio-desk-runway-key"
 if "%RUNWAYML_API_SECRET%"=="" if exist "%KEYFILE%" set /p RUNWAYML_API_SECRET=<"%KEYFILE%"
 if "%RUNWAYML_API_SECRET%"=="" (
