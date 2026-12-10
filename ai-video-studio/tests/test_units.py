@@ -1664,3 +1664,15 @@ def test_one_hand_layout_maps_onto_every_size_inside_its_safe_area():
         top, bottom = social.FORMATS[dst]["safe"]
         assert top <= m["words"]["y"] <= 1 - bottom and m["scale"] == 1.2 and m["words"]["x"] == 0.4
     assert social.clean_adj({"words": {"x": 9, "y": -3}, "scale": 7, "align": "diagonal"}) == {"words": {"x": 1, "y": 0}, "scale": 1.5}
+
+
+def test_a_scene_photo_given_as_the_product_is_shown_whole_not_cut_into(photos):
+    """A scene photo (a mug on a table) in the product slot came out as a strip of table with the mug gone: the
+    cut-out guessed a 'product' on a backdrop that wasn't one (2026-12-10)."""
+    scene = Path(photos["scene"]["path"])                     # wall, table, the grey box at (300,260)-(720,560)
+    for fmt in social.FORMATS:
+        img, _ = social.compose(fmt, None, scene, _st(), "Slow mornings", "", "Shop now", "")
+        a = np.asarray(img.convert("RGB")).astype(int)
+        box = (np.abs(a - [140, 140, 145]).sum(2) < 12).sum()   # the product's grey
+        lid = (np.abs(a - [20, 20, 30]).sum(2) < 12).sum()      # and its dark band
+        assert box > 3000 and lid > 600, (fmt, box, lid)

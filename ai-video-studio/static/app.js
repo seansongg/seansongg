@@ -2468,5 +2468,5 @@ $('finGo').onclick = async () => {
   } catch (x) { $('finErr').textContent = x.message; $('finErr').hidden = false; }
 };
 $('finDlg').addEventListener('close', () => clearTimeout(finTimer));
-window.studio = { $, esc, api, post, uploadFile, S };   // for canvas.js
+window.studio = { $, esc, api, post, uploadFile, S, openAds };   // for canvas.js
 }

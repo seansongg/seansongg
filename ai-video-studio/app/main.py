@@ -1215,7 +1215,7 @@ async def run_canvas_node(cid: str, nid: str, req: CanvasRun):
         raise HTTPException(400, "Still generating: " + ", ".join(w["card"] for w in got["waiting"] if w["busy"]) + ". Run this card when it has finished.")
     if got["waiting"]:
         raise HTTPException(400, "Nothing made yet in: " + ", ".join(w["card"] for w in got["waiting"]) + ". Run that card first.")
-    if len(got["prompt"]) < 3 and n["type"] not in ("upscale", "sound_mix"):
+    if len(got["prompt"]) < 3 and n["type"] not in ("upscale", "sound_mix", "ad_set"):
         raise HTTPException(400, "Write what to make, on the card or in a joined text card.")
     d, kind, pics = n["data"], n["type"], got["pictures"]
     if kind == "gen_image":
@@ -1243,6 +1243,21 @@ async def run_canvas_node(cid: str, nid: str, req: CanvasRun):
             ar = AudioReq(kind=kind, prompt=got["prompt"][:4000], duration=float(d.get("duration") or (30 if kind == "music" else 4)),
                           instrumental=True if kind == "music" else None, project_code=req.project_code, quote=req.quote)
         out = await make_audio(ar)
+    elif kind == "ad_set":                         # a template run: words checked, three sizes laid out here
+        if not pics:
+            raise HTTPException(400, "Join a picture into this card: a product photo, a generated scene, or both.")
+        photo = next((a for a in pics if a not in got["made"]), None)        # a real photo is the product reference
+        # the scene: a generated picture, else the last photo joined. One photo alone is both, so the ad shows it
+        # whole: a photo brought in may be a scene, not a plain-backdrop packshot (2026-12-10)
+        scene = next((a for a in reversed(pics) if a in got["made"]), None) or pics[-1]
+        fields = {"product_photo": photo or scene, "scene_photo": scene, "product_name": (d.get("product_name") or "").strip(),
+                  "ad_headline": (d.get("ad_headline") or got["prompt"]).strip()[:120], "ad_sub": (d.get("ad_sub") or "").strip(),
+                  "ad_cta": d.get("ad_cta") or "Shop now", "ad_offer": (d.get("ad_offer") or "").strip(), "project_code": req.project_code}
+        if req.quote:
+            return {"credits": 0, "usd": 0.02 if scene and picreview.available() else 0, "provider": "this computer",
+                    "note": "Laid out and checked on this computer; finding the product in the scene with Claude is about $0.02."
+                    if scene and picreview.available() else "Laid out and checked on this computer: free."}
+        out = await template_run("social_ads", RunReq(fields=fields))
     else:                                          # sound_mix: mixed on this computer
         if len(got["clips"]) != 1:
             raise HTTPException(400, "Join one video card into this card." if not got["clips"] else "This card takes one clip: join only one.")

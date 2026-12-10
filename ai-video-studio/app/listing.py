@@ -277,7 +277,9 @@ def _photo_on_paper(st: Style, photo: Path, w: int, h: int) -> Image.Image | Non
         coef, *_ = np.linalg.lstsq(A[keep], Y[keep], rcond=None)
         res = np.abs(A @ coef - Y).sum(1)
         keep = res < 24
-    if keep.mean() < 0.7:        # most of the border isn't a smooth backdrop
+    # a backdrop fits the smooth surface almost all round (measured 1.0); a room with a flat wall and table fitted
+    # 0.73 and passed the old 0.7, so its table was taken for the product (2026-12-10)
+    if keep.mean() < 0.85:
         return None
     field = (X(xx / W_, yy / H) @ coef).astype(np.float32)
     paper = np.array(st.paper, np.float32)
@@ -285,6 +287,12 @@ def _photo_on_paper(st: Style, photo: Path, w: int, h: int) -> Image.Image | Non
     # backdrop pixels become exactly paper; the product and its real shadow, which are darker, stay
     d = np.clip((paper - cv2.GaussianBlur(a, (0, 0), 2)).mean(axis=2), 0, None)
     alpha = np.clip((d - 4) / 16, 0, 1)
+    # what runs along most of an edge of the frame is a table, a floor or a wall, not a product on a backdrop:
+    # a scene with a flat wall and table passed as plain, the table was kept as "the product" and the product
+    # dropped as a speck (2026-12-10). Judged before the edge fade below hides it.
+    dark = alpha > 0.5
+    if max(dark[0].mean(), dark[-1].mean(), dark[:, 0].mean(), dark[:, -1].mean()) > 0.5:
+        return None
     # near the photo's own edges, fade to paper so any backdrop the surface missed can't show a hard line
     Hh, Ww = alpha.shape
     fy = np.clip(np.minimum(np.arange(Hh), Hh - 1 - np.arange(Hh)) / (Hh * 0.14), 0, 1)
@@ -297,6 +305,9 @@ def _photo_on_paper(st: Style, photo: Path, w: int, h: int) -> Image.Image | Non
     n, lab, stats, _ = cv2.connectedComponentsWithStats((alpha > 0.5).astype(np.uint8))
     if n > 1:
         big = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+        # what runs along most of an edge of the frame is a table, a floor or a wall, not a product on a backdrop:
+        # a scene with a flat wall and table passed as plain, the table was kept as "the product" and the product
+        # dropped as a speck (2026-12-10)
         r = max(9, int(min(alpha.shape) * 0.03)) | 1          # room for the product's own soft shadow
         near = cv2.dilate((lab == big).astype(np.uint8), np.ones((r, r), np.uint8)).astype(np.float32)
         alpha = alpha * cv2.GaussianBlur(near, (0, 0), r / 3)
@@ -318,9 +329,17 @@ def _product_on(st: Style, photo: Path, w: int, h: int) -> Image.Image:
         return plain
     tile = Image.new("RGB", (w, h), st.paper)
     try:
-        im, mask, _ = cutout(photo)
+        im, mask, notes = cutout(photo)
     except ValueError:
-        return _cover(ImageOps.exif_transpose(Image.open(photo)).convert("RGB"), w, h)
+        notes = None
+    if not notes or not notes.get("background_even"):
+        # not a backdrop: a scene. A cut-out there is a guess, and cropping to fill cuts into it: a scene photo given
+        # as the product came out as a strip of table with the product gone (2026-12-10). The whole photo, never cut into.
+        whole = ImageOps.exif_transpose(Image.open(photo)).convert("RGB")
+        sc = min(w * 0.92 / whole.width, h * 0.92 / whole.height)
+        whole = whole.resize((round(whole.width * sc), round(whole.height * sc)), Image.LANCZOS)
+        tile.paste(whole, ((w - whole.width) // 2, (h - whole.height) // 2))
+        return tile
     ys, xs = np.where(mask > 127)
     prod = im.crop((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
     m = Image.fromarray(mask).crop((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))

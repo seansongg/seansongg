@@ -488,6 +488,12 @@
     "Join one video card into this card.": "이 카드에 영상 카드 하나를 이으세요.",
     "Join a voiceover, music or sound effect card into this card.": "이 카드에 보이스오버·음악·효과음 카드를 이으세요.",
     "Mixing is done on this computer: free.": "믹스는 이 컴퓨터에서 해요: 무료.",
+    "Ad set": "광고 세트",
+    "Make the ads": "광고 만들기",
+    "Join the product photo, a generated scene, or both. Joined text is the headline when the card has none.": "제품 사진, 생성한 장면, 또는 둘 다 이으세요. 카드에 헤드라인이 없으면 이어진 문구가 헤드라인이 돼요.",
+    "Some checks need a look.": "확인이 필요한 검사가 있어요.",
+    "Review and arrange": "검토하고 배치 편집",
+    "Join a picture into this card: a product photo, a generated scene, or both.": "이 카드에 사진을 이으세요: 제품 사진, 생성한 장면, 또는 둘 다.",
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',
   };
@@ -502,6 +508,7 @@
     return x;
   }).join('; ');
   const PATTERNS = [
+    [/^Run this card for about \$([\d.]+)\?$/, (m, a) => `이 카드를 실행할까요? 약 $${a}가 들어요.`],
     [/^Run this card for about (\d+) credits\?$/, (m, a) => `이 카드를 실행할까요? 약 ${a}크레딧이 들어요.`],
     [/^Make a (\d+) s clip for about (\d+) credits\?$/, (m, a, b) => `${a}초 클립을 만들까요? 약 ${b}크레딧이 들어요.`],
     [/^Still generating: (.+)\. Run this card when it has finished\.$/, (m, a) => `아직 생성 중: ${a.split(', ').map(x => KO[x] || x).join(', ')}. 끝나면 이 카드를 실행하세요.`],

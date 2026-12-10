@@ -3,6 +3,12 @@
    English. To add another language, copy this file. */
 (() => {
   const ES = {
+    "Ad set": "Set de anuncios",
+    "Make the ads": "Crear los anuncios",
+    "Join the product photo, a generated scene, or both. Joined text is the headline when the card has none.": "Une la foto del producto, una escena generada o ambas. Si la tarjeta no tiene titular, el texto unido lo será.",
+    "Some checks need a look.": "Algunas comprobaciones necesitan revisión.",
+    "Review and arrange": "Revisar y colocar",
+    "Join a picture into this card: a product photo, a generated scene, or both.": "Une una foto a esta tarjeta: la del producto, una escena generada o ambas.",
     "Add a card from the bar above. Join cards by dragging from a card's right dot to another card. Drag the empty space to move around; scroll to zoom. Shift-click card titles to select several; Delete removes them.": "Añade una tarjeta desde la barra de arriba. Une tarjetas arrastrando desde el punto derecho de una tarjeta hasta otra. Arrastra el espacio vacío para moverte; desplaza para hacer zoom. Mayús+clic en los títulos para elegir varias; Supr las quita.",
     "Edit image": "Editar imagen",
     "Add sound": "Añadir sonido",
@@ -1195,6 +1201,7 @@
   const why = { 'lively voice': 'voz con energía', 'a lot said': 'mucho texto', 'a question or exclamation': 'una pregunta o exclamación', 'the strongest stretch left': 'el mejor tramo restante' };
   const kinds = { 'Shorts, TikTok, Reels 9:16': 'Shorts, TikTok, Reels 9:16', 'Instagram feed 4:5': 'feed de Instagram 4:5', 'Reels cover': 'portada de Reels' };
   const PATTERNS = [
+    [/^Run this card for about \$([\d.]+)\?$/, (m, a) => `¿Ejecutar esta tarjeta por unos $${a}?`],
     [/^Run this card for about (\d+) credits\?$/, (m, a) => `¿Ejecutar esta tarjeta por unos ${a} créditos?`],
     [/^Make a (\d+) s clip for about (\d+) credits\?$/, (m, a, b) => `¿Crear un clip de ${a} s por unos ${b} créditos?`],
     [/^Still generating: (.+)\. Run this card when it has finished\.$/, (m, a) => `Aún generando: ${a.split(', ').map(t).join(', ')}. Ejecuta esta tarjeta cuando termine.`],

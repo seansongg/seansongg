@@ -1715,3 +1715,26 @@ def test_a_canvas_cards_failure_stays_on_that_card_when_another_card_runs():
     assert out.returncode == 0, out.stderr
     got = dict(json.loads(out.stdout.strip().splitlines()[-1]))
     assert "Still generating" in got["a"] and got["b"] == "", got
+
+
+def test_a_canvas_ad_set_card_lays_out_three_checked_ads_from_the_picked_picture(client, photos):
+    """Canvas to ads: the real photo stays the product reference, the generated picture becomes the scene, and the
+    run is the same social ad set the layout editor opens."""
+    nodes = [{"id": "p1", "type": "image", "x": 0, "y": 0, "data": {"asset": photos["product"]["id"]}},
+             {"id": "g1", "type": "gen_image", "x": 300, "y": 0, "data": {"prompt": "the mug on a sunlit counter", "count": 1}},
+             {"id": "t1", "type": "text", "x": 0, "y": 300, "data": {"text": "Slow mornings"}},
+             {"id": "a1", "type": "ad_set", "x": 600, "y": 0, "data": {"product_name": "teal mug"}}]
+    c = _board(client, nodes, [{"from": "p1", "to": "g1"}, {"from": "p1", "to": "a1"}, {"from": "g1", "to": "a1"}, {"from": "t1", "to": "a1"}])
+    cid = c["id"]
+    card = lambda nid: next(n for n in client.get(f"/api/canvases/{cid}").json()["nodes"] if n["id"] == nid)
+    assert client.post(f"/api/canvases/{cid}/nodes/g1/run", json={}).status_code == 200
+    scene = wait_until(lambda: (lambda n: n["results"][0]["asset"] if n["results"][0]["status"] == "succeeded" else None)(card("g1")), 120)
+    r = client.post(f"/api/canvases/{cid}/nodes/a1/run", json={})
+    assert r.status_code == 200, r.text
+    rid = card("a1")["data"]["jobs"][0]
+    run = wait_run(client, rid, 180)
+    assert run["recipe"] == "social_ads" and run["status"] == "done", run.get("error")
+    f = run["fields"]
+    assert f["product_photo"] == photos["product"]["id"] and f["scene_photo"] == scene and f["ad_headline"] == "Slow mornings"
+    res = card("a1")["results"][0]
+    assert res["kind"] == "ads" and [a["slot"] for a in res["ads"]] == ["feed_1x1", "feed_4x5", "story_9x16"]

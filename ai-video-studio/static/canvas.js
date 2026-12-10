@@ -1,14 +1,14 @@
 /* Canvas: cards joined by lines. Text and pictures flow along the lines into generation cards; any result can
    be picked and passed on, so an idea branches instead of starting over. Generating asks first and says the cost. */
 {
-const { $, esc, api, post, uploadFile, S } = window.studio;
+const { $, esc, api, post, uploadFile, S, openAds } = window.studio;
 const t = s => window.studioLang?.t ? window.studioLang.t(s) : s;
 const KIND = { text: 'Text', image: 'Image', gen_image: 'Generate image', edit_image: 'Edit image', upscale: 'Upscale',
-  gen_video: 'Generate video', voice: 'Voiceover', music: 'Music', sfx: 'Sound effect', sound_mix: 'Add sound' };
+  gen_video: 'Generate video', voice: 'Voiceover', music: 'Music', sfx: 'Sound effect', sound_mix: 'Add sound', ad_set: 'Ad set' };
 // as app/canvas.py: which cards hand on a picture, a sound or a clip, and what each card takes in
 const PICTURE = ['image', 'gen_image', 'edit_image', 'upscale'], SOUND = ['voice', 'music', 'sfx'];
 const TAKES = { gen_image: ['text', ...PICTURE], edit_image: ['text', ...PICTURE], upscale: PICTURE, gen_video: ['text', ...PICTURE],
-  voice: ['text'], music: ['text'], sfx: ['text'], sound_mix: ['gen_video', ...SOUND] };
+  voice: ['text'], music: ['text'], sfx: ['text'], sound_mix: ['gen_video', ...SOUND], ad_set: ['text', ...PICTURE] };
 const OUT = ['text', ...PICTURE, 'gen_video', ...SOUND, 'sound_mix'];
 const voiceList = () => (S.cfg?.providers?.find(p => p.tasks.includes('tts') && p.available && p.id !== 'mock') || S.cfg?.providers?.find(p => p.tasks.includes('tts')))?.options?.tts?.voices || ['Serene'];
 const W = 280;
@@ -65,7 +65,8 @@ function card(n) {
   const d = n.data, out = OUT.includes(n.type), inp = !!TAKES[n.type];
   const area = (f, ph, rows = 3) => `<textarea class="cv-in" data-f="${f}" rows="${rows}" placeholder="${esc(t(ph))}">${esc(d[f] || '')}</textarea>`;
   const sel = (f, opts, cur) => `<select data-f="${f}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(t(l))}</option>`).join('')}</select>`;
-  const go = `<button type="button" class="btn cv-run">${esc(t(n.type === 'sound_mix' ? 'Mix · free' : 'Generate'))}</button><div class="cv-res">${results(n)}</div>`;
+  const go = `<button type="button" class="btn cv-run">${esc(t({ sound_mix: 'Mix · free', ad_set: 'Make the ads' }[n.type] || 'Generate'))}</button><div class="cv-res">${results(n)}</div>`;
+  const line = (f, label, ph = '') => `<label class="cv-l">${esc(t(label))}<input data-f="${f}" value="${esc(d[f] || '')}" placeholder="${esc(t(ph))}"></label>`;
   let body = '';
   if (n.type === 'text') body = area('text', 'Words to join into a generation: a subject, a look, a line of copy', 4);
   if (n.type === 'image') body = d.asset ? `<img class="cv-pic" src="${esc(d.url || '')}" alt="">`
@@ -80,6 +81,10 @@ function card(n) {
   if (n.type === 'voice') body = area('prompt', 'The script to say (joined text comes first)') + `<div class="cv-opts">${sel('voice', voiceList().map(v => [v, v]), d.voice || voiceList()[0])}</div>` + go;
   if (n.type === 'music') body = area('prompt', 'The music: mood, instruments, tempo') + `<div class="cv-opts">${sel('duration', [15, 30, 60].map(x => [x, x + ' s']), d.duration || 30)}</div>` + go;
   if (n.type === 'sfx') body = area('prompt', 'The sound: what makes it, where') + `<div class="cv-opts">${sel('duration', [2, 4, 8].map(x => [x, x + ' s']), d.duration || 4)}</div>` + go;
+  if (n.type === 'ad_set') body = `<p class="sub">${esc(t('Join the product photo, a generated scene, or both. Joined text is the headline when the card has none.'))}</p>`
+    + line('product_name', 'What the product is', 'a matte ceramic coffee mug') + line('ad_headline', 'Headline', 'Coffee tastes better slow.')
+    + line('ad_sub', 'Line under the headline (optional)') + `<div class="cv-opts">${sel('ad_cta', ['Shop now', 'Learn more', 'Get yours', 'See how it works', 'Order now'].map(x => [x, x]), d.ad_cta || 'Shop now')}</div>`
+    + line('ad_offer', 'Offer badge (optional)') + go;
   if (n.type === 'sound_mix') body = `<p class="sub">${esc(t('Join one video card and any voiceover, music and sound effect cards. The music goes quieter under the voice.'))}</p>` + go;
   return `<div class="cv-node cv-${n.type}${CV.sel.has(n.id) ? ' sel' : ''}" data-id="${esc(n.id)}" style="left:${n.x}px;top:${n.y}px;width:${W}px">
     <header class="cv-head"><span>${esc(t(KIND[n.type]))}</span><button type="button" class="cv-x" title="${esc(t('Remove'))}" aria-label="${esc(t('Remove'))}">×</button></header>
@@ -95,6 +100,8 @@ function results(n) {
   return rs.map(r => {
     if (r.status === 'failed' || r.status === 'cancelled') return `<div class="cv-r bad" title="${esc(r.error || '')}">${esc(t(r.status === 'failed' ? 'Failed' : 'Cancelled'))}</div>`;
     if (r.status !== 'succeeded') return `<div class="cv-r wait">${esc(t('Generating'))}</div>`;
+    if (r.kind === 'ads') return `<div class="cv-r wide ads"><div class="cv-ads">${r.ads.map(a => `<img src="${esc(a.url)}" alt="${esc(a.label)}" title="${esc(t(a.label))}">`).join('')}</div>
+      <p class="sub">${esc(t(r.ads.some(a => a.warn) ? 'Some checks need a look.' : 'All checks passed.'))}</p><button type="button" class="btn ghost cv-ads-open" data-run="${esc(r.run)}">${esc(t('Review and arrange'))}</button></div>`;
     const on = key(r) === pick ? ' on' : '';
     const use = many ? `<button type="button" class="cv-use${on}" data-pick="${esc(key(r))}">${esc(t(on ? 'Passed on' : 'Pass this one on'))}</button>` : '';
     if (r.kind === 'video') return `<div class="cv-r wide${on}"><video src="${esc(r.url)}" ${r.thumb ? `poster="${esc(r.thumb)}"` : ''} controls muted playsinline></video>${use}</div>`;
@@ -250,6 +257,8 @@ $('cvWorld').addEventListener('click', async e => {
   const pk = e.target.closest('[data-pick]');
   if (pk) { snap(); n.data.pick = pk.dataset.pick; draw(); changed(); return; }
   if (e.target.closest('.cv-lib')) { library(el); return; }
+  const ao = e.target.closest('.cv-ads-open');
+  if (ao) { openAds(ao.dataset.run); return; }
   const li = e.target.closest('[data-lib]');
   if (li) { snap(); Object.assign(n.data, { asset: li.dataset.lib, url: li.dataset.url }); draw(); changed(); return; }
   if (e.target.closest('.cv-run')) run(n, e.target.closest('.cv-run'));
@@ -280,9 +289,10 @@ async function run(n, btn) {
   btn.disabled = true;
   try {
     const q = await post(base, { quote: true });
-    if (q.credits !== 0) {                                       // anything that costs is asked first, with its price
+    if (q.credits !== 0 || q.usd > 0) {                          // anything that costs is asked first, with its price
       const c = Math.round(q.credits);
-      const what = n.type === 'gen_image' ? `Make ${n.data.count || 2} pictures for about ${c} credits?`
+      const what = q.credits === 0 ? `Run this card for about $${q.usd.toFixed(2)}?`
+        : n.type === 'gen_image' ? `Make ${n.data.count || 2} pictures for about ${c} credits?`
         : n.type === 'gen_video' ? `Make a ${n.data.duration || 5} s clip for about ${c} credits?` : `Run this card for about ${c} credits?`;
       const ask = q.credits == null ? t("This model's price isn't published, so the cost is unknown until it runs. Start anyway?") : t(what);
       if (!confirm(ask)) return;
@@ -298,7 +308,7 @@ function merge(d) {                                              // the server's
 }
 function watch() {
   clearTimeout(CV.poll);
-  const busy = CV.doc && CV.doc.nodes.some(n => (n.results || []).some(r => r.status !== 'succeeded' && r.status !== 'failed' && r.status !== 'cancelled'));
+  const busy = CV.doc && CV.doc.nodes.some(n => (n.results || []).some(r => !['succeeded', 'failed', 'cancelled'].includes(r.status)));
   if (!busy) return;
   CV.poll = setTimeout(async () => {
     if (!CV.doc || document.body.dataset.mode !== 'canvas') return;

@@ -27,15 +27,16 @@ KINDS = {
     "music": "Music",               # a description -> a music bed
     "sfx": "Sound effect",          # a description -> a sound
     "sound_mix": "Add sound",       # one clip + voices, music, effects -> the clip with its sound, mixed here
+    "ad_set": "Ad set",             # a picture -> feed 1:1, feed 4:5 and story 9:16 ads, checked, arranged by hand after
 }
 PICTURE = {"image", "gen_image", "edit_image", "upscale"}     # cards that hand on a picture
 SOUND = {"voice", "music", "sfx"}                              # cards that hand on a sound
 CLIP = {"gen_video", "sound_mix"}                              # cards that hand on a clip
-RUNS = {"gen_image", "edit_image", "upscale", "gen_video", "voice", "music", "sfx", "sound_mix"}
+RUNS = {"gen_image", "edit_image", "upscale", "gen_video", "voice", "music", "sfx", "sound_mix", "ad_set"}
 # what a line may carry into each kind of card
 TAKES = {"gen_image": {"text"} | PICTURE, "edit_image": {"text"} | PICTURE, "upscale": PICTURE,
          "gen_video": {"text"} | PICTURE, "voice": {"text"}, "music": {"text"}, "sfx": {"text"},
-         "sound_mix": {"gen_video"} | SOUND}
+         "sound_mix": {"gen_video"} | SOUND, "ad_set": {"text"} | PICTURE}
 MAX_NODES = 300
 
 
@@ -85,7 +86,7 @@ def clean(doc: dict) -> tuple[list, list]:
             continue
         d = n.get("data") if isinstance(n.get("data"), dict) else {}
         keep = {k: d[k] for k in ("text", "prompt", "asset", "aspect", "count", "duration", "ratio", "pick", "jobs", "title",
-                                  "scale", "voice") if k in d}
+                                  "scale", "voice", "product_name", "ad_headline", "ad_sub", "ad_cta", "ad_offer") if k in d}
         if "text" in keep:
             keep["text"] = str(keep["text"])[:3000]
         if "prompt" in keep:
@@ -140,6 +141,18 @@ def results(n: dict) -> list[dict]:
     """What a generation card made, newest first: each job's state and its picture or clip."""
     out = []
     for jid in reversed(n["data"].get("jobs") or []):
+        if jid.startswith("run_"):                # an ad set is a template run: its three ads
+            from . import recipes
+            try:
+                run = recipes.get_run(jid)
+            except KeyError:
+                continue
+            ads = [{"label": o["label"], "url": o["url"], "slot": o["slot"],
+                    "warn": len([c for c in o.get("checks") or [] if c.get("level") == "warn"])}
+                   for o in run["outputs"] if o.get("slot") and not o["slot"].endswith("_b")]
+            out.append({"job": jid, "run": jid, "kind": "ads", "ads": ads, "error": run.get("error"),
+                        "status": {"done": "succeeded", "failed": "failed"}.get(run["status"], run["status"])})
+            continue
         j = store.get_job(jid)
         if not j:
             continue
@@ -195,7 +208,7 @@ def inputs(c: dict, nid: str) -> dict:
     """Everything joined into a card: the prompt (the joined text cards' words, then its own), the pictures,
     the sounds and the clips; and the cards it still waits for (busy: still generating)."""
     n = next(n for n in c["nodes"] if n["id"] == nid)
-    words, pics, sounds, clips, missing = [], [], [], [], []
+    words, pics, sounds, clips, missing, made = [], [], [], [], [], []
     by_id = {x["id"]: x for x in c["nodes"]}
     for e in c["edges"]:
         if e["to"] != nid:
@@ -211,6 +224,8 @@ def inputs(c: dict, nid: str) -> dict:
             missing.append({"card": src["data"].get("title") or KINDS[src["type"]], "busy": busy})
         elif o["kind"] == "image":
             pics.append(o["asset"])
+            if src["type"] != "image":
+                made.append(o["asset"])            # generated here, not a photo someone brought
         elif o["kind"] == "audio":
             sounds.append({"asset": o["asset"], "kind": {"voice": "voice", "music": "music"}.get(src["type"], "sfx")})
         else:
@@ -219,4 +234,4 @@ def inputs(c: dict, nid: str) -> dict:
     prompt = " ".join(words + ([own] if own else []))
     for a in pics + [x["asset"] for x in sounds]:
         assets.get(a)                            # a picture or sound deleted from the library fails here, not at the vendor
-    return {"prompt": prompt, "pictures": pics, "sounds": sounds, "clips": clips, "waiting": missing}
+    return {"prompt": prompt, "pictures": pics, "sounds": sounds, "clips": clips, "waiting": missing, "made": made}
