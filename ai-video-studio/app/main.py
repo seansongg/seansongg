@@ -2239,6 +2239,33 @@ async def run_social_update(rid: str, req: SocialReq):
         raise HTTPException(400, str(e))
 
 
+class LayoutReq(BaseModel):
+    version: str = Field("a", pattern="^(a|b)$")
+    fmt: str
+    adj: dict | None = None            # None or {} = the automatic layout
+    all_sizes: bool = False
+
+
+@app.post("/api/runs/{rid}/social/preview")
+async def run_social_preview(rid: str, req: LayoutReq):
+    """One ad with these layout changes, for the editor; nothing is saved."""
+    _run_or_404(rid)
+    try:
+        return await asyncio.to_thread(recipes.social_preview, rid, req.version, req.fmt, req.adj)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/runs/{rid}/social/layout")
+async def run_social_layout(rid: str, req: LayoutReq):
+    """Keep a layout arranged by hand (one size, or the same on all) and remake the version's ads. Free."""
+    _run_or_404(rid)
+    try:
+        return await asyncio.to_thread(recipes.social_layout, rid, req.version, req.fmt, req.adj, req.all_sizes)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 @app.delete("/api/runs/{rid}/social/b")
 async def run_social_drop_b(rid: str):
     _run_or_404(rid)

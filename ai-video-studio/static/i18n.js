@@ -1,5 +1,5 @@
-/* Korean / English switch.
-   The page is written in English; this file swaps visible text for Korean by exact match (plus a few
+/* Language switch (Korean built in; other languages add themselves from their own file, e.g. i18n-es.js).
+   The page is written in English; this file swaps visible text for the chosen language by exact match (plus a few
    patterns for numbers), and watches the page so text added later is translated too. The English
    original is kept, so switching back is exact. Values the app reads stay English: a chip keeps its
    English text in data-en, an <option> without a value gets its English text as the value, and
@@ -404,6 +404,35 @@
     'Used for the studio\'s look, end cards and AI labels on delivered files.': '스튜디오 화면, 엔드카드, 납품 파일의 AI 표시에 쓰여요.',
     'End card line': '엔드카드 문구', 'AI label text': 'AI 표시 문구', 'Main colour': '메인 색', 'Accent': '강조 색',
     'Logo (PNG with transparency)': '로고 (투명 배경 PNG)', 'Shown on end cards': '엔드카드에 표시돼요',
+    // ad layout editor
+    "Arrange the ad": "광고 배치 편집",
+    "Arrange": "배치 편집",
+    "Move": "옮기기",
+    "Photo": "사진",
+    "Drag the words on the ad. The dotted lines are where a story's own bars cover it.": "광고 위에서 문구를 끌어 옮기세요. 점선 바깥은 스토리 앱의 상단·하단 바가 가리는 곳이에요.",
+    "Drag the photo to frame it; the slider zooms. The product's outline shows where it lands.": "사진을 끌어 구도를 잡고, 슬라이더로 확대하세요. 점선 상자가 제품 위치예요.",
+    "Photo zoom": "사진 확대",
+    "Headline size": "헤드라인 크기",
+    "Align": "정렬",
+    "Centre": "가운데",
+    "Automatic": "자동",
+    "Light text": "밝은 글자",
+    "Dark text": "어두운 글자",
+    "Save this size · free": "이 사이즈 저장 · 무료",
+    "Save on all three sizes · free": "세 사이즈 모두에 저장 · 무료",
+    "Back to the automatic layout": "자동 배치로 되돌리기",
+    "The words sit on the product: move them, or frame the photo so the product is elsewhere.": "문구가 제품 위에 있어요: 문구를 옮기거나, 제품이 다른 곳에 오도록 사진 구도를 바꾸세요.",
+    "The words stay clear of the product.": "문구가 제품을 가리지 않아요.",
+    "Layout: arranged by hand.": "배치: 직접 편집함.",
+    "Text and button sit inside the story safe area (top 14%, bottom 20% kept clear).": "문구와 버튼이 스토리 안전 영역 안에 있어요 (위 14%, 아래 20% 비움).",
+    "Text reaches into the top 14% or bottom 20%, where the app's own bars cover it. Shorten the headline.": "문구가 위 14%나 아래 20%에 걸쳐요. 앱의 바가 가리는 곳이에요. 헤드라인을 줄이세요.",
+    "Text reaches into the top 14% or bottom 20%, where the app's own bars cover it. Move the words between the dotted lines.": "문구가 위 14%나 아래 20%에 걸쳐요. 앱의 바가 가리는 곳이에요. 점선 사이로 옮기세요.",
+    "The words may sit on the product. Use a scene where the product is higher in the frame, or a calmer lower third.": "문구가 제품 위에 올 수 있어요. 제품이 화면 위쪽에 있는 장면이나, 아래쪽이 차분한 장면을 쓰세요.",
+    "The words may sit on the product. Shorten the words.": "문구가 제품 위에 올 수 있어요. 문구를 줄이세요.",
+    "Layout: photo fills the frame, words below the product.": "배치: 사진이 화면을 채우고 문구는 제품 아래.",
+    "Layout: photo on the left, words on the right.": "배치: 사진 왼쪽, 문구 오른쪽.",
+    "Layout: the whole photo above the words (no crop into the product).": "배치: 문구 위에 사진 전체 (제품을 자르지 않음).",
+    "Layout: the product on your brand colour.": "배치: 브랜드 색 위에 제품.",
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',
   };
@@ -418,6 +447,9 @@
     return x;
   }).join('; ');
   const PATTERNS = [
+    [/^Words and button cover (\d+)% of the picture\.( Over 20% tends to reach fewer people: shorten it\.)?$/, (m, a, b) => `문구와 버튼이 화면의 ${a}%를 차지해요.` + (b ? ' 20%가 넘으면 도달이 줄어드는 경향이 있어요: 줄이세요.' : '')],
+    [/^Text contrast ([\d.]+):1 against the background\.( Below 4\.5:1 is hard to read; use a calmer photo\.)?$/, (m, a, b) => `배경 대비 글자 명암비 ${a}:1.` + (b ? ' 4.5:1보다 낮으면 읽기 어려워요. 더 차분한 사진을 쓰세요.' : '')],
+    [/^Smallest text is about (\d+) px on a phone\.( Too small: shorten the line under the headline\.)?$/, (m, a, b) => `가장 작은 글자가 휴대폰에서 약 ${a}px이에요.` + (b ? ' 너무 작아요: 헤드라인 아래 문구를 줄이세요.' : '')],
     [/^Other templates \((\d+)\)$/, (m, a) => `다른 템플릿 (${a})`],
     [/^Earlier clips \((\d+)\)$/, (m, a) => `이전 클립 ${a}개`],
     [/^(\d+) cr$/, (m, a) => `${a}크레딧`],
@@ -582,6 +614,8 @@
     [/^Check the whole set with Claude for about \$([\d.]+)\?$/, (m, a) => `Claude로 세트 전체를 점검할까요? 약 $${a}가 들어요.`],
     [/^(Scene|Step \d) doesn't match the rest of the set: (.*)$/, (m, a, b) => `${a.replace(/^Step (\d)$/, '$1단계').replace('Scene', '장면')}이(가) 세트의 다른 사진과 달라요: ${b}`],
     [/^· version ([AB])$/, (m, a) => `· ${a} 버전`],
+    [/^(Feed square 1:1|Feed portrait 4:5|Story \/ Reels 9:16)( · version [AB])? · arranged by hand$/, (m, a, b) => `${KO[a]}${b ? ` · ${b.slice(-1)} 버전` : ''} · 직접 편집함`],
+    [/^(Feed square 1:1|Feed portrait 4:5|Story \/ Reels 9:16) · version ([AB])$/, (m, a, b) => `${KO[a]} · ${b} 버전`],
     [/^(Feed square 1:1|Feed portrait 4:5|Story \/ Reels 9:16) · version B$/, (m, a) => `${KO[a]} · B 버전`],
     [/^Reel 9:16 · ([\d.]+) s$/, (m, a) => `릴스 9:16 · ${a}초`],
     [/^Feature (\d) photo \(optional: (the product on your brand colour|the header photo|the product)\)$/, (m, a) => `특징 ${a} 사진 (선택: 없으면 제품)`],
@@ -601,33 +635,44 @@
   ];
   const ATTRS = ['placeholder', 'title', 'aria-label'];
   const SKIP = 'script,style,textarea,.prompt,.g-text small,[data-no-i18n],#brandName';
+  // every language but English is a dictionary plus patterns; another language is one more file that calls
+  // studioLang.add() (static/i18n-es.js). Text the language doesn't have stays English, never blank.
+  const LANGS = { en: { name: 'English' }, ko: { name: '한국어', dict: KO, patterns: PATTERNS } };
   const orig = new WeakMap();              // text node -> English
+  const shown = new WeakMap();             // text node or element -> what this file last put there
   let lang = 'en';
-  try { lang = localStorage.getItem('studio-lang') || (navigator.language || '').startsWith('ko') && 'ko' || 'en'; } catch {}
 
-  const ko = en => {
+  const translate = (L, en) => {
+    if (!L || !L.dict) return null;
     const t = en.trim(); if (!t) return null;
-    if (KO[t]) return en.replace(t, KO[t]);
-    for (const [re, f] of PATTERNS) { const m = t.match(re); if (!m) continue; const r = f(...m); if (r != null) return en.replace(t, r); }   // null: not this pattern after all
+    if (L.dict[t]) return en.replace(t, L.dict[t]);
+    for (const [re, f] of L.patterns || []) { const m = t.match(re); if (!m) continue; const r = f(...m); if (r != null) return en.replace(t, r); }   // null: not this pattern after all
     return null;
   };
+  const ko = en => translate(LANGS.ko, en);   // the Korean patterns call this for their parts
+  const tr = en => translate(LANGS[lang], en);
+  // A node's text is new English from the app unless it is exactly what this file last wrote there: comparing
+  // with the current language's translation took Spanish left on screen for English when switching to Korean.
   function textNode(n) {
     const p = n.parentElement; if (!p || p.closest(SKIP)) return;
     let en = orig.get(n);
-    if (en === undefined || (n.nodeValue !== en && n.nodeValue !== ko(en))) { en = n.nodeValue; orig.set(n, en); }   // new text from the app
+    if (en === undefined || (n.nodeValue !== en && n.nodeValue !== shown.get(n))) { en = n.nodeValue; orig.set(n, en); }   // new text from the app
     const chip = p.closest('.chip'); if (chip && !chip.dataset.en) chip.dataset.en = en.trim();
     if (p.tagName === 'OPTION' && !p.hasAttribute('value')) p.setAttribute('value', en.trim());
-    const want = lang === 'ko' ? (ko(en) ?? en) : en;
+    const want = tr(en) ?? en;
+    shown.set(n, want);
     if (n.nodeValue !== want) n.nodeValue = want;
   }
   function attrs(el) {
     if (el.closest(SKIP) && el.tagName !== 'TEXTAREA') return;
+    let mine = shown.get(el); if (!mine) shown.set(el, (mine = {}));
     for (const a of ATTRS) {
       const key = 'i18n' + a.replace(/-./g, s => s[1].toUpperCase()).replace(/^./, c => c.toUpperCase());
       const cur = el.getAttribute(a); if (cur == null) continue;
       let en = el.dataset[key];
-      if (en === undefined || (cur !== en && cur !== ko(en))) { en = cur; el.dataset[key] = en; }
-      const want = lang === 'ko' ? (ko(en) ?? en) : en;
+      if (en === undefined || (cur !== en && cur !== mine[a])) { en = cur; el.dataset[key] = en; }
+      const want = tr(en) ?? en;
+      mine[a] = want;
       if (cur !== want) el.setAttribute(a, want);
     }
   }
@@ -638,23 +683,51 @@
     const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
     let n; while ((n = w.nextNode())) n.nodeType === 3 ? textNode(n) : attrs(n);
   }
+  // the switch shows one button per language this page has, so adding a language file adds its button
+  function buttons() {
+    for (const box of document.querySelectorAll('.langsw')) {
+      const have = [...box.querySelectorAll('[data-lang-set]')].map(b => b.dataset.langSet).join();
+      if (have === Object.keys(LANGS).join()) continue;
+      box.textContent = ''; box.setAttribute('data-no-i18n', '');   // each name in its own language
+      for (const [code, L] of Object.entries(LANGS)) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.dataset.langSet = code; b.lang = code; b.textContent = L.name;
+        box.append(b);
+      }
+      box.style.gridTemplateColumns = `repeat(${Object.keys(LANGS).length}, 1fr)`;
+    }
+  }
   function apply() {
+    if (!document.body) return;
     document.documentElement.lang = lang;
+    buttons();
     walk(document.body);
     for (const b of document.querySelectorAll('[data-lang-set]')) b.setAttribute('aria-pressed', b.dataset.langSet === lang);
   }
   // every popup goes through the same switch, line by line: the credit confirmations were English in the Korean page,
   // each one would have needed its own wrapper (2026-12-09)
-  const lines = m => String(m).split('\n').map(l => ko(l) ?? l).join('\n');
+  const lines = m => String(m).split('\n').map(l => tr(l) ?? l).join('\n');
   for (const name of ['confirm', 'prompt', 'alert']) {
     const native = window[name].bind(window);
-    window[name] = (m, ...rest) => native(lang === 'ko' && m != null ? lines(m) : m, ...rest);
+    window[name] = (m, ...rest) => native(lang !== 'en' && m != null ? lines(m) : m, ...rest);
   }
+  const pick = () => {
+    let want = null;
+    try { want = localStorage.getItem('studio-lang'); } catch {}
+    if (want && LANGS[want]) return want;
+    const nav = (navigator.language || '').slice(0, 2).toLowerCase();
+    return want === null && LANGS[nav] ? nav : 'en';
+  };
   window.studioLang = {
     get: () => lang,
-    t: s => (lang === 'ko' ? (ko(String(s)) ?? s) : s),          // for text that never reaches the page (confirm boxes)
-    set(l) { lang = l; try { localStorage.setItem('studio-lang', l); } catch {} apply(); },
+    t: s => (tr(String(s)) ?? s),          // for text that never reaches the page (confirm boxes)
+    set(l) { if (!LANGS[l]) return; lang = l; try { localStorage.setItem('studio-lang', l); } catch {} apply(); },
+    names: () => Object.fromEntries(Object.entries(LANGS).map(([c, L]) => [c, L.name])),
+    // another language: its English → translation dictionary and its own patterns
+    add(code, L) { LANGS[code] = L; const was = lang; lang = pick(); if (lang !== was || lang === code) apply(); else buttons(); },
+    missing: code => Object.keys(KO).filter(k => !(LANGS[code]?.dict || {})[k]),   // what a language still shows in English
   };
+  lang = pick();
   let busy = false;
   new MutationObserver(list => {
     if (busy || lang === 'en') return;

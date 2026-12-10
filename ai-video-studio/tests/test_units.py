@@ -1628,3 +1628,39 @@ def test_captions_end_where_a_sentence_ends():
     lines = [t.replace("\n", " ") for _, _, t in youtube.caption_lines([{"start": 0, "end": 12, "text": "x", "words": w(0, text)}])]
     assert lines[0].endswith("돋았어요") and lines[1] == "진짜 대박이였어요" and lines[2].startswith("그리고")
     assert lines[2].endswith("한 번에 뽑아줘요")
+
+
+def test_an_ad_arranged_by_hand_keeps_its_place_and_is_still_checked(photos):
+    """The layout editor: words moved by hand land where they were put, the photo can be framed by hand, and the
+    checks judge the hand layout (words on the product, a story's bars) instead of trusting it."""
+    prod, tall = Path(photos["product"]["path"]), Path(photos["tall"]["path"])
+    box = (180 / 576, 160 / 1024, 400 / 576, 380 / 1024)
+    auto = {}
+    a, _ = social.compose("story_9x16", tall, prod, _st(), "Slow mornings", "Warm to the last sip", box=box, info=auto)
+    same, _ = social.compose("story_9x16", tall, prod, _st(), "Slow mornings", "Warm to the last sip", box=box, adj={})
+    assert np.array_equal(np.asarray(a), np.asarray(same))                  # no hand changes: the automatic ad
+    moved = {}
+    _, chk = social.compose("story_9x16", tall, prod, _st(), "Slow mornings", "Warm to the last sip", box=box,
+                            adj={"words": {"x": 0.5, "y": 0.6}}, info=moved)
+    assert abs(moved["block"][1] - 0.6 * 1920) <= 2 and moved["block"][1] != auto["block"][1]
+    assert moved["product"] and not any(c["level"] == "warn" for c in chk), (moved, chk)
+    on = {}
+    _, chk = social.compose("story_9x16", tall, prod, _st(), "Slow mornings", "", box=box,
+                            adj={"words": {"x": 0.5, "y": moved["product"][1] / 1920}}, info=on)
+    hit = [c for c in chk if "sit on the product" in c["text"]]
+    assert on["product"] and hit and hit[0]["level"] == "warn"              # moved onto the product: warned, not hidden
+    _, chk = social.compose("story_9x16", tall, prod, _st(), "Slow mornings", "", box=box, adj={"words": {"x": 0.5, "y": 0.02}})
+    assert any("top 14%" in c["text"] for c in chk if c["level"] == "warn")   # into the story's top bar
+    framed = {}
+    img, _ = social.compose("feed_1x1", tall, prod, _st(), "Slow mornings", "", box=box,
+                            adj={"photo": {"zoom": 2, "cx": 0.5, "cy": 0.2}}, info=framed)
+    assert framed["layout"] == "bleed" and abs(framed["photo"]["zoom"] - 2) < 1e-6 and img.size == (1080, 1080)
+
+
+def test_one_hand_layout_maps_onto_every_size_inside_its_safe_area():
+    adj = {"words": {"x": 0.4, "y": 0.9}, "scale": 1.2}
+    for dst in social.FORMATS:
+        m = social.map_adj(social.clean_adj(adj), "feed_1x1", dst)
+        top, bottom = social.FORMATS[dst]["safe"]
+        assert top <= m["words"]["y"] <= 1 - bottom and m["scale"] == 1.2 and m["words"]["x"] == 0.4
+    assert social.clean_adj({"words": {"x": 9, "y": -3}, "scale": 7, "align": "diagonal"}) == {"words": {"x": 1, "y": 0}, "scale": 1.5}

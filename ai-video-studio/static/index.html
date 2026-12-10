@@ -669,6 +669,33 @@
   </div>
 </dialog>
 
+<dialog id="layDlg" class="full" aria-labelledby="layTitle">
+  <div class="lay">
+    <header class="lk-head">
+      <div><h2 id="layTitle">Arrange the ad</h2><p class="sub" id="laySub"></p></div>
+      <div class="inline"><button type="button" class="btn ghost" id="layCancel">Cancel</button></div>
+    </header>
+    <div class="lay-body">
+      <div class="lay-stage-wrap"><div class="lay-stage" id="layStage"><img id="layImg" alt=""><div class="lay-safe" id="laySafe"></div><div class="lay-prod" id="layProd" hidden></div><div class="lay-block" id="layBlock" title="Drag to move the words"></div></div></div>
+      <aside class="lk-side">
+        <h3>Move</h3>
+        <div class="seg" id="layMode"><button type="button" data-m="words" class="on">Words</button><button type="button" data-m="photo">Photo</button></div>
+        <p class="sub" id="layHint">Drag the words on the ad. The dotted lines are where a story's own bars cover it.</p>
+        <label>Photo zoom <input type="range" id="layZoom" min="100" max="300" value="100"></label>
+        <label>Headline size <input type="range" id="layScale" min="60" max="150" value="100"></label>
+        <label>Align<select id="layAlign"><option value="center">Centre</option><option value="left">Left</option></select></label>
+        <label>Text colour<select id="layTone"><option value="">Automatic</option><option value="light">Light text</option><option value="dark">Dark text</option></select></label>
+        <h3>Checks</h3>
+        <ul class="lay-checks" id="layChecks"></ul>
+        <button type="button" class="btn" id="laySave">Save this size · free</button>
+        <button type="button" class="btn ghost" id="laySaveAll">Save on all three sizes · free</button>
+        <button type="button" class="linkbtn" id="layReset">Back to the automatic layout</button>
+        <p class="err" id="layErr" hidden></p>
+      </aside>
+    </div>
+  </div>
+</dialog>
+
 <dialog id="fixDlg" class="wide" aria-labelledby="fixTitle">
   <h2 id="fixTitle">Fix part of the picture</h2>
   <p class="sub">Paint over only the part to change. Everything you don't paint is put back exactly as it was.</p>
@@ -768,6 +795,7 @@
   </form>
 </dialog>
 <script src="/static/i18n.js"></script>
+<script src="/static/i18n-es.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

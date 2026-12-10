@@ -984,10 +984,10 @@ function renderAds() {
   const reel = r.outputs.find(o => o.reel || /\.mp4$/i.test(o.url));
   $('saReelLink').innerHTML = reel ? `<a class="linkbtn" href="${esc(reel.url)}" target="_blank" rel="noopener">${esc(reel.label)}</a>` : '';
   const row = (v, title) => {
-    const ads = SA_FMT.map(([k, label]) => [r.outputs.find(o => o.slot === (v === 'a' ? k : k + '_b')), label]).filter(x => x[0]);
+    const ads = SA_FMT.map(([k, label]) => [r.outputs.find(o => o.slot === (v === 'a' ? k : k + '_b')), label, k]).filter(x => x[0]);
     if (!ads.length) return '';
-    return `<section class="sa-row"><h4>${esc(title)}</h4><div class="sa-imgs">${ads.map(([o, label]) => `<figure class="sa-ad"><a href="${esc(o.url)}" target="_blank" rel="noopener"><img src="${esc(o.url)}" alt=""></a>
-      <figcaption>${esc(label)}</figcaption><ul>${(o.checks || []).filter(c => c.level === 'warn').map(c => `<li class="w">${esc(c.text)}</li>`).join('') || '<li>All checks passed.</li>'}</ul></figure>`).join('')}</div></section>`;
+    return `<section class="sa-row"><h4>${esc(title)}</h4><div class="sa-imgs">${ads.map(([o, label, k]) => `<figure class="sa-ad"><a href="${esc(o.url)}" target="_blank" rel="noopener"><img src="${esc(o.url)}" alt=""></a>
+      <figcaption>${esc(label)}${(((f._layout || {})[v] || {})[k]) ? ' · arranged by hand' : ''}</figcaption><button type="button" class="btn ghost lay-open" data-fmt="${k}" data-v="${v}">Arrange</button><ul>${(o.checks || []).filter(c => c.level === 'warn').map(c => `<li class="w">${esc(c.text)}</li>`).join('') || '<li>All checks passed.</li>'}</ul></figure>`).join('')}</div></section>`;
   };
   $('saSets').innerHTML = row('a', 'Version A') + row('b', 'Version B');
   const cur = '_scene' in f ? f._scene : f.scene_photo;
@@ -1028,6 +1028,89 @@ $('saReel').onclick = async () => {
   saBusy(false); b.textContent = 'Remake reel · free';
 };
 $('saClose').onclick = () => { $('saDlg').close(); refreshRuns(); };
+
+/* ---------- ad layout editor: drag the words, frame the photo; every change is laid out and checked on this computer ---------- */
+const LY = { adj: {}, info: null, busy: false, again: false, mode: 'words' };
+$('saSets').addEventListener('click', e => { const b = e.target.closest('.lay-open'); if (b) openLayout(b.dataset.fmt, b.dataset.v); });
+function openLayout(fmt, v) {
+  Object.assign(LY, { fmt, v, adj: JSON.parse(JSON.stringify(((S.sa.fields._layout || {})[v] || {})[fmt] || {})), info: null, mode: 'words' });
+  $('laySub').textContent = `${(SA_FMT.find(x => x[0] === fmt) || [])[1] || fmt} · version ${v.toUpperCase()}`;
+  $('layScale').value = Math.round((LY.adj.scale || 1) * 100); $('layAlign').value = LY.adj.align || 'center'; $('layTone').value = LY.adj.tone || '';
+  $('layZoom').value = Math.round(((LY.adj.photo || {}).zoom || 1) * 100);
+  layMode('words'); layErr(''); $('layImg').removeAttribute('src'); $('layDlg').showModal(); layPreview();
+}
+function layErr(m) { $('layErr').textContent = m || ''; $('layErr').hidden = !m; }
+function layMode(m) {
+  LY.mode = m; $('layStage').classList.toggle('photo', m === 'photo');
+  for (const b of $('layMode').children) b.classList.toggle('on', b.dataset.m === m);
+  $('layHint').textContent = m === 'photo' ? 'Drag the photo to frame it; the slider zooms. The product\'s outline shows where it lands.'
+    : 'Drag the words on the ad. The dotted lines are where a story\'s own bars cover it.';
+}
+async function layPreview() {
+  if (LY.busy) { LY.again = true; return; }
+  LY.busy = true;
+  try {
+    const r = await post(`/api/runs/${S.sa.id}/social/preview`, { version: LY.v, fmt: LY.fmt, adj: LY.adj });
+    LY.info = r.info; LY.checks = r.checks;
+    const img = $('layImg');
+    await new Promise(ok => { img.onload = ok; img.src = r.image; });
+    layDraw(); layErr('');
+  } catch (x) { layErr(x.message); }
+  LY.busy = false;
+  if (LY.again) { LY.again = false; layPreview(); }
+}
+function layScale() { return $('layImg').clientWidth / LY.info.size[0]; }
+function layDraw() {
+  const i = LY.info, k = layScale(), [W, H] = i.size, b = i.block;
+  Object.assign($('layBlock').style, { left: b[0] * k + 'px', top: b[1] * k + 'px', width: (b[2] - b[0]) * k + 'px', height: (b[3] - b[1]) * k + 'px', transform: '' });
+  $('layImg').style.transform = '';
+  const story = i.safe[0] > 0.1;
+  Object.assign($('laySafe').style, { top: i.safe[0] * H * k + 'px', bottom: i.safe[1] * H * k + 'px', display: story ? '' : 'none' });
+  const p = i.product; $('layProd').hidden = !p;
+  if (p) Object.assign($('layProd').style, { left: p[0] * k + 'px', top: p[1] * k + 'px', width: (p[2] - p[0]) * k + 'px', height: (p[3] - p[1]) * k + 'px' });
+  $('layMode').querySelector('[data-m=photo]').disabled = !i.has_scene; $('layZoom').disabled = !i.has_scene;
+  $('layChecks').innerHTML = (LY.checks || []).filter(c => c.level !== 'info').map(c => `<li class="${c.level === 'warn' ? 'w' : 'ok'}">${esc(c.text)}</li>`).join('');
+}
+$('layMode').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b && !b.disabled) layMode(b.dataset.m); });
+$('layStage').addEventListener('pointerdown', e => {
+  if (!LY.info || (LY.mode === 'words' && !e.target.closest('#layBlock'))) return;
+  e.preventDefault();
+  const st = $('layStage'), x0 = e.clientX, y0 = e.clientY, k = layScale();
+  const el = LY.mode === 'words' ? $('layBlock') : $('layImg');
+  st.setPointerCapture(e.pointerId);
+  const move = ev => { el.style.transform = `translate(${ev.clientX - x0}px, ${ev.clientY - y0}px)`; };
+  const up = ev => {
+    st.removeEventListener('pointermove', move); st.removeEventListener('pointerup', up);
+    const dx = (ev.clientX - x0) / k, dy = (ev.clientY - y0) / k, [W, H] = LY.info.size;
+    if (Math.abs(dx) + Math.abs(dy) < 2) { el.style.transform = ''; return; }
+    if (LY.mode === 'words') {
+      const b = LY.info.block;
+      LY.adj.words = { x: ((b[0] + b[2]) / 2 + dx) / W, y: (b[1] + dy) / H };
+    } else {
+      const ph = LY.adj.photo || LY.info.photo || { zoom: 1, cx: 0.5, cy: 0.5 };
+      const span = (LY.info.photo || {}).span || [W, H];
+      LY.adj.photo = { zoom: ph.zoom, cx: ph.cx - dx / span[0], cy: ph.cy - dy / span[1] };
+    }
+    layPreview();
+  };
+  st.addEventListener('pointermove', move); st.addEventListener('pointerup', up);
+});
+$('layZoom').addEventListener('change', () => { const ph = LY.adj.photo || LY.info?.photo || { cx: 0.5, cy: 0.5 }; LY.adj.photo = { cx: ph.cx, cy: ph.cy, zoom: $('layZoom').value / 100 }; layPreview(); });
+$('layScale').addEventListener('change', () => { LY.adj.scale = $('layScale').value / 100; layPreview(); });
+$('layAlign').addEventListener('change', () => { LY.adj.align = $('layAlign').value; layPreview(); });
+$('layTone').addEventListener('change', () => { if ($('layTone').value) LY.adj.tone = $('layTone').value; else delete LY.adj.tone; layPreview(); });
+async function laySave(adj, all) {
+  layErr('');
+  try {
+    S.sa = await post(`/api/runs/${S.sa.id}/social/layout`, { version: LY.v, fmt: LY.fmt, adj, all_sizes: all });
+    $('layDlg').close(); renderAds(); saFill();
+  } catch (x) { layErr(x.message); }
+}
+$('laySave').onclick = () => laySave(LY.adj, false);
+$('laySaveAll').onclick = () => laySave(LY.adj, true);
+$('layReset').onclick = () => laySave(null, false);
+$('layCancel').onclick = () => $('layDlg').close();
+window.addEventListener('resize', () => { if ($('layDlg').open && LY.info) layDraw(); });
 
 /* ---------- listing review ---------- */
 S.lk = null; S.lkSlot = null; let lkTimer;

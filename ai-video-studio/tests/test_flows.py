@@ -1503,3 +1503,75 @@ const { chromium } = require('playwright');
     html = r["html"]
     assert html.count('class="og-name">Best moment 1 (0:06–0:19)<') == 1 and ">9:16<" in html and ">4:5<" in html   # one row per clip
     assert ">Captions<" in html and "Captions (SRT" in html                       # short name, the whole in the tooltip
+
+
+LANG_CYCLE = """
+const { chromium } = require('playwright');
+(async () => { const [srcs, html] = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+  const b = await chromium.launch(); const p = await b.newPage();
+  await p.setContent('<body>' + html + '</body>');
+  for (const s of srcs) await p.addScriptTag({ content: s });
+  const snap = () => p.evaluate(() => ({ text: document.querySelector('main').innerText, names: document.querySelector('.langsw').innerText, ph: document.querySelector('input').placeholder,
+    chip: document.querySelector('.chip').dataset.en, opt: document.querySelector('option').value,
+    buttons: [...document.querySelectorAll('[data-lang-set]')].map(x => x.dataset.langSet) }));
+  const out = { en: await snap(), seq: [] };
+  for (const l of ['ko', 'es', 'ko', 'en']) { await p.evaluate(l => window.studioLang.set(l), l); out.seq.push(await snap()); }
+  out.missing = await p.evaluate(() => window.studioLang.missing('es'));
+  console.log(JSON.stringify(out)); await b.close(); })();
+"""
+
+
+def _lang_cycle(html):
+    import json, pathlib, shutil, subprocess
+    if not shutil.which("node"):
+        import pytest; pytest.skip("node not installed")
+    root = pathlib.Path(__file__).resolve().parents[1] / "static"
+    srcs = [(root / "i18n.js").read_text(), (root / "i18n-es.js").read_text()]
+    out = subprocess.run(["node", "-e", LANG_CYCLE], input=json.dumps([srcs, html]), capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def test_switching_between_three_languages_never_leaves_the_last_one_on_screen():
+    """With a third language, text was judged 'new from the app' by comparing it with the NEW language's translation:
+    Korean left on screen when switching to Spanish was taken for English and stayed Korean."""
+    html = ('<div class="langsw"></div><main><h2>Templates</h2><p>Brand kit</p><span>12 credits</span>'
+            '<input placeholder="Choose a file"><button class="chip">Packshot</button><select><option>Lifestyle</option></select></main>')
+    r = _lang_cycle(html)
+    en, seq = r["en"], r["seq"]
+    ko, es, ko2, en2 = seq
+    assert "템플릿" in ko["text"] and "브랜드 키트" in ko["text"]
+    assert "Plantillas" in es["text"] and not any("가" <= c <= "힣" for c in es["text"]), es["text"]
+    assert "créditos" in es["text"] and es["ph"] != "Choose a file"
+    assert ko2["text"] == ko["text"] and en2["text"] == en["text"] and en2["ph"] == "Choose a file"
+    for s in seq:                                    # what the app reads stays English in every language
+        assert s["chip"] == "Packshot" and s["opt"] == "Lifestyle"
+    assert en["buttons"] == ["en", "ko", "es"]       # adding a language file adds its button
+    assert all(x["names"] == en["names"] for x in seq) and "Español" in en["names"]   # each name in its own language
+
+
+def test_spanish_has_every_line_korean_has():
+    """A language is only offered when it is complete: anything missing would show up as English in the middle."""
+    assert _lang_cycle("<div class=langsw></div><main><input><b class=chip>x</b><select><option>y</option></select></main>")["missing"] == []
+
+
+def test_an_ad_arranged_by_hand_is_kept_on_one_or_all_sizes_and_can_go_back(client, photos):
+    from app import social
+    run = _social(client, photos, scene_photo=photos["scene"]["id"])
+    rid = run["id"]
+    before = {o["slot"]: o["asset"] for o in run["outputs"] if o.get("slot")}
+    adj = {"words": {"x": 0.5, "y": 0.55}, "scale": 1.2}
+    p = client.post(f"/api/runs/{rid}/social/preview", json={"fmt": "story_9x16", "adj": adj})
+    assert p.status_code == 200 and p.json()["image"].startswith("data:image/jpeg") and abs(p.json()["info"]["block"][1] - 0.55 * 1920) <= 2
+    assert client.get(f"/api/runs/{rid}").json()["outputs"] == run["outputs"]          # a preview saves nothing
+    r = client.post(f"/api/runs/{rid}/social/layout", json={"fmt": "story_9x16", "adj": adj}).json()
+    assert list(r["fields"]["_layout"]["a"]) == ["story_9x16"]
+    after = {o["slot"]: o["asset"] for o in r["outputs"] if o.get("slot")}
+    assert after["story_9x16"] != before["story_9x16"]
+    r = client.post(f"/api/runs/{rid}/social/layout", json={"fmt": "story_9x16", "adj": adj, "all_sizes": True}).json()
+    assert set(r["fields"]["_layout"]["a"]) == set(social.FORMATS)
+    r = client.post(f"/api/runs/{rid}/social", json={"version": "a", "changes": {"ad_headline": "Slow mornings"}}).json()
+    assert set(r["fields"]["_layout"]["a"]) == set(social.FORMATS)                     # new words keep the hand layout
+    r = client.post(f"/api/runs/{rid}/social/layout", json={"fmt": "feed_1x1", "adj": None}).json()
+    assert "feed_1x1" not in r["fields"]["_layout"]["a"]
+    assert client.post(f"/api/runs/{rid}/social/layout", json={"fmt": "billboard", "adj": adj}).status_code == 400

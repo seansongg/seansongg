@@ -404,9 +404,10 @@ def build_social_set(run: dict, variant: str = "a") -> None:
     if len(words["ad_headline"].split()) > 9:
         wchecks.append({"level": "warn", "text": "The headline is long for an ad; 3 to 7 words read at a glance."})
     box = tuple(f["_box"]) if f.get("_box") else None
+    hand = (f.get("_layout") or {}).get(variant) or {}
     for fmt, spec in social.FORMATS.items():
         img, checks = social.compose(fmt, scene, product, st, words["ad_headline"].strip(), words["ad_sub"].strip(),
-                                     words["ad_cta"] or "Shop now", words["ad_offer"].strip(), box)
+                                     words["ad_cta"] or "Shop now", words["ad_offer"].strip(), box, adj=hand.get(fmt))
         slot = fmt if variant == "a" else f"{fmt}_{variant}"
         label = spec["label"] + ("" if variant == "a" else f" · version {variant.upper()}")
         _store_social(run, slot, label, img, checks + [c for c in wchecks if c.get("level") != "ok"])
@@ -481,10 +482,59 @@ def _social_update(rid: str, changes: dict, variant: str, scene: str | None) -> 
     return get_run(rid)
 
 
+def _social_inputs(run: dict, variant: str):
+    f = run["fields"]
+    if run["recipe"] != "social_ads":
+        raise ValueError("This run is not a social ad set.")
+    if variant not in ("a", "b"):
+        raise ValueError("Unknown version.")
+    brand, logo = ACT["brand"](f.get("brand_kit"))
+    sid = f["_scene"] if "_scene" in f else f.get("scene_photo")
+    w = _ad_words(f, variant)
+    return dict(scene=Path(assets.get(sid)["path"]) if sid else None, product=Path(assets.get(f["product_photo"])["path"]),
+                st=_style(brand, logo), headline=w["ad_headline"].strip() or " ", sub=w["ad_sub"].strip(),
+                cta=w["ad_cta"] or "Shop now", offer=w["ad_offer"].strip(), box=tuple(f["_box"]) if f.get("_box") else None)
+
+
+def social_preview(rid: str, variant: str, fmt: str, adj: dict | None) -> dict:
+    """One ad laid out with these hand changes, not saved: the picture, where the words are and the checks. Local, free."""
+    import base64, io
+    if fmt not in social.FORMATS:
+        raise ValueError("Unknown size.")
+    a = _social_inputs(get_run(rid), variant)
+    info = {}
+    img, checks = social.compose(fmt, a["scene"], a["product"], a["st"], a["headline"], a["sub"], a["cta"], a["offer"],
+                                 a["box"], adj=adj, info=info)
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=85)
+    return {"image": "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode(), "info": info,
+            "checks": checks, "adj": social.clean_adj(adj)}
+
+
+def social_layout(rid: str, variant: str, fmt: str, adj: dict | None, all_sizes: bool = False) -> dict:
+    """Keep a hand layout for one size (or the same layout on every size), then remake that version. None goes back
+    to the automatic layout. Free."""
+    with _run_lock(rid):
+        run = get_run(rid)
+        _social_inputs(run, variant)
+        if fmt not in social.FORMATS:
+            raise ValueError("Unknown size.")
+        hand = run["fields"].setdefault("_layout", {}).setdefault(variant, {})
+        adj = social.clean_adj(adj) if adj else {}
+        for k in (social.FORMATS if all_sizes else [fmt]):
+            if adj:
+                hand[k] = social.map_adj(adj, fmt, k)
+            else:
+                hand.pop(k, None)
+        build_social_set(run, variant)
+        return get_run(rid)
+
+
 def social_drop_variant(rid: str) -> dict:
     with _run_lock(rid):
         run = get_run(rid)
         run["fields"].pop("_variants", None)
+        (run["fields"].get("_layout") or {}).pop("b", None)
         run["outputs"] = [o for o in run["outputs"] if not (o.get("slot") or "").endswith("_b")]
         _save(run)
         return run

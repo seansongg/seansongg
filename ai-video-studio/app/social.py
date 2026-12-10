@@ -46,10 +46,10 @@ def _logo(c: Image.Image, st: listing.Style, xy, width: int, colour) -> None:
     c.paste(Image.new("RGB", lg.size, colour), (xy[0] - width // 2, xy[1]), alpha)
 
 
-def _words(d, st, width, headline, sub, offer, has_logo, fmt, side=False):
+def _words(d, st, width, headline, sub, offer, has_logo, fmt, side=False, scale=1.0):
     """Fonts, wrapped lines and the height of the word block for a column `width` wide."""
     w = FORMATS[fmt]["size"][0]
-    big = {"story_9x16": 0.1, "feed_4x5": 0.085}.get(fmt, 0.072)
+    big = {"story_9x16": 0.1, "feed_4x5": 0.085}.get(fmt, 0.072) * scale
     lines = 3 if side else 2
     hf, hl = listing._fit(d, headline, st, "serif", int(w * big), width, max_lines=lines, min_size=int(w * 0.05))
     sf = st.font("light", int(w * 0.034))
@@ -130,10 +130,55 @@ def _fit_box(img_w, img_h, box, frame_w, frame_h, keep_top, keep_bottom, margin)
     return sc, int(ox), int(oy)
 
 
+def clean_adj(adj) -> dict:
+    """A person's layout changes for one ad, kept to known keys and sane ranges."""
+    if not isinstance(adj, dict):
+        return {}
+    num = lambda v, lo, hi: min(hi, max(lo, float(v)))
+    out = {}
+    wd = adj.get("words")
+    if isinstance(wd, dict) and "x" in wd and "y" in wd:
+        out["words"] = {"x": num(wd["x"], 0, 1), "y": num(wd["y"], 0, 1)}
+    ph = adj.get("photo")
+    if isinstance(ph, dict) and {"zoom", "cx", "cy"} <= ph.keys():
+        out["photo"] = {"zoom": num(ph["zoom"], 1, 4), "cx": num(ph["cx"], 0, 1), "cy": num(ph["cy"], 0, 1)}
+    if adj.get("scale") is not None:
+        out["scale"] = num(adj["scale"], 0.6, 1.5)
+    if adj.get("align") in ("center", "left"):
+        out["align"] = adj["align"]
+    if adj.get("tone") in ("light", "dark"):
+        out["tone"] = adj["tone"]
+    return out
+
+
+def map_adj(adj: dict, src: str, dst: str) -> dict:
+    """The same layout on another size: the words keep their place within the part of the frame where words may
+    go (a story's top and bottom bars are left out), the photo keeps its centre and zoom."""
+    out = dict(adj)
+    if "words" in adj:
+        (t0, b0), (t1, b1) = FORMATS[src]["safe"], FORMATS[dst]["safe"]
+        rel = (adj["words"]["y"] - t0) / max(0.01, 1 - t0 - b0)
+        out["words"] = {"x": adj["words"]["x"], "y": t1 + min(1, max(0, rel)) * (1 - t1 - b1)}
+    return out
+
+
+def _overlap(a, b) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
 def compose(fmt: str, scene: Path | None, product: Path, st: listing.Style, headline: str, sub: str = "",
-            cta: str = "Shop now", offer: str = "", box: tuple | None = None) -> tuple[Image.Image, list[dict]]:
+            cta: str = "Shop now", offer: str = "", box: tuple | None = None, adj: dict | None = None,
+            info: dict | None = None, bare: bool = False) -> tuple[Image.Image, list[dict]]:
     """Lay out one ad. The words never sit on the product. With the product's box in the scene (from Claude),
-    the photo can fill the frame (words below or beside it); without it the photo is never cropped into."""
+    the photo can fill the frame (words below or beside it); without it the photo is never cropped into.
+    `adj` is a person's layout (clean_adj): where the words go, how the photo is framed, the headline's size,
+    alignment and text colour; the checks then judge their layout the same way. `info` receives the geometry
+    an editor needs (the word block, the photo's framing)."""
+    adj = clean_adj(adj)
+    if adj and scene is None:
+        adj.pop("photo", None)
+    if adj and not bare:
+        return _compose_adjusted(fmt, scene, product, st, headline, sub, cta, offer, box, adj, info)
     spec = FORMATS[fmt]
     w, h = spec["size"]
     top_safe, bottom_safe = int(h * spec["safe"][0]), int(h * spec["safe"][1])
@@ -156,7 +201,8 @@ def compose(fmt: str, scene: Path | None, product: Path, st: listing.Style, head
             grad_top = max(0, y0 - int(h * 0.16))
             ramp = np.clip((np.arange(h) - grad_top) / max(1, (y0 + block_h * 0.25) - grad_top), 0, 1)
             mask = Image.fromarray((ramp * 200).astype("uint8")[:, None].repeat(w, 1), "L")
-            c = Image.composite(Image.new("RGB", (w, h), tuple(int(v * 0.45) for v in ink)), c, mask)
+            if not bare:
+                c = Image.composite(Image.new("RGB", (w, h), tuple(int(v * 0.45) for v in ink)), c, mask)
             layout, text_col = "bleed", paper
             product_bottom = int(box[3] * img.height * sc - oy)
         else:
@@ -204,7 +250,15 @@ def compose(fmt: str, scene: Path | None, product: Path, st: listing.Style, head
         product_bottom = zone_top + int(ys.max()) if len(ys) else zone_top + avail
 
     pill_fill, pill_text = (paper, ink) if layout == "bleed" else (ink, paper)
+    if bare:                                         # the picture alone, for a layout arranged by hand
+        return c, []
     bottom, area = _draw_words(c, st, f, words_x, words_y, words_w, align, text_col, pill_fill, pill_text, offer, cta, fmt)
+    if info is not None:
+        x0 = words_x - words_w // 2 if align == "center" else words_x
+        info.update(size=[w, h], layout=layout, block=[x0, words_y, x0 + words_w, bottom], align=align,
+                    words={"x": (x0 + words_w / 2) / w, "y": words_y / h}, safe=list(spec["safe"]),
+                    photo=(_framing(img, w, h, fit) if layout == "bleed" else None), has_scene=scene is not None,
+                    product_bottom=product_bottom)
     checks = layout_checks(c, st, fmt, words_y, bottom, top_safe, bottom_safe, text_col, layout == "bleed",
                            (0, 0, w, product_bottom), area / (w * h), words_x if align == "left" else None)
     checks.append({"level": "info", "text": {"bleed": "Layout: photo fills the frame, words below the product.",
@@ -214,9 +268,90 @@ def compose(fmt: str, scene: Path | None, product: Path, st: listing.Style, head
     return c, checks
 
 
+def _framing(img, w, h, fit) -> dict:
+    """The automatic full-bleed framing as zoom and centre, so an editor starts from what the ad shows."""
+    sc, ox, oy = fit
+    sc0 = max(w / img.width, h / img.height)
+    W, H = img.width * sc, img.height * sc
+    return {"zoom": sc / sc0, "cx": (ox + w / 2) / W, "cy": (oy + h / 2) / H, "span": [W, H]}
+
+
+def _compose_adjusted(fmt, scene, product, st, headline, sub, cta, offer, box, adj, info):
+    """An ad laid out by hand: the automatic layout's look, with the person's word position, photo framing,
+    headline size, alignment and text colour. Checks still run: words on the product, the story's bars,
+    contrast, size."""
+    spec = FORMATS[fmt]
+    w, h = spec["size"]
+    top_safe, bottom_safe = int(h * spec["safe"][0]), int(h * spec["safe"][1])
+    st.start()
+    auto = {}
+    compose(fmt, scene, product, st, headline, sub, cta, offer, box, info=auto)   # where the automatic layout put things
+    probe = ImageDraw.Draw(Image.new("RGB", (w, h)))
+    margin = int(w * 0.07)
+    align = adj.get("align", "left" if auto["layout"] == "side" else "center")
+    words_w = auto["block"][2] - auto["block"][0] if auto["layout"] == "side" else w - 2 * margin
+    block_h, f = _words(probe, st, words_w, headline, sub, offer, bool(st.logo), fmt, side=auto["layout"] == "side",
+                        scale=adj.get("scale", 1.0))
+    ink, paper = st.ink, st.paper
+    product_rect = None
+    if "photo" in adj:                               # the person frames the photo: it fills the frame
+        img = ImageOps.exif_transpose(Image.open(scene)).convert("RGB")
+        sc = max(w / img.width, h / img.height) * adj["photo"]["zoom"]
+        W, H = round(img.width * sc), round(img.height * sc)
+        ox = int(min(max(adj["photo"]["cx"] * W - w / 2, 0), W - w))
+        oy = int(min(max(adj["photo"]["cy"] * H - h / 2, 0), H - h))
+        c = img.resize((W, H), Image.LANCZOS).crop((ox, oy, ox + w, oy + h))
+        layout, photo = "bleed", {**adj["photo"], "span": [W, H]}
+        if box:
+            product_rect = (box[0] * W - ox, box[1] * H - oy, box[2] * W - ox, box[3] * H - oy)
+    else:                                            # the automatic background, words taken off it
+        layout, photo = auto["layout"], auto.get("photo")
+        c, _ = compose(fmt, scene, product, st, headline, sub, cta, offer, box, bare=True)
+        if layout == "bleed" and box and photo:
+            W, H = photo["span"]
+            ox, oy = photo["cx"] * W - w / 2, photo["cy"] * H - h / 2
+            product_rect = (box[0] * W - ox, box[1] * H - oy, box[2] * W - ox, box[3] * H - oy)
+        elif layout in ("panel", "plain"):
+            product_rect = (0, 0, w, auto["product_bottom"])
+        elif layout == "side":
+            product_rect = (0, 0, auto["block"][0] - int(w * 0.05), h)
+    tone = adj.get("tone") or ("light" if layout == "bleed" else "dark")
+    text_col = paper if tone == "light" else ink
+    pill_fill, pill_text = (paper, ink) if tone == "light" else (ink, paper)
+    if "words" in adj:
+        cx, top = adj["words"]["x"] * w, adj["words"]["y"] * h
+    else:
+        cx, top = (auto["block"][0] + auto["block"][2]) / 2, auto["block"][1]
+    cx = min(max(cx, words_w / 2), w - words_w / 2)
+    top = int(min(max(top, 0), h - block_h))
+    x0 = int(cx - words_w / 2)
+    if layout == "bleed" and tone == "light":       # a soft dark band behind the words, not over the whole photo
+        a0, a1 = max(0, top - int(h * 0.12)), min(h, top + block_h + int(h * 0.06))
+        ys = np.arange(h)
+        ramp = np.clip((ys - a0) / max(1, top - a0), 0, 1) * np.clip((a1 - ys) / max(1, int(h * 0.06)), 0, 1)
+        mask = Image.fromarray((ramp * 200).astype("uint8")[:, None].repeat(w, 1), "L")
+        c = Image.composite(Image.new("RGB", (w, h), tuple(int(v * 0.45) for v in ink)), c, mask)
+    wx = int(cx) if align == "center" else x0
+    bottom, area = _draw_words(c, st, f, wx, top, words_w, align, text_col, pill_fill, pill_text, offer, cta, fmt)
+    block = [x0, top, x0 + words_w, bottom]
+    checks = layout_checks(c, st, fmt, top, bottom, top_safe, bottom_safe, text_col, layout == "bleed", None,
+                           area / (w * h), x0, by_hand=True)
+    if product_rect is not None:
+        hit = _overlap(product_rect, (block[0] + 4, block[1] + 4, block[2] - 4, block[3] - 4))
+        checks.insert(0, {"level": "warn" if hit else "ok",
+                          "text": "The words sit on the product: move them, or frame the photo so the product is elsewhere."
+                          if hit else "The words stay clear of the product."})
+    checks.append({"level": "info", "text": "Layout: arranged by hand."})
+    if info is not None:
+        info.update(size=[w, h], layout=layout, block=block, align=align, words={"x": cx / w, "y": top / h},
+                    safe=list(spec["safe"]), photo=photo, has_scene=scene is not None,
+                    product=[round(v) for v in product_rect] if product_rect else None)
+    return c, checks
+
+
 def layout_checks(img: Image.Image, st: listing.Style, fmt: str, text_top: int, text_bottom: int,
                   top_safe: int, bottom_safe: int, text_col, on_photo: bool, product_box=None, ink_share: float = 0.0,
-                  col_x: int | None = None) -> list[dict]:
+                  col_x: int | None = None, by_hand: bool = False) -> list[dict]:
     w, h = img.size
     out = []
     if product_box and col_x is None:
@@ -228,7 +363,8 @@ def layout_checks(img: Image.Image, st: listing.Style, fmt: str, text_top: int, 
         ok = text_top >= top_safe and text_bottom <= h - bottom_safe
         out.append({"level": "ok" if ok else "warn",
                     "text": "Text and button sit inside the story safe area (top 14%, bottom 20% kept clear)." if ok
-                    else "Text reaches into the top 14% or bottom 20%, where the app's own bars cover it. Shorten the headline."})
+                    else "Text reaches into the top 14% or bottom 20%, where the app's own bars cover it. "
+                    + ("Move the words between the dotted lines." if by_hand else "Shorten the headline.")})
     out.append({"level": "ok" if ink_share <= 0.2 else "warn",
                 "text": f"Words and button cover {ink_share:.0%} of the picture." + ("" if ink_share <= 0.2 else " Over 20% tends to reach fewer people: shorten it.")})
     # contrast of the text against what is actually behind it
