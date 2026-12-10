@@ -3,6 +3,31 @@
    English. To add another language, copy this file. */
 (() => {
   const ES = {
+    "Hide faces": "Ocultar caras",
+    "Every face": "Todas las caras",
+    "Everyone except the main person": "Todos salvo la persona principal",
+    "Blur": "Desenfoque",
+    "Mosaic": "Mosaico",
+    "Strong (recommended)": "Fuerte (recomendado)",
+    "Medium": "Medio",
+    "Found and hidden on this computer: nothing is uploaded, free. A face turned sideways or very small can be missed: watch the result before publishing.": "Se detectan y ocultan en este ordenador: no se sube nada, gratis. Una cara de perfil o muy pequeña puede escaparse: revisa el resultado antes de publicarlo.",
+    "Hide faces · free": "Ocultar caras · gratis",
+    "Hiding faces…": "Ocultando caras…",
+    "face(s) hidden": "cara(s) ocultas",
+    "Faces hidden": "Caras ocultas",
+    "Timeline edit": "Edición de línea de tiempo",
+    "How faces are hidden": "Cómo se ocultan",
+    "How strongly": "Intensidad",
+    "Light (outline may stay recognisable)": "Suave (el contorno puede reconocerse)",
+    "Don't hide faces": "No ocultar caras",
+    "Hide everyone except the main speaker": "Ocultar a todos salvo a quien habla",
+    "Hide every face": "Ocultar todas las caras",
+    "Faces": "Caras",
+    "Faces are found and hidden on this computer: nothing is uploaded. A face turned sideways or very small can be missed, so watch the result before publishing.": "Las caras se detectan y ocultan en este ordenador: no se sube nada. Una cara de perfil o muy pequeña puede escaparse, así que revisa el resultado antes de publicarlo.",
+    "Hide faces (on this computer)": "Ocultar caras (en este ordenador)",
+    "Face finding can miss a face turned sideways, very small or mostly covered: watch the whole video before publishing it.": "La detección puede no ver una cara de perfil, muy pequeña o casi tapada: revisa todo el vídeo antes de publicarlo.",
+    "No faces were found in this video, so nothing was hidden.": "No se encontraron caras en este vídeo, así que no se ocultó nada.",
+    "Only a finished video can have its faces hidden.": "Solo se pueden ocultar caras en un vídeo terminado.",
     "Budget this month": "Presupuesto de este mes",
     "Monthly limits in US dollars; 0 means none. A paid job that would go over is stopped before anything is sent. Admins only when sign-in is on.": "Límites mensuales en dólares; 0 significa sin límite. Un trabajo de pago que lo superaría se detiene antes de enviar nada. Solo administradores cuando el inicio de sesión está activado.",
     "Whole studio": "Todo el estudio",
@@ -1376,6 +1401,8 @@
   const why = { 'lively voice': 'voz con energía', 'a lot said': 'mucho texto', 'a question or exclamation': 'una pregunta o exclamación', 'the strongest stretch left': 'el mejor tramo restante' };
   const kinds = { 'Shorts, TikTok, Reels 9:16': 'Shorts, TikTok, Reels 9:16', 'Instagram feed 4:5': 'feed de Instagram 4:5', 'Reels cover': 'portada de Reels' };
   const PATTERNS = [
+    [/^(\d+) of (\d+) face\(s\) hidden( \(the main person kept\))?\. (.+)$/, (m, a, b, c, d) => `${a} de ${b} cara(s) ocultas${c ? ' (la persona principal se mantiene)' : ''}. ${ES[d] || d}`],
+    [/^Hidden: (every face|faces except the main person) \((blur|mosaic), (strong|normal|light)\)$/, (m, a, b, c) => `Oculto: ${a === 'every face' ? 'todas las caras' : 'todas salvo la principal'} (${b === 'blur' ? 'desenfoque' : 'mosaico'}, ${{ strong: 'fuerte', normal: 'medio', light: 'suave' }[c]})`],
     [/^(.+) has \$([\d.]+) of its \$([\d.]+) monthly budget used; this would add about \$([\d.]+)\. Nothing was sent\. An admin can raise the budget under Spend\.$/, (m, a, b, c, d) => `${a === 'The studio' ? 'El estudio' : a.replace(/^Project /, 'El proyecto ')} ha usado $${b} de su presupuesto mensual de $${c}; esto añadiría unos $${d}. No se envió nada. Un administrador puede subir el presupuesto en Gasto.`],
     [/^(.+) shows a person's face, and the studio's rules keep faces from being sent to outside AI services\. An admin can change this under Data sent out\.$/, (m, a) => `${a} muestra la cara de una persona, y las reglas no permiten enviar caras a servicios de IA externos. Un administrador puede cambiarlo en Datos enviados fuera.`],
     [/^The brand font has no (\w+) letters; the words use (.*)\.$/, (m, a, b) => `La fuente de la marca no tiene letras en ${(ES[a] || a).toLowerCase()}; los textos usan ${b}.`],

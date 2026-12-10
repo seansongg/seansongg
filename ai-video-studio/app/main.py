@@ -24,7 +24,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import approvals, assets, boards, canvas, timeline, direction, structure, voices, motion_stats, reframe, router, voice, checks, finishing, lessons, listing, media, metrics, mixing, products, recipes, regions, store, worker
+from . import approvals, assets, mosaic, boards, canvas, timeline, direction, structure, voices, motion_stats, reframe, router, voice, checks, finishing, lessons, listing, media, metrics, mixing, products, recipes, regions, store, worker
 from . import review as picreview, translate, auth, budget, egress
 from .config import BRAND, DATA, INPUTS, MEASURED_CREDITS, OUTPUTS, ROOT, RUNWAY, TASKS
 from .providers import PROVIDERS, pick
@@ -1910,6 +1910,41 @@ def runs():
 
 
 # ---------- who is signed in; what has gone to outside AI services, and the rules for it ----------
+# ---------- hide faces in a video, on this computer (free) ----------
+class FacesReq(BaseModel):
+    mode: str = Field("all", pattern="^(all|others)$")            # every face, or all but the main person
+    style: str = Field("blur", pattern="^(blur|mosaic)$")
+    strength: str = Field("strong", pattern="^(strong|normal|light)$")
+
+
+@app.post("/api/jobs/{jid}/hide-faces")
+async def hide_faces(jid: str, req: FacesReq):
+    """The video again with faces hidden, as a new video in the library. Nothing is uploaded; no credits."""
+    src = store.get_job(jid)
+    if not src or src["status"] != "succeeded" or not str(src.get("output_path") or "").endswith(".mp4"):
+        raise HTTPException(400, "Only a finished video can have its faces hidden.")
+    label = {"all": "every face", "others": "faces except the main person"}[req.mode]
+    job = store.create_job(task_type="face_blur", provider="local", model="yunet",
+                           params={"prompt": f"Hidden: {label} ({req.style}, {req.strength})", "source": jid,
+                                   "mode": req.mode, "style": req.style, "strength": req.strength},
+                           inputs={}, est_seconds=src.get("est_seconds") or 0, est_credits=0, est_usd=0,
+                           project_code=src.get("project_code") or "")
+    store.update_job(job["id"], status="running", progress=0.2)
+    out = OUTPUTS / f"{job['id']}.mp4"
+    try:
+        info = await asyncio.to_thread(mosaic.hide, OUTPUTS / src["output_path"], out, req.mode, req.style, req.strength)
+    except (ValueError, RuntimeError) as e:
+        store.update_job(job["id"], status="failed", error=str(e)[:500])
+        raise HTTPException(400, str(e)) from e
+    extra = {"faces": info, "notes": [info["note"]], "source": jid}
+    thumb = OUTPUTS / f"{job['id']}_thumb.jpg"
+    if await asyncio.to_thread(finishing.poster, out, thumb):
+        extra["thumb"] = thumb.name
+    store.update_job(job["id"], status="succeeded", progress=1, output_path=out.name,
+                     est_seconds=media.probe(out).get("seconds") or 0, inputs=json.dumps(extra))
+    return store.get_job(job["id"])
+
+
 @app.get("/api/me")
 def who_am_i(request: Request):
     return auth.me(request)

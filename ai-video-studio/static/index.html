@@ -371,6 +371,7 @@
         <button type="button" class="btn ghost" data-panel="continuePanel">Continue this shot</button>
         <button type="button" class="btn ghost" data-panel="soundPanel">Sound</button>
         <button type="button" class="btn ghost" data-panel="upPanel">Upscale</button>
+        <button type="button" class="btn ghost" data-panel="facePanel">Hide faces</button>
         <button type="button" class="btn ghost" data-panel="deliverPanel">Deliver</button>
         <button type="button" class="btn ghost" id="addToEdit">Add to edit</button>
         <button type="button" class="btn ghost addBoard">Add to board</button>
@@ -444,6 +445,16 @@
       <h3>Smooth motion</h3>
       <div class="inline gap"><select id="fpsSel"><option>30</option><option selected>60</option><option>120</option></select><button type="button" class="btn" id="fpsGo">Convert frame rate</button><span class="sub" id="fpsCost"></span></div>
       <p class="err" id="upErr" hidden></p>
+    </div>
+    <div class="subpanel" id="facePanel" hidden>
+      <h3>Hide faces</h3>
+      <div class="inline gap">
+        <select id="faceMode" aria-label="Whose faces"><option value="all">Every face</option><option value="others">Everyone except the main person</option></select>
+        <select id="faceStyle" aria-label="How"><option value="blur">Blur</option><option value="mosaic">Mosaic</option></select>
+        <select id="faceStrength" aria-label="How strongly"><option value="strong">Strong (recommended)</option><option value="normal">Medium</option><option value="light">Light</option></select>
+      </div>
+      <p class="sub">Found and hidden on this computer: nothing is uploaded, free. A face turned sideways or very small can be missed: watch the result before publishing.</p>
+      <div class="inline gap"><button type="button" class="btn" id="faceGo">Hide faces · free</button><span class="sub" id="faceMsg"></span></div>
     </div>
     <div class="subpanel" id="deliverPanel" hidden>
       <p class="sub">Platform versions with your brand end card and an AI label. A provenance file comes with them.</p>

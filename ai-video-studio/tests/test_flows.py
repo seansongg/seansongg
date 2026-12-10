@@ -2375,3 +2375,99 @@ def test_a_paid_job_over_a_monthly_budget_is_stopped_before_anything_is_sent(cli
         client.put("/api/budget", json={"monthly_usd": 0, "project_usd": 0, "person_usd": 0, "projects": {}})
         for jid in [x for x in sent]:
             store.update_job(jid, status="failed")
+
+
+def _face_video(path, frames=48):
+    """Two checkered squares standing in for faces (a big one, the main person, and a small one), moving a little."""
+    import cv2
+    w, h = 320, 240
+    vw = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 24, (w, h))
+    for i in range(frames):
+        fr = np.full((h, w, 3), 90, np.uint8)
+        chk = (np.indices((60, 60)).sum(0) // 6 % 2 * 255).astype(np.uint8)
+        x = 40 + i // 4
+        fr[60:120, x:x + 60] = np.dstack([chk, chk // 2, 255 - chk])          # big face
+        small = chk[:30, :30]
+        fr[150:180, 230:260] = np.dstack([255 - small, small, small // 2])     # small face
+        vw.write(fr)
+    vw.release()
+    return w, h
+
+
+class _FakeFinder:
+    """Finds the two squares by where they are drawn; misses every fifth frame, as a real finder does now and then."""
+    def __init__(self, w, h):
+        self.w, self.h, self.n = w, h, 0
+
+    def detect(self, img):
+        self.n += 1
+        if self.n % 5 == 0:
+            return 1, None
+        sx, sy = img.shape[1] / 320, img.shape[0] / 240
+        x = 40 + (self.n - 1) // 4
+        rows = [[x * sx, 60 * sy, 60 * sx, 60 * sy] + [0] * 10 + [0.9], [230 * sx, 150 * sy, 30 * sx, 30 * sy] + [0] * 10 + [0.9]]
+        return 1, np.array(rows, np.float32)
+
+
+def test_faces_are_hidden_in_every_frame_or_all_but_the_main_person(tmp_path, monkeypatch, client):
+    """Hiding faces on this computer: every face, or all but the main person (seen largest for longest); a frame
+    the finder misses keeps its cover; stronger hides more; the result is a new video in the library."""
+    import cv2
+    from app import mosaic
+    src = tmp_path / "faces.mp4"
+    w, h = _face_video(src)
+    monkeypatch.setattr(mosaic, "_detector", lambda W, H: _FakeFinder(W, H))
+    def frames(p):
+        cap, out = cv2.VideoCapture(str(p)), []
+        while True:
+            ok, fr = cap.read()
+            if not ok:
+                return out
+            out.append(fr.astype(np.float32))
+    orig = frames(src)
+    big = lambda fr, i: fr[64:116, 44 + i // 4:96 + i // 4]
+    small = lambda fr: fr[153:177, 233:257]
+    texture = lambda a: float(a.std())
+    out_all = tmp_path / "all.mp4"
+    info = mosaic.hide(src, out_all, "all", "blur", "strong")
+    assert info["people"] == 2 and info["hidden"] == 2 and "watch the whole video" in info["note"]
+    got = frames(out_all)
+    for i in range(len(got)):                                    # every frame covered, the missed ones too
+        assert texture(big(got[i], i)) < texture(big(orig[i], i)) * 0.35, i
+        assert texture(small(got[i])) < texture(small(orig[i])) * 0.35, i
+    out_others = tmp_path / "others.mp4"
+    assert mosaic.hide(src, out_others, "others", "mosaic", "strong")["hidden"] == 1
+    got = frames(out_others)
+    i = 20
+    assert abs(texture(big(got[i], i)) - texture(big(orig[i], i))) < 12        # the main person as they were
+    assert texture(small(got[i])) < texture(small(orig[i])) * 0.5
+    # a lighter cover hides less
+    light, strong = tmp_path / "light.mp4", tmp_path / "strong.mp4"
+    mosaic.hide(src, light, "all", "blur", "light")
+    mosaic.hide(src, strong, "all", "blur", "strong")
+    assert texture(big(frames(strong)[20], 20)) < texture(big(frames(light)[20], 20))
+    assert "recognisable" in mosaic.hide(src, tmp_path / "l2.mp4", "all", "mosaic", "light")["note"]
+    # no faces: said, not a copy passed off as hidden
+    monkeypatch.setattr(mosaic, "_detector", lambda W, H: type("N", (), {"detect": lambda self, img: (1, None)})())
+    try:
+        mosaic.hide(src, tmp_path / "none.mp4")
+        raise AssertionError("expected no faces")
+    except ValueError as e:
+        assert "No faces" in str(e)
+    # from the library: a new video, nothing uploaded, no credits
+    monkeypatch.setattr(mosaic, "_detector", lambda W, H: _FakeFinder(W, H))
+    from app import store
+    from app.config import OUTPUTS
+    j = store.create_job(task_type="image_to_video", provider="mock", model="m", params={"prompt": "two people"},
+                         inputs={}, est_seconds=2, est_credits=0, est_usd=0)
+    import shutil
+    shutil.copyfile(src, OUTPUTS / f"{j['id']}.mp4")
+    store.update_job(j["id"], status="succeeded", output_path=f"{j['id']}.mp4")
+    r = client.post(f"/api/jobs/{j['id']}/hide-faces", json={"mode": "others", "style": "blur", "strength": "normal"})
+    assert r.status_code == 200, r.text
+    n = r.json()
+    assert n["status"] == "succeeded" and n["task_type"] == "face_blur" and n["est_credits"] == 0
+    assert n["inputs"]["faces"]["hidden"] == 1 and n["inputs"]["source"] == j["id"]
+    assert client.post("/api/jobs/job_nope/hide-faces", json={}).status_code == 400
+    tpl = next(t for t in client.get("/api/templates").json() if t["id"] == "youtube_edit")
+    assert any(f["id"] == "faces" for f in tpl["fields"])

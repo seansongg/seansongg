@@ -1,0 +1,186 @@
+"""Faces hidden in a video, on this computer: every face, or everyone but the main person.
+
+Faces are found in every frame (every second frame in a long video) with the same small open model the studio
+uses elsewhere (YuNet, app/models; nothing is uploaded), followed from frame to frame, and hidden under a mosaic
+or a blur. A face the finder misses for a moment keeps its cover (the gap is filled from the frames around it),
+so the cover doesn't blink off. The finder sees faces turned towards the camera best: one turned sideways, very
+small or mostly covered can be missed, so the result is always to be watched before it is published.
+"""
+import subprocess
+from pathlib import Path
+
+import numpy as np
+
+from . import faces, media
+
+FF = ["ffmpeg", "-v", "error", "-y"]
+SCORE = 0.45          # lower than for framing: hiding a face that isn't there costs less than showing one that is
+MODES = ("all", "others")
+STYLES = ("blur", "mosaic")         # blur first: the softer look was preferred (2026-12-10)
+BLOCKS = 7            # mosaic blocks across the covered area (face with hair and ears)
+
+
+def _detector(w: int, h: int):
+    import cv2
+    return cv2.FaceDetectorYN.create(str(faces.MODEL), "", (w, h), SCORE)
+
+
+def _iou(a, b) -> float:
+    x0, y0 = max(a[0], b[0]), max(a[1], b[1])
+    x1, y1 = min(a[0] + a[2], b[0] + b[2]), min(a[1] + a[3], b[1] + b[3])
+    inter = max(0.0, x1 - x0) * max(0.0, y1 - y0)
+    return inter / (a[2] * a[3] + b[2] * b[3] - inter + 1e-9)
+
+
+def find(src: Path, step: int | None = None) -> tuple[list[dict], dict]:
+    """Faces followed through the video: [{frames: {i: (x, y, w, h)} in shares of the frame}], and the video's facts."""
+    import cv2
+    if not faces.MODEL.exists():
+        raise RuntimeError("The face finder's model file is missing (app/models).")
+    cap = cv2.VideoCapture(str(src))
+    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    W, H = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    if not W or not H:
+        raise ValueError("Couldn't read the video.")
+    step = step or (1 if n <= 9000 else 2)           # five minutes at 30 fps; longer ones every second frame
+    sc = min(1.0, 640 / max(W, H))
+    sw, sh = round(W * sc), round(H * sc)
+    det = _detector(sw, sh)
+    tracks: list[dict] = []
+    gap = max(2, int(fps * 0.7))                       # a track waits this long for its face to come back
+    i = 0
+    while True:
+        ok = cap.grab()
+        if not ok:
+            break
+        if i % step == 0:
+            ok, fr = cap.retrieve()
+            if not ok:
+                break
+            small = cv2.resize(fr, (sw, sh)) if sc < 1 else fr
+            _, found = det.detect(small)
+            boxes = [(float(r[0]) / sw, float(r[1]) / sh, float(r[2]) / sw, float(r[3]) / sh)
+                     for r in (found if found is not None else [])]
+            live = [t for t in tracks if i - t["last"] <= gap]
+            for b in sorted(boxes, key=lambda b: -b[2] * b[3]):
+                best = max(live, key=lambda t: _iou(t["box"], b), default=None)
+                cx, cy = b[0] + b[2] / 2, b[1] + b[3] / 2
+                near = best and (_iou(best["box"], b) > 0.15 or
+                                 abs(best["box"][0] + best["box"][2] / 2 - cx) < b[2] and abs(best["box"][1] + best["box"][3] / 2 - cy) < b[3])
+                if near:
+                    best["frames"][i], best["box"], best["last"] = b, b, i
+                    live.remove(best)
+                else:
+                    tracks.append({"frames": {i: b}, "box": b, "last": i})
+        i += 1
+    cap.release()
+    n = i
+    for t in tracks:                                   # fill the frames between sightings, and a little either side
+        ks = sorted(t["frames"])
+        full = {}
+        for a, b in zip(ks, ks[1:] + [None]):
+            full[a] = t["frames"][a]
+            if b is not None and b - a <= gap * 2:
+                p, q = np.array(t["frames"][a]), np.array(t["frames"][b])
+                for k in range(a + 1, b):
+                    full[k] = tuple(p + (q - p) * (k - a) / (b - a))
+        pad = int(fps * 0.25)
+        for k in range(max(0, ks[0] - pad), ks[0]):
+            full[k] = t["frames"][ks[0]]
+        for k in range(ks[-1] + 1, min(n, ks[-1] + pad + step + 1)):
+            full[k] = t["frames"][ks[-1]]
+        t["frames"] = full
+    return [{"frames": t["frames"]} for t in tracks], {"fps": fps, "frames": n, "w": W, "h": H, "step": step}
+
+
+# how hard each strength hides: (shrink before blurring, blur size as a share of the cover, passes) and mosaic blocks
+BLUR = {"strong": (32, 2, 3), "normal": (16, 3, 1), "light": (1, 3, 1)}
+MOSAIC = {"strong": 7, "normal": 10, "light": 14}
+STRENGTHS = ("strong", "normal", "light")
+
+
+def _cover(fr: np.ndarray, box, style: str, strength: str = "strong") -> None:
+    import cv2
+    H, W = fr.shape[:2]
+    x, y, w, h = box
+    # past the detector's box: hair, ears and chin are part of who someone is
+    x0, x1 = int(max(0, (x - w * 0.3) * W)), int(min(W, (x + w * 1.3) * W))
+    y0, y1 = int(max(0, (y - h * 0.45) * H)), int(min(H, (y + h * 1.25) * H))
+    if x1 - x0 < 4 or y1 - y0 < 4:
+        return
+    if style == "mosaic":
+        roi = fr[y0:y1, x0:x1]
+        b = MOSAIC.get(strength, 7)
+        small = cv2.resize(roi, (b, max(1, round(b * (y1 - y0) / (x1 - x0)))), interpolation=cv2.INTER_AREA)
+        fr[y0:y1, x0:x1] = cv2.resize(small, (x1 - x0, y1 - y0), interpolation=cv2.INTER_NEAREST)
+        return
+    # blur: the whole cover is blurred and it fades out beyond it, so there is no hard square edge. An oval
+    # fading inside the cover let hair frame the blurred patch, and the finder read it as a face again (2026-12-10)
+    shrink, kdiv, passes = BLUR.get(strength, BLUR["strong"])
+    pad = max(4, (x1 - x0) // 6)
+    X0, X1, Y0, Y1 = max(0, x0 - pad), min(W, x1 + pad), max(0, y0 - pad), min(H, y1 + pad)
+    roi = fr[Y0:Y1, X0:X1]
+    w0, h0 = X1 - X0, Y1 - Y0
+    soft = cv2.resize(cv2.resize(roi, (max(1, w0 // shrink), max(1, h0 // shrink)), interpolation=cv2.INTER_AREA),
+                      (w0, h0), interpolation=cv2.INTER_LINEAR) if shrink > 1 else roi
+    k = max(15, ((x1 - x0) // kdiv) | 1)
+    for _ in range(passes):
+        soft = cv2.GaussianBlur(soft, (k, k), 0)
+    mask = np.zeros((h0, w0), np.float32)
+    mask[y0 - Y0:y1 - Y0, x0 - X0:x1 - X0] = 1.0
+    f = (2 * pad) | 1
+    mask = np.maximum(cv2.GaussianBlur(mask, (f, f), 0), mask)[..., None]     # fades outward only
+    fr[Y0:Y1, X0:X1] = (soft * mask + roi * (1 - mask)).astype(np.uint8)
+
+
+def hide(src: Path, out: Path, mode: str = "all", style: str = "blur", strength: str = "strong") -> dict:
+    """The video with faces hidden. mode "others" keeps the main person (the face seen largest for longest) as is.
+    Returns what was found and done, with the note to watch it before publishing."""
+    import cv2
+    mode = mode if mode in MODES else "all"
+    style = style if style in STYLES else "blur"
+    strength = strength if strength in STRENGTHS else "strong"
+    tracks, v = find(src)
+    if not tracks:
+        raise ValueError("No faces were found in this video, so nothing was hidden.")
+    weight = [sum(b[2] * b[3] for b in t["frames"].values()) for t in tracks]
+    main = int(np.argmax(weight))
+    hidden = [t for k, t in enumerate(tracks) if mode == "all" or k != main]
+    # a "face" seen for a moment only is usually a false find; with everyone hidden it is covered anyway
+    if mode == "others":
+        hidden = [t for t in hidden if len(t["frames"]) >= max(3, v["fps"] * 0.3)]
+    per_frame: dict[int, list] = {}
+    for t in hidden:
+        for k, b in t["frames"].items():
+            per_frame.setdefault(k, []).append(b)
+    W, H = v["w"], v["h"]
+    has_audio = media.probe(src).get("has_audio")
+    enc = subprocess.Popen(FF + ["-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", f"{v['fps']:.6f}", "-i", "-",
+                                 "-i", str(src), "-map", "0:v"] + (["-map", "1:a", "-c:a", "copy"] if has_audio else [])
+                           + ["-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+                              "-movflags", "+faststart", "-shortest", str(out)], stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    cap = cv2.VideoCapture(str(src))
+    i = 0
+    try:
+        while True:
+            ok, fr = cap.read()
+            if not ok:
+                break
+            for b in per_frame.get(i, []):
+                _cover(fr, b, style, strength)
+            enc.stdin.write(fr.tobytes())
+            i += 1
+    finally:
+        cap.release()
+        enc.stdin.close()
+        err = enc.stderr.read().decode(errors="replace")
+        enc.wait()
+    if enc.returncode != 0:
+        raise RuntimeError(f"Making the video failed: {err[-300:]}")
+    shown = sum(1 for k in range(v["frames"]) if any(k in t["frames"] for t in tracks))
+    return {"people": len(tracks), "hidden": len(hidden), "kept_main": mode == "others",
+            "share_with_faces": round(shown / max(1, v["frames"]), 3),
+            "note": "Face finding can miss a face turned sideways, very small or mostly covered: "
+                    "watch the whole video before publishing it."
+                    + ("" if strength == "strong" else " A lighter cover can leave a face recognisable.")}

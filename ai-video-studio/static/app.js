@@ -709,6 +709,17 @@ async function upAction(btn, path, body) {
 }
 $('upGo').onclick = () => upAction($('upGo'), `/api/jobs/${S.sel}/upscale-video`, { resolution: $('upRes').value, flavor: $('upFlavor').value, creativity: Number($('upCreat').value), fps_boost: $('upBoost').checked });
 $('fpsGo').onclick = () => upAction($('fpsGo'), `/api/jobs/${S.sel}/framerate`, { fps: $('fpsSel').value });
+// faces hidden on this computer: the result is a new video in the library, opened when it is ready
+$('faceGo').onclick = async () => {
+  const b = $('faceGo'), was = b.textContent; b.disabled = true; b.textContent = tr('Hiding faces…'); $('faceMsg').textContent = '';
+  try {
+    const n = await post(`/api/jobs/${S.sel}/hide-faces`, { mode: $('faceMode').value, style: $('faceStyle').value, strength: $('faceStrength').value });
+    const f = n.inputs?.faces;
+    S.sel = n.id; S.shown = ''; libKey = ''; await refresh();
+    if (f) $('faceMsg').textContent = `${f.hidden} / ${f.people} ${tr('face(s) hidden')}`;
+  } catch (x) { $('faceMsg').textContent = x.message; }
+  b.disabled = false; b.textContent = was;
+};
 
 /* ---------- templates ---------- */
 S.tpls = []; S.tpl = null; S.tplVals = {};
@@ -1698,7 +1709,7 @@ const when = iso => new Date(iso).toLocaleString([], { day: 'numeric', month: 's
 const IMG_TASKS = ['photo_edit', 'image_gen', 'image_upscale'];
 const isImg = j => IMG_TASKS.includes(j.task_type);
 const outUrl = j => (isImg(j) || ['tts', 'music', 'sfx', 'video_sfx'].includes(j.task_type)) ? j.inputs.result_asset?.url : `/files/outputs/${j.output_path}`;
-const KIND = { video_upscale: 'Upscaled video', frame_rate: 'Smooth motion', tts: 'Voiceover', music: 'Music', sfx: 'Sound effect', video_sfx: 'Sound for clip', dub: 'Dubbed', mix: 'Sound mix', image_gen: 'Image', image_upscale: 'Upscaled image', photo_edit: 'Photo clean-up', performance: 'Dance', text_to_video: 'Text to video', image_to_video: 'Image to video', video_edit: 'Video edit', sequence: 'Edit', end_card: 'Closing logo', import: 'Imported video' };
+const KIND = { video_upscale: 'Upscaled video', frame_rate: 'Smooth motion', tts: 'Voiceover', music: 'Music', sfx: 'Sound effect', video_sfx: 'Sound for clip', dub: 'Dubbed', mix: 'Sound mix', image_gen: 'Image', image_upscale: 'Upscaled image', photo_edit: 'Photo clean-up', performance: 'Dance', text_to_video: 'Text to video', image_to_video: 'Image to video', video_edit: 'Video edit', sequence: 'Edit', end_card: 'Closing logo', import: 'Imported video', face_blur: 'Faces hidden', timeline: 'Timeline edit' };
 const REVIEW = { draft: 'Draft', review: 'In review', approved: 'Approved', rejected: 'Rejected' };
 const isAud = j => ['tts', 'music', 'sfx', 'video_sfx'].includes(j.task_type);
 const isVideo = j => j.status === 'succeeded' && !isImg(j) && !isAud(j);
@@ -1809,7 +1820,7 @@ function showMonitor() {
   const ts = $('tlSendJob'); ts.hidden = !(isVideo(j) && j.status === 'succeeded'); ts.disabled = false;
   ts.dataset.src = j.id; ts.dataset.label = (j.params.prompt || '').slice(0, 80); ts.textContent = tr('Add to timeline');
   const as = $('apSendJob'); as.hidden = ts.hidden; as.dataset.job = j.id; as.dataset.title = (j.params.prompt || '').slice(0, 80);
-  for (const id of ['continuePanel', 'deliverPanel', 'boardAddPanel', 'soundPanel', 'upPanel']) $(id).hidden = true;
+  for (const id of ['continuePanel', 'deliverPanel', 'boardAddPanel', 'soundPanel', 'upPanel', 'facePanel']) $(id).hidden = true;
   locSetup(j);
   if (isVideo(j)) soundCosts(j);
   $('dFiles').innerHTML = (j.inputs.deliveries || []).map(fileLi).join('');
@@ -1831,7 +1842,7 @@ $('noteInput').addEventListener('change', () => saveReview({ note: $('noteInput'
 /* action panels */
 $('actions').addEventListener('click', e => {
   const b = e.target.closest('button[data-panel]'); if (!b) return;
-  for (const id of ['continuePanel', 'deliverPanel', 'soundPanel', 'upPanel']) $(id).hidden = id !== b.dataset.panel || !$(id).hidden;
+  for (const id of ['continuePanel', 'deliverPanel', 'soundPanel', 'upPanel', 'facePanel']) $(id).hidden = id !== b.dataset.panel || !$(id).hidden;
   if (b.dataset.panel === 'upPanel') upQuote();
   if (b.dataset.panel === 'soundPanel') { if (!S.mix.length && audioLib('voice').length) S.mix.push({ kind: 'voice', asset: audioLib('voice')[0].asset, volume: 1, start: 0.3 }); drawMix(); }
   if (b.dataset.panel === 'continuePanel') {

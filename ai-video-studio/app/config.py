@@ -45,6 +45,7 @@ TASKS = {
     "frame_rate": {"label": "Frame rate", "hint": "", "hidden": True},
     "text_to_video": {"label": "Video", "hint": "A prompt, optionally with a first frame."},
     "talking_video": {"label": "Talking person", "hint": "A person in a photo says a script.", "hidden": True},
+    "face_blur": {"label": "Faces hidden", "hint": "A video with faces blurred or mosaicked, on this computer.", "hidden": True},
     "image_to_video": {"label": "Image to video", "hint": "Animate a still image.", "hidden": True},
     "video_edit": {"label": "Edit a video", "hint": "Change an existing clip with a written instruction."},
 }

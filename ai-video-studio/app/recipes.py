@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 import tempfile
 from pathlib import Path
 
-from . import aplus, assets, beats, config, faces, youtube, depth, finishing, router, direction, sfx, locate, media, motion_stats, perf, reframe, voice, lessons, listing, products, regions, review, social, store, metrics, translate
+from . import aplus, assets, beats, config, faces, youtube, depth, finishing, router, direction, sfx, locate, media, motion_stats, perf, reframe, voice, lessons, listing, products, regions, review, social, store, metrics, translate, mosaic
 from .config import OUTPUTS
 from .providers.audio import DUB_LANGS
 
@@ -2540,6 +2540,10 @@ def _clock(text) -> float | None:
     return sum(v * 60 ** i for i, v in enumerate(reversed(n)))
 
 
+YT_FACES = {"Don't hide faces": None, "Hide everyone except the main speaker": "others", "Hide every face": "all"}
+YT_FACE_STRENGTH = {"Strong (recommended)": "strong", "Medium": "normal", "Light (outline may stay recognisable)": "light"}
+
+
 async def run_youtube_edit(ctx: Ctx, f: dict) -> None:
     on = lambda k, d=True: bool(f.get(k, d))
     src = Path(assets.get(f["video"])["path"])
@@ -2602,6 +2606,20 @@ async def run_youtube_edit(ctx: Ctx, f: dict) -> None:
             ctx.done(s, voice.loudness_check(lv)["text"])
         except (RuntimeError, subprocess.CalledProcessError) as e:
             ctx.done(s, f"Not levelled: {e}")
+
+    hide = YT_FACES.get(f.get("faces") or "")
+    if hide:
+        s = ctx.step("Hide faces (on this computer)")
+        out = d / "faces.mp4"
+        style = "mosaic" if (f.get("face_style") or "").startswith("Mosaic") else "blur"
+        strength = YT_FACE_STRENGTH.get(f.get("face_strength") or "", "strong")
+        try:
+            info = await asyncio.to_thread(mosaic.hide, cur, out, hide, style, strength)
+            cur = out
+            ctx.done(s, f"{info['hidden']} of {info['people']} face(s) hidden"
+                     + (" (the main person kept)" if info["kept_main"] else "") + ". " + info["note"])
+        except ValueError as e:
+            ctx.done(s, str(e))
 
     final = d / "edited.mp4"
     shutil.copyfile(cur, final)
@@ -3659,6 +3677,9 @@ RECIPES = {
             {"id": "fillers", "type": "checkbox", "label": "Cut filler words (um, uh, 음, 어)", "default": True},
             {"id": "zoom_cuts", "type": "checkbox", "label": "Zoom in on every other cut (jump-cut style)"},
             {"id": "level", "type": "checkbox", "label": "Level the sound for YouTube (-14 LUFS)", "default": True},
+            {"id": "faces", "type": "select", "label": "Hide faces", "options": list(YT_FACES)},
+            {"id": "face_style", "type": "select", "label": "How faces are hidden", "options": ["Blur", "Mosaic"]},
+            {"id": "face_strength", "type": "select", "label": "How strongly", "options": list(YT_FACE_STRENGTH)},
             {"id": "captions", "type": "checkbox", "label": "Captions from the speech (on this computer)", "default": True},
             {"id": "cap_lang", "type": "select", "label": "Spoken language", "options": list(YT_LANGS)},
             {"id": "hotwords", "type": "text", "label": "Words to spell right (names, products; optional)", "placeholder": "Hollow Pine, 아우름, Reels"},
@@ -3678,6 +3699,8 @@ RECIPES = {
         "sections": [
             {"id": "video", "title": "Video", "hint": "A recording up to about 30 minutes works best on a laptop.", "fields": ["video"]},
             {"id": "edit", "title": "Edit", "hint": "Silences are cut with a short breath kept on each side.", "fields": ["cut_silence", "gap", "fillers", "zoom_cuts", "level"]},
+            {"id": "faces", "title": "Faces", "hint": "Faces are found and hidden on this computer: nothing is uploaded. A face turned sideways or very small can be missed, so watch the result before publishing.",
+             "fields": ["faces", "face_style", "face_strength"]},
             {"id": "text", "title": "Captions and chapters", "hint": "Speech recognition runs on this computer (Whisper): free, nothing is uploaded.",
              "fields": ["captions", "cap_lang", "hotwords", "burn", "chapters"]},
             {"id": "pack", "title": "Thumbnails, Shorts, TikTok and Instagram", "hint": "Thumbnails: sharp, well-lit frames from the start, middle and end. Vertical clips: the liveliest moments, starting and ending on a sentence; one file works for Shorts, TikTok and Reels.",
