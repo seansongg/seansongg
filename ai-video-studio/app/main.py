@@ -1221,6 +1221,20 @@ def _timeline(tid: str) -> dict:
         raise HTTPException(404, "No such edit.") from None
 
 
+def _with_lengths(t: dict) -> dict:
+    """The edit plus each clip's measured length, so the page never lets a trim run past a clip's real end."""
+    lens, urls = {}, {}
+    for c in t["doc"].get("clips", []):
+        src = c["source"]
+        try:
+            lens[src] = timeline.source_path(src)[1]
+            urls[src] = f"/files/outputs/{store.get_job(src)['output_path']}" if src.startswith("job_") else assets.get(src)["url"]
+        except (ValueError, KeyError, TypeError, HTTPException):
+            pass
+    # and where each clip plays from: the preview opened black when a clip wasn't in the library list yet
+    return {**t, "lengths": lens, "urls": urls}
+
+
 @app.get("/api/timelines")
 def list_timelines():
     return timeline.all_timelines()
@@ -1233,7 +1247,7 @@ def new_timeline(req: TimelineNew):
 
 @app.get("/api/timelines/{tid}")
 def get_timeline(tid: str):
-    return _timeline(tid)
+    return _with_lengths(_timeline(tid))
 
 
 @app.put("/api/timelines/{tid}")
@@ -1257,7 +1271,7 @@ def add_timeline_clip(tid: str, req: TimelineClip):
     if not (req.source.startswith("job_") or req.source.startswith("as_")):
         raise HTTPException(400, "Only a finished video can go on the timeline.")
     try:
-        return timeline.add_clip(tid, req.source, req.label)
+        return _with_lengths(timeline.add_clip(tid, req.source, req.label))
     except (KeyError, HTTPException):
         raise HTTPException(400, "Only a finished video can go on the timeline.") from None
     except ValueError as e:
@@ -1286,8 +1300,21 @@ def timeline_media():
         elif j["task_type"] not in IMAGE_TASKS and j.get("output_path") and str(j["output_path"]).endswith(".mp4"):
             vids.append({"source": j["id"], "url": f"/files/outputs/{j['output_path']}",
                          "thumb": f"/files/outputs/{j['inputs']['thumb']}" if (j.get("inputs") or {}).get("thumb") else None,
-                         "label": (j.get("params") or {}).get("prompt") or j["task_type"], "seconds": j.get("est_seconds")})
+                         "label": (j.get("params") or {}).get("prompt") or j["task_type"],
+                         "seconds": timeline.real_seconds(OUTPUTS / j["output_path"]) or j.get("est_seconds")})
     return {"videos": vids[:80], "sounds": sounds[:80]}
+
+
+@app.get("/api/timeline-peaks/{aid}")
+async def timeline_peaks(aid: str):
+    """A sound's waveform for its block on the timeline (free, measured on this computer once)."""
+    a = assets.get(aid)
+    if a.get("kind") not in ("audio", "video"):
+        raise HTTPException(400, "Only sounds have a waveform.")
+    try:
+        return await asyncio.to_thread(timeline.peaks, Path(a["path"]))
+    except subprocess.CalledProcessError:
+        raise HTTPException(400, "This sound couldn't be read.") from None
 
 
 @app.post("/api/timelines/{tid}/render")

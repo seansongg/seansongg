@@ -3,6 +3,17 @@
    English. To add another language, copy this file. */
 (() => {
   const ES = {
+    "Transition": "Transición",
+    "Through black": "Pasando por negro",
+    "Wipe": "Barrido",
+    "Slide": "Deslizar",
+    "Circle": "Círculo",
+    "Caption look": "Estilo de subtítulos",
+    "Outlined": "Con contorno",
+    "On a box": "Sobre un recuadro",
+    "Place": "Posición",
+    "Bottom": "Abajo",
+    "Middle": "Centro",
     "Add to timeline": "Añadir a la línea de tiempo",
     "Added to": "Añadido a",
     "Space plays and pauses. Drag a clip's edges to trim it.": "Espacio reproduce y pausa. Arrastra los bordes de un clip para recortarlo.",

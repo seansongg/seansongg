@@ -871,3 +871,10 @@ body[data-mode=timeline] .monitor,body[data-mode=timeline] .runs,body[data-mode=
 .tl-grip.l{left:0;border-radius:6px 0 0 6px;z-index:1}.tl-grip.r{right:0;border-radius:0 6px 6px 0;z-index:2}
 .tl-it.clip{padding-left:10px}
 .tl-it.clip:hover .tl-grip{background:var(--accent)}
+.tl-wave{position:absolute;left:0;top:2px;bottom:2px;height:calc(100% - 4px);pointer-events:none;fill:rgba(255,255,255,.28)}
+.tl-it.music>span,.tl-it.voice>span{position:relative}
+.tl-cap.box{text-shadow:none;left:50%;right:auto;transform:translateX(-50%);background:rgba(0,0,0,.85);padding:4px 10px;border-radius:4px;width:max-content;max-width:84%}
+.tl-cap.middle{bottom:auto;top:50%;transform:translateY(-50%)}
+.tl-cap.box.middle{transform:translate(-50%,-50%)}
+.tl-cap.top{bottom:auto;top:9%}
+.tl-cap:empty{display:none}

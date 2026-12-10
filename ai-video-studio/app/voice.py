@@ -163,11 +163,12 @@ def ass_text(t: str) -> str:
 
 
 def burn(video: Path, cs: list, out: Path, size: tuple[int, int], font: Path | None, ink: str = "#ffffff",
-         box: str = "#000000", safe: tuple[float, float, float] | None = None) -> bool:
+         box: str = "#000000", safe: tuple[float, float, float] | None = None, style: str = "clean",
+         place: str = "bottom") -> bool:
     """Burn captions in with the brand font, above the bottom 20% where apps put their own bar. safe: (bottom, left,
     right) shares of the frame the captions keep clear of (TikTok's buttons on the right, its caption at the bottom).
     False when this ffmpeg can't draw subtitles (the SRT is still made)."""
-    vf = caption_filter(cs, out.with_suffix(".ass"), size, font, ink, box, safe)
+    vf = caption_filter(cs, out.with_suffix(".ass"), size, font, ink, box, safe, style=style, place=place)
     try:
         subprocess.run(FF + ["-i", str(video), "-vf", vf, "-c:a", "copy", "-movflags", "+faststart", str(out)],
                        check=True, capture_output=True, timeout=900)
@@ -181,7 +182,7 @@ CAPTION_STYLES = ("clean", "box", "words")
 
 def caption_filter(cs: list, ass: Path, size: tuple[int, int], font: Path | None, ink: str = "#ffffff",
                    box: str = "#000000", safe: tuple[float, float, float] | None = None, style: str = "clean",
-                   accent: str = "#ffd400", avoid: tuple[float, float] | None = None) -> str:
+                   accent: str = "#ffd400", avoid: tuple[float, float] | None = None, place: str = "bottom") -> str:
     """The subtitle file for these captions and the ffmpeg filter that draws it, so a clip can be cut, framed and
     captioned in one encode (a vertical clip used to be encoded twice).
 
@@ -204,7 +205,11 @@ def caption_filter(cs: list, ass: Path, size: tuple[int, int], font: Path | None
     if by_word:
         fs, bold, outline, shadow = round(fs * 1.3), -1, max(4, fs // 8), 2
     align = 2
-    if avoid:
+    if place == "middle":                        # centred on the frame (ASS 5 ignores the vertical margin)
+        align = 5
+    elif place == "top":                         # under the top edge, clear of the apps' status bar
+        align, margin = 8, round(h * (0.12 if h > w else 0.06))
+    if avoid and place == "bottom":
         # avoid: the face's top and bottom as shares of the frame. Captions over it sat across a speaker's mouth
         # (2026-12-10): below the chin when there is room above the apps' bottom band, else above the head
         block, pad, floor = fs * 2.6 / h, 0.02, 1 - (safe[0] if safe else 0.08)

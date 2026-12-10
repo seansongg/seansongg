@@ -4,7 +4,7 @@
 const { $, esc, api, post, uploadFile } = window.studio;
 const t = s => window.studioLang?.t ? window.studioLang.t(s) : s;
 const TL = { list: [], doc: null, rev: 0, id: null, name: '', sel: null, bin: 'videos', media: { videos: [], sounds: [] },
-  dirty: false, saving: null, timer: 0, playing: false, cur: 0, T: 0, lens: {} };
+  dirty: false, saving: null, timer: 0, playing: false, cur: 0, T: 0, lens: {}, urls: {} };
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const err = m => { $('tlErr').textContent = m || ''; $('tlErr').hidden = !m; };
 
@@ -15,6 +15,7 @@ window.tlAdd = async (source, label, secs) => {
   const tl = list.find(x => x.id === id) || list[0] || await post('/api/timelines', { name: t('My first edit') });
   if (TL.id === tl.id) await flush();
   const r = await post(`/api/timelines/${tl.id}/clips`, { source, label, seconds: secs });
+  Object.assign(TL.lens, r.lengths || {}); Object.assign(TL.urls, r.urls || {});
   if (TL.id === tl.id) { TL.doc = r.doc; TL.rev = r.rev; }
   return r;
 };
@@ -32,10 +33,11 @@ async function load(id) {
   await flush();
   const x = await api('/api/timelines/' + id);
   Object.assign(TL, { id: x.id, rev: x.rev, name: x.name, doc: x.doc, sel: null, T: 0, cur: 0, undo: [] });
+  Object.assign(TL.lens, x.lengths || {}); Object.assign(TL.urls, x.urls || {});
   $('tlUndo').disabled = true; stopSound();
   try { localStorage.setItem('studio-timeline', id); } catch {}
   $('tlName').value = x.name; $('tlFormat').value = x.doc.format; $('tlXf').value = String(x.doc.crossfade >= 0.45 ? 0.6 : x.doc.crossfade > 0 ? 0.3 : 0);
-  $('tlKeep').checked = x.doc.keep_sound !== false;
+  $('tlKeep').checked = x.doc.keep_sound !== false; looks();
   $('tlPick').innerHTML = TL.list.map(l => `<option value="${esc(l.id)}" ${l.id === id ? 'selected' : ''}>${esc(l.name)}</option>`).join('');
   draw(); seek(0);
 }
@@ -43,6 +45,28 @@ async function media() {
   try { TL.media = await api('/api/timeline-media'); } catch { TL.media = { videos: [], sounds: [] }; }
   for (const v of TL.media.videos) if (v.seconds) TL.lens[v.source] = v.seconds;
   bin();
+}
+
+/* ---------- the look: transition, and how captions sit (the preview shows the same) ---------- */
+function looks() {
+  const d = TL.doc;
+  $('tlFx').value = d.transition || 'fade'; $('tlFx').disabled = !(d.crossfade > 0);
+  $('tlCapStyle').value = d.cap_style || 'clean'; $('tlCapPlace').value = d.cap_place || 'bottom';
+  $('tlCap').className = `tl-cap ${d.cap_style || 'clean'} ${d.cap_place || 'bottom'}`;
+}
+
+/* ---------- waveforms: measured once by the server, drawn on the sound's block ---------- */
+const PEAKS = new Map();
+function wave(asset, k) {
+  const p = PEAKS.get(asset);
+  if (p === undefined) {
+    PEAKS.set(asset, null);
+    api('/api/timeline-peaks/' + asset).then(r => { PEAKS.set(asset, r); draw(); }).catch(() => {});
+    return '';
+  }
+  if (!p || !p.peaks.length) return '';
+  const n = p.peaks.length, bars = p.peaks.map((v, i) => `M${i} ${(-v).toFixed(3)}h.7v${(2 * v).toFixed(3)}h-.7z`).join('');
+  return `<svg class="tl-wave" viewBox="0 -1 ${n} 2" preserveAspectRatio="none" style="width:${(p.seconds * k).toFixed(1)}px" aria-hidden="true"><path d="${bars}"/></svg>`;
 }
 
 /* ---------- undo: the edit before each change ---------- */
@@ -54,7 +78,8 @@ function snap() {
 function undo() {
   const last = (TL.undo || []).pop(); if (!last) return;
   TL.doc = JSON.parse(last); TL.sel = null; $('tlUndo').disabled = !TL.undo.length;
-  $('tlFormat').value = TL.doc.format; $('tlKeep').checked = TL.doc.keep_sound !== false; draw(); seek(Math.min(TL.T, total())); changed();
+  $('tlFormat').value = TL.doc.format; $('tlKeep').checked = TL.doc.keep_sound !== false; looks();
+  $('tlXf').value = String(TL.doc.crossfade >= 0.45 ? 0.6 : TL.doc.crossfade > 0 ? 0.3 : 0); draw(); seek(Math.min(TL.T, total())); changed();
 }
 document.addEventListener('keydown', e => {
   if (document.body.dataset.mode !== 'timeline' || e.target.closest('input, textarea, select')) return;
@@ -93,9 +118,9 @@ function draw() {
   $('tlClips').innerHTML = clips().map((c, i) => `<div class="tl-it clip ${TL.sel?.type === 'clip' && TL.sel.i === i ? 'sel' : ''}" draggable="${!TL.trim}" data-t="clip" data-i="${i}"
     style="left:${st[i] * k}px;width:${Math.max(6, (c.out - c.in) * k - 2)}px" title="${esc(c.label)}"><i class="tl-grip l" data-edge="in"></i>${i + 1}. ${esc(c.label || '')}<i class="tl-grip r" data-edge="out"></i></div>`).join('');
   const m = TL.doc.music;
-  $('tlMusic').innerHTML = m ? `<div class="tl-it music ${TL.sel?.type === 'music' ? 'sel' : ''}" data-t="music" style="left:0;width:${Math.max(30, tot * k)}px">${esc(m.label || t('Music'))}</div>` : '';
+  $('tlMusic').innerHTML = m ? `<div class="tl-it music ${TL.sel?.type === 'music' ? 'sel' : ''}" data-t="music" style="left:0;width:${Math.max(30, tot * k)}px">${wave(m.asset, k)}<span>${esc(m.label || t('Music'))}</span></div>` : '';
   $('tlVoices').innerHTML = TL.doc.voices.map((v, i) => `<div class="tl-it voice ${TL.sel?.type === 'voice' && TL.sel.i === i ? 'sel' : ''}" data-t="voice" data-i="${i}"
-    style="left:${v.start * k}px;width:${Math.max(30, (v.seconds || 3) * k)}px">${esc(v.label || t('Voiceover'))}</div>`).join('');
+    style="left:${v.start * k}px;width:${Math.max(30, (v.seconds || 3) * k)}px">${wave(v.asset, k)}<span>${esc(v.label || t('Voiceover'))}</span></div>`).join('');
   $('tlCaps').innerHTML = TL.doc.captions.map((c, i) => `<div class="tl-it cap ${TL.sel?.type === 'cap' && TL.sel.i === i ? 'sel' : ''}" data-t="cap" data-i="${i}"
     style="left:${c.start * k}px;width:${Math.max(10, (c.end - c.start) * k - 1)}px" title="${esc(c.text)}">${esc(c.text)}</div>`).join('');
   const step = tot > 60 ? 10 : tot > 20 ? 5 : 1;
@@ -246,7 +271,10 @@ $('tlCapScript').onclick = () => {
   TL.sel = null; draw(); changed();
 };
 $('tlFormat').onchange = () => { snap(); TL.doc.format = $('tlFormat').value; changed(); };
-$('tlXf').onchange = () => { snap(); TL.doc.crossfade = Number($('tlXf').value); draw(); changed(); };
+$('tlXf').onchange = () => { snap(); TL.doc.crossfade = Number($('tlXf').value); looks(); draw(); changed(); };
+$('tlFx').onchange = () => { snap(); TL.doc.transition = $('tlFx').value; changed(); };
+$('tlCapStyle').onchange = () => { snap(); TL.doc.cap_style = $('tlCapStyle').value; looks(); changed(); };
+$('tlCapPlace').onchange = () => { snap(); TL.doc.cap_place = $('tlCapPlace').value; looks(); changed(); };
 $('tlKeep').onchange = () => { snap(); TL.doc.keep_sound = $('tlKeep').checked; changed(); };
 $('tlName').onchange = () => { TL.name = $('tlName').value.trim() || TL.name; const l = TL.list.find(x => x.id === TL.id); if (l) l.name = TL.name; changed();
   $('tlPick').innerHTML = TL.list.map(l2 => `<option value="${esc(l2.id)}" ${l2.id === TL.id ? 'selected' : ''}>${esc(l2.name)}</option>`).join(''); };
@@ -268,7 +296,7 @@ function at(T) {                            // which clip, and where in it, at t
   return clips().length ? { i: 0, local: clips()[0].in } : null;
 }
 function caption() { const c = TL.doc.captions.find(c => TL.T >= c.start && TL.T < c.end); $('tlCap').textContent = c ? c.text : ''; }
-function srcOf(c) { const m = TL.media.videos.find(v => v.source === c.source); return m ? m.url : (c.source.startsWith('as_') ? null : null); }
+function srcOf(c) { const m = TL.media.videos.find(v => v.source === c.source); return TL.urls[c.source] || (m ? m.url : null); }
 async function seek(T) {
   if (!TL.doc) return;
   TL.T = Math.max(0, Math.min(T, total())); const p = at(TL.T);

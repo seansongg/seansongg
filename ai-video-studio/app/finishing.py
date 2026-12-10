@@ -173,12 +173,18 @@ FADE_IN_MAX = 0.35      # seconds a shot takes to rise out of black (the light c
 FADE_OUT_MAX = 0.18
 
 
+# ffmpeg xfade names the timeline offers: a plain mix, through black, a wipe, a push, an iris
+TRANSITIONS = ("fade", "fadeblack", "wipeleft", "slideleft", "circleopen")
+
+
 def sequence(clips: list[Path], out: Path, size: tuple[int, int], crossfade: float,
              music: Path | None, keep_clip_sound: bool, lengths: list[float] | None = None,
-             fades: list[str] | None = None) -> float:
+             fades: list[str] | None = None, transition: str = "fade") -> float:
     """Join clips (each fitted to size) with crossfades. Returns the length in seconds. With lengths, only the start
     of each clip is used (cuts moved onto the music's beat). fades: per clip 'in', 'out', 'both' or '': the clip
-    rises out of black and/or falls back into it, as the ad it copies did."""
+    rises out of black and/or falls back into it, as the ad it copies did. transition: how one clip becomes the next
+    (one of TRANSITIONS) when there is a crossfade."""
+    transition = transition if transition in TRANSITIONS else "fade"
     w, h = size
     durs = [media.probe(c).get("seconds") or 0 for c in clips]
     if lengths:
@@ -204,7 +210,7 @@ def sequence(clips: list[Path], out: Path, size: tuple[int, int], crossfade: flo
     for i in range(1, len(clips)):
         nxt = f"x{i}"
         if xf > 0:
-            fc.append(f"[{cur}][v{i}]xfade=transition=fade:duration={xf}:offset={t - xf:.3f}[{nxt}]")
+            fc.append(f"[{cur}][v{i}]xfade=transition={transition}:duration={xf}:offset={t - xf:.3f}[{nxt}]")
             t += durs[i] - xf
         else:
             fc.append(f"[{cur}][v{i}]concat=n=2:v=1:a=0[{nxt}]")

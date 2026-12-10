@@ -958,9 +958,19 @@ function outputsHtml(outs) {
     else single.push(o);
   }
   const brief = l => l.length > 28 && l.includes(' (') ? l.slice(0, l.indexOf(' (')) : l;
-  return `<div class="files">${single.map(o => link(o, brief(o.label))).join('')}</div>`
+  // a finished video (a reel, a shot) goes on the timeline in one click
+  const vids = outs.filter(o => /\.mp4$/i.test(o.url) && (o.job || o.asset));
+  const send = vids.length ? `<div class="files">${vids.map(o => `<button type="button" class="linkbtn tl-send" data-src="${esc(o.job || o.asset)}" data-label="${esc(brief(o.label))}">${esc(tr('Add to timeline'))}: ${esc(brief(o.label))}</button>`).join('')}</div>` : '';
+  return `<div class="files">${single.map(o => link(o, brief(o.label))).join('')}</div>` + send
     + [...groups].map(([name, items]) => `<div class="files out-group"><span class="og-name">${esc(name)}</span>${items.map(([o, k]) => link(o, k)).join('')}</div>`).join('');
 }
+const tr = s => window.studioLang?.t ? window.studioLang.t(s) : s;
+async function tlSend(b) {
+  b.disabled = true;
+  try { const r = await window.tlAdd(b.dataset.src, b.dataset.label || ''); b.textContent = tr('Added to') + ' ' + r.name; }
+  catch (x) { b.disabled = false; b.textContent = x.message; }
+}
+document.addEventListener('click', e => { const b = e.target.closest('.tl-send'); if (b) tlSend(b); });
 $('runList').addEventListener('click', e => { if (e.target.closest('.runs-toggle')) { S.runsAll = !S.runsAll; refreshRuns(); } });
 $('runList').addEventListener('click', e => { const b = e.target.closest('.openjob'); if (b) { document.body.classList.add('tpl-view'); S.sel = b.dataset.id; S.shown = ''; libKey = ''; refresh(); document.querySelector('.monitor').scrollIntoView({ behavior: 'smooth' }); } });
 
@@ -1715,6 +1725,8 @@ function showMonitor() {
   $('setStrip').innerHTML = set.map(x => `<button type="button" data-id="${esc(x.id)}" class="${x.id === j.id ? 'on' : ''}" aria-label="Take ${x.take}">${
     x.status === 'succeeded' ? (isImg(x) ? `<img src="${esc(outUrl(x))}" alt="">` : (x.inputs.thumb ? `<img src="/files/outputs/${esc(x.inputs.thumb)}" alt="">` : `<span>${x.take}</span>`)) : `<span>${label(x.status)}</span>`}</button>`).join('');
   $('dlLink').href = isVideo(j) ? outUrl(j) : '#';
+  const ts = $('tlSendJob'); ts.hidden = !(isVideo(j) && j.status === 'succeeded'); ts.disabled = false;
+  ts.dataset.src = j.id; ts.dataset.label = (j.params.prompt || '').slice(0, 80); ts.textContent = tr('Add to timeline');
   for (const id of ['continuePanel', 'deliverPanel', 'boardAddPanel', 'soundPanel', 'upPanel']) $(id).hidden = true;
   locSetup(j);
   if (isVideo(j)) soundCosts(j);

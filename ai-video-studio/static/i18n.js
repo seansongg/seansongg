@@ -569,6 +569,17 @@
     "Add to timeline": "타임라인에 추가",
     "Added to": "추가됨:",
     "Space plays and pauses. Drag a clip's edges to trim it.": "스페이스로 재생·정지. 클립 가장자리를 끌어 잘라내세요.",
+    "Transition": "전환",
+    "Through black": "검은 화면 거쳐",
+    "Wipe": "닦아내기",
+    "Slide": "밀어내기",
+    "Circle": "원형",
+    "Caption look": "자막 모양",
+    "Outlined": "테두리",
+    "On a box": "박스 위",
+    "Place": "위치",
+    "Bottom": "아래",
+    "Middle": "가운데",
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',
   };

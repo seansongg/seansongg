@@ -86,6 +86,9 @@ def clean(doc: dict) -> dict:
             caps.append({"start": round(s, 2), "end": round(e, 2), "text": text})
     return {"format": doc.get("format") if doc.get("format") in finishing.FORMATS else "9:16",
             "crossfade": _num(doc.get("crossfade"), 0, 1.5, 0.3), "keep_sound": bool(doc.get("keep_sound", True)),
+            "transition": doc.get("transition") if doc.get("transition") in finishing.TRANSITIONS else "fade",
+            "cap_style": doc.get("cap_style") if doc.get("cap_style") in ("clean", "box") else "clean",
+            "cap_place": doc.get("cap_place") if doc.get("cap_place") in ("bottom", "middle", "top") else "bottom",
             "clips": clips, "music": music, "voices": voices, "captions": sorted(caps, key=lambda c: c["start"])}
 
 
@@ -115,6 +118,21 @@ def add_clip(tid: str, source: str, label: str = "") -> dict:
         return t
 
 
+_LENGTHS: dict = {}
+
+
+def real_seconds(p: Path) -> float:
+    """A video's measured length, kept per file and change time. The library's estimate (the length asked of the
+    model) let a clip be trimmed past its real end: 5 s asked, 4.7 s made (2026-12-10)."""
+    try:
+        key = (str(p), p.stat().st_mtime)
+    except OSError:
+        return 0.0
+    if key not in _LENGTHS:
+        _LENGTHS[key] = media.probe(p).get("seconds") or 0.0
+    return _LENGTHS[key]
+
+
 def source_path(src: str) -> tuple[Path, float]:
     """A clip's file and length: a finished video job's output, or an imported video."""
     if src.startswith("job_"):
@@ -127,7 +145,7 @@ def source_path(src: str) -> tuple[Path, float]:
         if a["kind"] != "video":
             raise ValueError("Only videos go on the video track.")
         p = Path(a["path"])
-    return p, media.probe(p).get("seconds") or 0
+    return p, real_seconds(p)
 
 
 def length(doc: dict) -> float:
@@ -165,7 +183,8 @@ def render(doc: dict, work: Path, brand_font: Path | None = None) -> tuple[Path,
             out = silent
         parts.append(out)
     joined = work / "joined.mp4"
-    total = finishing.sequence(parts, joined, size, doc["crossfade"], None, doc["keep_sound"])
+    total = finishing.sequence(parts, joined, size, doc["crossfade"], None, doc["keep_sound"],
+                               transition=doc["transition"])
     cur = joined
     layers = []
     if doc["music"]:
@@ -185,7 +204,7 @@ def render(doc: dict, work: Path, brand_font: Path | None = None) -> tuple[Path,
         if why:
             notes.append(why)
         burned = work / "captions.mp4"
-        if cs and voice.burn(cur, cs, burned, size, font):
+        if cs and voice.burn(cur, cs, burned, size, font, style=doc["cap_style"], place=doc["cap_place"]):
             cur = burned
         elif cs:
             notes.append("Captions couldn't be drawn on this computer; the SRT file has them.")
@@ -195,3 +214,24 @@ def render(doc: dict, work: Path, brand_font: Path | None = None) -> tuple[Path,
 
 def work_dir() -> Path:
     return Path(tempfile.mkdtemp(prefix="tl_"))
+
+
+def peaks(path: Path, per_second: int = 20, most: int = 2400) -> dict:
+    """How loud a sound is over time, for drawing its waveform on the track: `per_second` values a second (fewer for
+    a long file), each the loudest sample in its slice, 0..1. Kept next to the file so it is measured once."""
+    import numpy as np
+    cache = Path(str(path) + ".peaks.json")
+    if cache.exists() and cache.stat().st_mtime >= path.stat().st_mtime:
+        return json.loads(cache.read_text())
+    rate = 8000
+    raw = subprocess.run(finishing.FF + ["-i", str(path), "-vn", "-ac", "1", "-ar", str(rate), "-f", "s16le", "-"],
+                         check=True, capture_output=True, timeout=300).stdout
+    x = np.abs(np.frombuffer(raw, dtype=np.int16).astype(np.float32)) / 32768.0
+    secs = len(x) / rate
+    n = max(1, min(most, int(secs * per_second)))
+    step = max(1, len(x) // n)
+    v = [float(x[i * step:(i + 1) * step].max()) if len(x[i * step:(i + 1) * step]) else 0.0 for i in range(n)]
+    top = max(v) if v and max(v) > 0 else 1.0
+    out = {"seconds": round(secs, 2), "peaks": [round(p / top, 3) for p in v]}
+    cache.write_text(json.dumps(out))
+    return out

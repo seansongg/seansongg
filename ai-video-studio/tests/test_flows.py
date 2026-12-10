@@ -1933,3 +1933,70 @@ def test_timeline_and_canvas_scripts_parse_and_carry_phase_two_controls():
     zl = int(re.search(r"\.tl-grip\.l\{[^}]*z-index:(\d+)", css).group(1))
     zr = int(re.search(r"\.tl-grip\.r\{[^}]*z-index:(\d+)", css).group(1))
     assert zr > zl
+
+
+def test_timeline_transition_caption_look_and_waveform(client, tmp_path):
+    """Phase 3: the chosen transition is the one made (a wipe splits the frame, a mix blends it), captions sit where
+    and how they were asked, and a sound's waveform is measured (loud then quiet reads loud then quiet)."""
+    import subprocess
+    from app import timeline, voice
+    def make(name, colour, secs):
+        p = tmp_path / name
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c={colour}:s=320x320:d={secs}:r=24",
+                        "-pix_fmt", "yuv420p", str(p)], check=True)
+        with open(p, "rb") as fh:
+            return client.post("/api/assets", files={"file": (name, fh, "video/mp4")}).json()
+    red, blue = make("r.mp4", "red", 3), make("b.mp4", "blue", 3)
+    base = {"format": "1:1", "crossfade": 1.2, "keep_sound": False, "captions": [],
+            "clips": [{"source": red["id"], "in": 0, "out": 3}, {"source": blue["id"], "in": 0, "out": 3}]}
+    def mid_row(transition):
+        work = tmp_path / transition
+        work.mkdir()
+        out, total, _ = timeline.render({**base, "transition": transition}, work)
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", "2.4", "-i", str(out), "-frames:v", "1", "-vf", "scale=8:1",
+                              "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
+        return [tuple(raw[i:i + 3]) for i in range(0, 24, 3)]
+    wipe, mix = mid_row("wipeleft"), mid_row("fade")
+    assert abs(wipe[0][0] - wipe[-1][0]) > 120          # one side still red, the other already blue
+    assert abs(mix[0][0] - mix[-1][0]) < 30             # a mix is the same across the frame
+    assert timeline.clean({**base, "transition": "bogus", "cap_style": "x", "cap_place": "y"})["transition"] == "fade"
+    # where captions sit: ASS alignment 2 bottom, 5 middle, 8 top; a box is border style 3
+    def style(**kw):
+        voice.caption_filter([(0, 1, "Hi")], tmp_path / "c.ass", (1080, 1920), None, **kw)
+        return (tmp_path / "c.ass").read_text().split("Style: Caption,")[1].split("\n")[0].split(",")
+    assert style()[6] == "2" and style(place="middle")[6] == "5" and style(place="top")[6] == "8"
+    assert style(style="box")[10] == "3" and style()[10] == "1"
+    # the waveform
+    snd = tmp_path / "s.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=300:duration=2",
+                    "-af", "volume=enable='gte(t,1)':volume=0", str(snd)], check=True)
+    with open(snd, "rb") as fh:
+        s = client.post("/api/assets", files={"file": ("s.wav", fh, "audio/wav")}).json()
+    w = client.get(f"/api/timeline-peaks/{s['id']}").json()
+    half = len(w["peaks"]) // 2
+    assert abs(w["seconds"] - 2) < 0.1 and min(w["peaks"][2:half - 2]) > 0.8 and max(w["peaks"][half + 2:]) < 0.05
+    assert client.get(f"/api/timeline-peaks/{red['id']}").status_code in (200, 400)   # a silent video: no crash
+
+
+def test_a_clip_cannot_be_trimmed_past_its_real_end(client):
+    """The library listed a clip at the length asked of the model (5 s) though 4.7 s was made, so a trim ran past
+    its end (2026-12-10). The timeline now gets each clip's measured length, also for clips sent from the canvas."""
+    import subprocess
+    from app import store
+    from app.config import OUTPUTS
+    j = store.create_job(task_type="image_to_video", provider="mock", model="m", params={"prompt": "asked 5 s"},
+                         inputs={}, est_seconds=5, est_credits=0, est_usd=0)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=160x160:d=3:r=24",
+                    "-pix_fmt", "yuv420p", str(OUTPUTS / f"{j['id']}.mp4")], check=True)
+    store.update_job(j["id"], status="succeeded", output_path=f"{j['id']}.mp4")
+    v = next(x for x in client.get("/api/timeline-media").json()["videos"] if x["source"] == j["id"])
+    assert abs(v["seconds"] - 3.0) < 0.15                                        # measured, not the 5 s asked
+    t = client.post("/api/timelines", json={"name": "Lengths"}).json()
+    r = client.post(f"/api/timelines/{t['id']}/clips", json={"source": j["id"]}).json()
+    assert abs(r["lengths"][j["id"]] - 3.0) < 0.15 and abs(r["doc"]["clips"][0]["out"] - 3.0) < 0.15
+    g = client.get(f"/api/timelines/{t['id']}").json()
+    assert abs(g["lengths"][j["id"]] - 3.0) < 0.15
+    # where each clip plays from comes with the edit: the preview opened black before the library list arrived
+    assert g["urls"][j["id"]] == f"/files/outputs/{j['id']}.mp4" and client.get(g["urls"][j["id"]]).status_code == 200
+    import pathlib
+    assert "TL.urls[c.source]" in (pathlib.Path(__file__).resolve().parent.parent / "static" / "timeline.js").read_text()
