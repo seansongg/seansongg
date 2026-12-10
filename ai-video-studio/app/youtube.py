@@ -113,7 +113,10 @@ def transcribe(video: Path, lang: str | None = None, model: str | None = None) -
     # "small" reads Korean well on a laptop; a faster or better one can be set (base, medium, large-v3)
     m = WhisperModel(model or os.getenv("STUDIO_WHISPER_MODEL", "small"), device="cpu", compute_type="int8")
     # the sound read by ffmpeg, not by faster-whisper's own reader: its PyAV call broke with a newer PyAV
-    segs, _ = m.transcribe(_pcm(video), language=lang or None, vad_filter=True, word_timestamps=True)
+    # condition_on_previous_text off: with it on, a video whose sentences come round again lost its first 30 s of
+    # captions (the window was thrown away as a repetition) (2026-12-10)
+    segs, _ = m.transcribe(_pcm(video), language=lang or None, vad_filter=True, word_timestamps=True,
+                           condition_on_previous_text=False)
     return [{"start": s.start, "end": s.end, "text": s.text.strip(),
              "words": [(w.start, w.end, w.word) for w in (s.words or [])]} for s in segs]
 
@@ -146,7 +149,15 @@ def caption_lines(segs: list[dict], width: int = 42, most: float = 6.0) -> list[
             prev_end = we
         if cur:
             out.append((a, prev_end, _two_lines(" ".join(cur), width)))
-    return [(round(float(a), 2), round(float(max(b, a + 0.5)), 2), t) for a, b, t in out]
+    # each at least half a second, but never running into the next one (overlapping captions stack on screen)
+    res = []
+    for k, (a, b, t) in enumerate(out):
+        nxt = out[k + 1][0] if k + 1 < len(out) else None
+        end = max(b, a + 0.5)
+        if nxt is not None:
+            end = min(end, nxt - 0.02)
+        res.append((round(float(a), 2), round(float(max(end, a + 0.1)), 2), t))
+    return res
 
 
 def _two_lines(text: str, width: int) -> str:
@@ -307,6 +318,13 @@ def thumbnail(fr: np.ndarray, title: str, out: Path, font: str | None = None, ac
 
 
 def _wrap(d, text: str, f, width: int) -> list[str]:
+    """Lines that fit width; two lines are balanced ("SLOW COFFEE / AT HOME", not "SLOW COFFEE AT / HOME")."""
+    words = text.split()
+    if d.textlength(text, font=f) > width and len(words) > 1:
+        pairs = [(" ".join(words[:i]), " ".join(words[i:])) for i in range(1, len(words))]
+        a, b = min(pairs, key=lambda p: max(d.textlength(p[0], font=f), d.textlength(p[1], font=f)))
+        if max(d.textlength(a, font=f), d.textlength(b, font=f)) <= width:
+            return [a, b]
     lines, cur = [], ""
     for w in text.split():
         t = (cur + " " + w).strip()

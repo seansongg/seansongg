@@ -1363,3 +1363,36 @@ def test_the_cut_out_keeps_a_separate_piece_of_the_product_and_drops_specks(tmp_
     _, mask, _ = listing.cutout(tmp_path / "mug.png")
     assert mask[620, 880] > 127                       # the handle's far side is product
     assert mask[153, 123] < 128 and mask[303, 1053] < 128   # the specks are not
+
+
+def test_youtube_captions_never_overlap_and_recognition_keeps_every_window(monkeypatch):
+    """A one-word caption padded to half a second ran into the next one, so two stacked on screen; and with
+    condition_on_previous_text on, a video whose sentences came round again lost its first 30 s of captions."""
+    from app import youtube
+    segs = [{"start": 30.0, "end": 35.2, "text": "x", "words": [(30.0, 30.4, " the"), (30.4, 35.24, " end.")]},
+            {"start": 35.24, "end": 35.3, "text": "x", "words": [(35.24, 35.3, " the")]},
+            {"start": 35.38, "end": 40.4, "text": "x", "words": [(35.38, 40.4, " channel.")]}]
+    lines = youtube.caption_lines(segs)
+    assert all(b <= n for (_, b, _), (n, _, _) in zip(lines, lines[1:])), lines
+    seen = {}
+
+    class Model:
+        def __init__(self, *a, **k): pass
+        def transcribe(self, audio, **kw):
+            seen.update(kw)
+            return iter([]), None
+    import sys, types
+    monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=Model))
+    monkeypatch.setattr(youtube, "_pcm", lambda v: None)
+    youtube.transcribe("x.mp4", "en")
+    assert seen.get("condition_on_previous_text") is False and seen.get("vad_filter") is True
+
+
+def test_a_two_line_thumbnail_title_is_balanced():
+    """"SLOW COFFEE AT / HOME" left one word on its own line."""
+    from PIL import Image, ImageDraw, ImageFont
+    from app import finishing, youtube
+    d = ImageDraw.Draw(Image.new("RGB", (10, 10)))
+    f = ImageFont.truetype(finishing.font_path(), 120)
+    lines = youtube._wrap(d, "SLOW COFFEE AT HOME", f, 1160)
+    assert len(lines) == 2 and lines == ["SLOW COFFEE", "AT HOME"], lines
