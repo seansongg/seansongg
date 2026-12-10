@@ -96,7 +96,7 @@ function render() {
   const media = (o, url, cs) => o.video ? `<video src="${esc(url)}" controls playsinline preload="metadata"></video>`
     : `<span class="pic"${cs ? '' : ' style="cursor:default"'}><img src="${esc(url)}" alt="${esc(o.label)}">${(cs || []).filter(c => c.pin).map((c, i) => `<i class="pin" style="left:${c.pin.x * 100}%;top:${c.pin.y * 100}%">${i + 1}</i>`).join('')}</span>`;
   $('grid').innerHTML = D.outputs.map(o => `<figure data-slot="${esc(o.slot)}">${o.before ? `<div class="ba"><span>${media(o, o.before)}<small>Before</small></span><span>${media(o, o.url, by(o.slot))}<small>Now</small></span></div>` : media(o, o.url, by(o.slot))}
-    <figcaption>${esc(o.label)}${o.before ? ' · <span>Changed since you last saw it</span>' : ''}</figcaption>${o.video ? '' : `<button type="button" class="zoom" data-zoom="${esc(o.url)}">View large</button>`}
+    <figcaption><span>${esc(o.label)}</span>${o.before ? ' · <span>Changed since you last saw it</span>' : ''}</figcaption>${o.video ? '' : `<button type="button" class="zoom" data-zoom="${esc(o.url)}">View large</button>`}
     <ul class="cm">${by(o.slot).map(li).join('')}</ul>
     <textarea rows="2" data-slot="${esc(o.slot)}" placeholder="${o.video ? 'Comment at the paused moment' : 'Comment on this picture'}"></textarea><button type="button" class="btn ghost small" data-c="${esc(o.slot)}">Add comment</button></figure>`).join('');
   $('general').innerHTML = a.comments.filter(c => !c.slot).map(li).join('') || '<li class="sub">None yet.</li>';

@@ -2107,11 +2107,11 @@ function renderApproval() {
     + ((AP_ACTIONS[a.stage] || []).some(([, , need]) => need && need !== role) ? `<span class="sub">Switch “I am” to act as that person.</span>` : '');
   const by = slot => a.comments.filter(c => c.slot === slot);
   const li = c => `<li class="${c.resolved ? 'res' : ''}">${apWhere(c, by(c.slot))}<b>${esc(c.who)}</b> <span class="sub">${esc(ROLE_L[c.role] || c.role)}</span> ${esc(c.text)} ${c.resolved ? '<span class="sub">· resolved</span>' : `<button type="button" class="linkbtn ap-res" data-id="${esc(c.id)}">Resolve</button>`}</li>`;
-  $('apGrid').innerHTML = d.outputs.map(o => `<figure data-slot="${esc(o.slot)}">${o.before ? `<div class="ap-ba"><span>${apMedia(o, o.before)}<small>Before</small></span><span>${apMedia(o, o.url, by(o.slot))}<small>Now</small></span></div>` : apMedia(o, o.url, by(o.slot))}
-    <figcaption>${esc(o.label)}${o.before ? ' · <span class="sub">changed since the last review</span>' : ''}</figcaption><ul class="cm">${by(o.slot).map(li).join('')}</ul>
+  $('apGrid').innerHTML = d.outputs.map(o => `<figure data-slot="${esc(o.slot)}" class="${o.video ? 'vid' : ''}">${o.before ? `<div class="ap-ba"><span>${apMedia(o, o.before)}<small>Before</small></span><span>${apMedia(o, o.url, by(o.slot))}<small>Now</small></span></div>` : apMedia(o, o.url, by(o.slot))}
+    <figcaption><span>${esc(o.label)}</span>${o.before ? ' · <span class="sub">changed since the last review</span>' : ''}</figcaption><ul class="cm">${by(o.slot).map(li).join('')}</ul>
     <span class="ap-add"><input data-slot="${esc(o.slot)}" placeholder="${o.video ? 'Comment at the paused moment' : 'Comment, or click the picture first to pin a spot'}"><button type="button" class="btn ghost" data-c="${esc(o.slot)}">Add</button></span></figure>`).join('');
   $('apGeneral').innerHTML = a.comments.filter(c => !c.slot).map(li).join('') || '<li class="sub">None yet.</li>';
-  $('apHist').innerHTML = a.history.slice().reverse().map(h => `<li>${when(h.t * 1000)} · <b>${esc(h.who)}</b> (${esc(ROLE_L[h.role] || h.role)}): ${esc(AP_DONE[h.action] || h.action)}${h.note ? ` · “${esc(h.note)}”` : ''}</li>`).join('') || '<li class="sub">Nothing yet.</li>';
+  $('apHist').innerHTML = a.history.slice().reverse().map(h => `<li>${when(h.t * 1000)} · <b>${esc(h.who)}</b> (<span>${esc(ROLE_L[h.role] || h.role)}</span>): <span>${esc(AP_DONE[h.action] || h.action)}</span>${h.note ? ` · “${esc(h.note)}”` : ''}</li>`).join('') || '<li class="sub">Nothing yet.</li>';
 }
 const ROLE_L = { maker: 'Maker', ad: 'Art director', client: 'Client' };
 // a video gets comments at a moment (click one to jump there); a picture gets numbered pins where it was clicked

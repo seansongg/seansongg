@@ -2057,3 +2057,15 @@ def test_an_approval_from_before_videos_were_signed_off_still_stands(client):
     v = approvals.view(recipes.get_run(run["id"]))
     assert v["stage"] == "approved" and v["changed_since_approval"] == []
     assert set(approvals.deliverables(run)) == {"feed_1x1", "reel"}              # the reel is signed off from now on
+
+
+def test_a_pin_is_placed_on_the_whole_picture_in_the_studio_as_on_the_client_link():
+    """The studio's sign-off grid cropped pictures to squares, so a pin measured there landed elsewhere on the client
+    page, which shows the whole picture (2026-12-10). Pinnable pictures are shown whole in both."""
+    import pathlib, re
+    st = pathlib.Path(__file__).resolve().parents[1] / "static"
+    css = (st / "app.css").read_text()
+    rule = re.search(r"#apGrid \.ap-pic img\{([^}]*)\}", css)
+    assert rule and "object-fit:contain" in rule.group(1) and "aspect-ratio:auto" in rule.group(1)
+    style = (st / "review.html").read_text().split("</style>")[0]
+    assert "figure img{width:100%" in style and "object-fit:cover" not in style      # the client sees it whole

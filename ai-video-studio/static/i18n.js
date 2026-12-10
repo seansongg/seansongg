@@ -590,6 +590,11 @@
     "Comment, or click the picture first to pin a spot": "코멘트 (그림을 먼저 클릭하면 위치를 찍어요)",
     "Click a picture to pin a spot for your comment. On a video, pause where you mean: the comment keeps that moment.": "그림을 클릭하면 코멘트할 위치를 찍을 수 있어요. 영상은 원하는 장면에서 멈추고 코멘트하면 그 시점이 함께 남아요.",
     "View large": "크게 보기",
+    "sent it to the art director": "AD에게 보냄",
+    "passed it to the client": "클라이언트에게 넘김",
+    "approved it": "승인함",
+    "asked for changes": "수정 요청함",
+    "reopened it": "다시 열었음",
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',
   };

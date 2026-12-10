@@ -3,6 +3,11 @@
    English. To add another language, copy this file. */
 (() => {
   const ES = {
+    "sent it to the art director": "lo envió al director de arte",
+    "passed it to the client": "lo pasó al cliente",
+    "approved it": "lo aprobó",
+    "asked for changes": "pidió cambios",
+    "reopened it": "lo reabrió",
     "Send for review": "Enviar a revisión",
     "Video review": "Revisión de vídeo",
     "Before": "Antes",

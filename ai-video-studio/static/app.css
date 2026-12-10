@@ -888,3 +888,7 @@ body[data-mode=timeline] .monitor,body[data-mode=timeline] .runs,body[data-mode=
 .ap-ba{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .ap-ba small{display:block;font-size:11px;color:var(--muted);text-align:center;margin-top:2px}
 #apGrid video{width:100%;border-radius:8px;background:#000}
+/* a pin is measured on the whole picture, as the client sees it: a square crop put pins in other places (2026-12-10) */
+#apGrid .ap-pic img{aspect-ratio:auto;object-fit:contain;height:auto;cursor:crosshair}
+#apGrid figure.vid{grid-column:span 3}
+#apGrid figure.vid video{max-height:420px;object-fit:contain}
