@@ -1396,3 +1396,23 @@ def test_a_two_line_thumbnail_title_is_balanced():
     f = ImageFont.truetype(finishing.font_path(), 120)
     lines = youtube._wrap(d, "SLOW COFFEE AT HOME", f, 1160)
     assert len(lines) == 2 and lines == ["SLOW COFFEE", "AT HOME"], lines
+
+
+def test_youtube_jump_cut_zoom_frames_every_other_stretch_closer(tmp_path):
+    """The jump-cut option: the second kept stretch is framed 10% closer, the first is not."""
+    import subprocess
+    import cv2
+    from app import youtube
+    src = tmp_path / "v.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25:duration=8",
+                    "-f", "lavfi", "-i", "sine=frequency=300:duration=8", "-shortest", "-pix_fmt", "yuv420p", str(src)],
+                   check=True, timeout=60)
+    parts = [(0.0, 3.0), (5.0, 8.0)]
+    plain, zoomed = tmp_path / "a.mp4", tmp_path / "b.mp4"
+    youtube.cut(src, parts, plain)
+    youtube.cut(src, parts, zoomed, zoom=True)
+    def frame(p, t):
+        c = cv2.VideoCapture(str(p)); c.set(cv2.CAP_PROP_POS_MSEC, t * 1000); ok, f = c.read(); c.release(); return f.astype(int)
+    assert abs(frame(plain, 1.0) - frame(zoomed, 1.0)).mean() < 6        # first stretch as it was
+    assert abs(frame(plain, 4.5) - frame(zoomed, 4.5)).mean() > 15       # second stretch framed closer
+    assert abs(youtube.seconds(zoomed) - 6.0) < 0.2

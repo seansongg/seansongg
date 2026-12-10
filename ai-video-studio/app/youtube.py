@@ -50,29 +50,65 @@ def silences(video: Path, gap: float, noise_db: float = NOISE_DB) -> list[tuple[
     return out
 
 
-def keep(total: float, quiet: list[tuple[float, float]], pad: float = PAD) -> list[tuple[float, float]]:
-    """The stretches to keep: everything but the silences, each silence shrunk by pad on both sides so the
-    breath before and after a word stays."""
-    out, t = [], 0.0
-    for a, b in quiet:
-        a2, b2 = (a + pad if a > 0 else 0.0), (b - pad if b < total else total)
+# filler words cut when asked: only words that are nothing but a filler, so "어디" or "umbrella" stay
+FILLERS = {"um", "umm", "uh", "uhh", "uhm", "er", "erm", "ah", "hmm", "mm", "음", "으음", "음음", "어", "어어", "엄", "흠"}
+FILLER_PAD = 0.04
+
+
+def fillers(segs: list[dict]) -> list[tuple[float, float, float]]:
+    """The filler words' spans as (start, end, pad 0): cut whole, nothing of the word kept."""
+    out = []
+    for s in segs or []:
+        for ws, we, w in s.get("words") or []:
+            if re.sub(r"[^\w]", "", w.lower()) in FILLERS:
+                out.append((max(0.0, ws - FILLER_PAD), we + FILLER_PAD, 0.0))
+    return out
+
+
+def keep(total: float, quiet: list, pad: float = PAD) -> list[tuple[float, float]]:
+    """The stretches to keep: everything but the cuts. A silence (a, b) is shrunk by pad on both sides so the breath
+    before and after a word stays; a cut given as (a, b, pad) uses its own pad (0 for a filler word)."""
+    spans = sorted((x[0], x[1], x[2] if len(x) > 2 else pad) for x in quiet)
+    cuts = []
+    for a, b, p in spans:
+        a2, b2 = (a + p if a > 0 else 0.0), (b - p if b < total else total)
         if b2 - a2 <= 0.05:
             continue
-        if a2 > t:
-            out.append((t, a2))
-        t = b2
+        if cuts and a2 <= cuts[-1][1]:                       # overlapping cuts become one
+            cuts[-1] = (cuts[-1][0], max(cuts[-1][1], b2))
+        else:
+            cuts.append((a2, b2))
+    out, t = [], 0.0
+    for a, b in cuts:
+        if a > t:
+            out.append((t, a))
+        t = max(t, b)
     if total - t > 0.05:
         out.append((t, total))
     return [(round(a, 3), round(b, 3)) for a, b in out if b - a > 0.05]
 
 
-def cut(video: Path, parts: list[tuple[float, float]], out: Path) -> None:
-    """Join the kept stretches, picture and sound in step."""
+ZOOM = 1.1          # every other stretch after a cut is framed this much closer, so a jump cut reads as an edit
+
+
+def cut(video: Path, parts: list[tuple[float, float]], out: Path, zoom: bool = False) -> None:
+    """Join the kept stretches, picture and sound in step. zoom: alternate stretches punched in (a classic
+    YouTube jump cut), the change landing exactly on each cut."""
     if not parts:
         raise ValueError("The whole video is silent: nothing to keep.")
     sel = "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in parts)
-    has_audio = bool(media.probe(video).get("has_audio", True))
+    meta = media.probe(video)
+    has_audio = bool(meta.get("has_audio", True))
     vf = f"select='{sel}',setpts=N/FRAME_RATE/TB"
+    if zoom and len(parts) > 1 and meta.get("width") and meta.get("height"):
+        t, close = 0.0, []
+        for i, (a, b) in enumerate(parts):
+            if i % 2:
+                close.append(f"between(it,{t:.3f},{t + b - a - 0.001:.3f})")
+            t += b - a
+        w, h = meta["width"] - meta["width"] % 2, meta["height"] - meta["height"] % 2
+        vf += (f",zoompan=z='if({'+'.join(close)},{ZOOM},1)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
+               f":d=1:s={w}x{h}:fps={meta.get('fps') or 25}")
     args = FF + ["-i", str(video), "-vf", vf]
     if has_audio:
         args += ["-af", f"aselect='{sel}',asetpts=N/SR/TB"]
@@ -80,7 +116,25 @@ def cut(video: Path, parts: list[tuple[float, float]], out: Path) -> None:
              "-b:a", "192k", "-movflags", "+faststart", str(out)]
     r = subprocess.run(args, capture_output=True, text=True, timeout=3600)
     if r.returncode:
-        raise RuntimeError("Cutting the silences failed: " + r.stderr[-300:])
+        raise RuntimeError("Cutting the video failed: " + r.stderr[-300:])
+
+
+def remap(segs: list[dict], parts: list[tuple[float, float]]) -> list[dict]:
+    """A transcript of the original moved onto the cut video: words that were cut go, the rest get their new times.
+    The recording is recognised once, before cutting, instead of twice."""
+    inside = lambda t: any(a - 0.01 <= t <= b + 0.01 for a, b in parts)
+    out = []
+    for s in segs:
+        words = [(map_time(ws, parts), map_time(we, parts), w) for ws, we, w in s.get("words") or []
+                 if inside((ws + we) / 2) and re.sub(r"[^\w]", "", w.lower()) not in FILLERS]
+        if s.get("words") and not words:
+            continue
+        if not s.get("words") and not inside((s["start"] + s["end"]) / 2):
+            continue
+        text = "".join(w for _, _, w in words).strip() if words else s["text"]
+        out.append({"start": words[0][0] if words else map_time(s["start"], parts),
+                    "end": words[-1][1] if words else map_time(s["end"], parts), "text": text, "words": words})
+    return out
 
 
 def map_time(t: float, parts: list[tuple[float, float]]) -> float:

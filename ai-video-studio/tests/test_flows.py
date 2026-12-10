@@ -1236,8 +1236,11 @@ def test_storyboard_status_lines_read_in_korean():
              "Demo only: a stand-in made on this computer, no credits.", recipes.QUOTE_ALL_DONE, recipes.QUOTE_NONE_APPROVED,
              # the cost lines' text between their bold prices, as the screens write them
              "· 5 s on Runway Gen-4.5 · 50 credits", "· 4.0 s on Runway Aleph 2 (video edit)", "· 7.0 s on Runway Act-Two",
-             "for a 3 s test on Offline demo (no key), then", "for the full 7.0 s.", "for 4 images on Offline demo (no key)"]
-    left = [(e, k) for e, k in zip(texts, _korean(texts)) if k == e or re.search(r"\b(?:the|shot|still|est|take|Take|Demo|credits|test|full|images?)\b", k)]
+             "for a 3 s test on Offline demo (no key), then", "for the full 7.0 s.", "for 4 images on Offline demo (no key)",
+             # a YouTube cut's summary
+             "12.3 s cut (3 silence(s) of 0.7 s or longer; 2 filler word(s)): 1:08 → 0:55.",
+             "Nothing to cut: no silences of 0.7 s or longer; no filler words.", "812 words."]
+    left = [(e, k) for e, k in zip(texts, _korean(texts)) if k == e or re.search(r"\b(?:the|shot|still|est|take|Take|Demo|credits|test|full|images?|silences?|filler|words|cut)\b", k)]
     assert not left, left
 
 
@@ -1331,10 +1334,12 @@ def _talk_video(path, seconds=40):
 def test_a_youtube_edit_cuts_silences_and_packages_the_video_locally(client, tmp_path, monkeypatch):
     """YouTube editing in the studio, free: silences cut, sound levelled, captions, chapters, thumbnails, a Short."""
     from app import youtube
-    said = [{"start": 0.2, "end": 5.6, "text": "Welcome back, today we make coffee slowly.", "words": []},
-            {"start": 6.4, "end": 11.8, "text": "First grind the beans to a medium size.", "words": []},
-            {"start": 12.6, "end": 17.9, "text": "Then pour the water in slow circles.", "words": []},
-            {"start": 18.7, "end": 23.9, "text": "Wait four minutes and press down gently.", "words": []}]
+    # speech where the synthetic recording has sound (0-6 s of every 10 s); one filler word, "um", to be cut
+    w = lambda t0, text: [(t0 + i * 0.6, t0 + i * 0.6 + 0.5, " " + x) for i, x in enumerate(text.split())]
+    said = [{"start": 0.5, "end": 5.5, "text": "Welcome back, today we make coffee slowly.", "words": w(0.5, "Welcome back, today we make coffee slowly.")},
+            {"start": 10.5, "end": 15.5, "text": "First um grind the beans.", "words": w(10.5, "First um grind the beans.")},
+            {"start": 20.5, "end": 25.5, "text": "Then pour the water in slow circles.", "words": w(20.5, "Then pour the water in slow circles.")},
+            {"start": 30.5, "end": 35.5, "text": "Wait four minutes and press down.", "words": w(30.5, "Wait four minutes and press down.")}]
     monkeypatch.setattr(youtube, "can_transcribe", lambda: True)
     monkeypatch.setattr(youtube, "transcribe", lambda video, lang=None, model=None: said)
     a = assets.register(_talk_video(tmp_path / "talk.mp4", 60))
@@ -1349,7 +1354,10 @@ def test_a_youtube_edit_cuts_silences_and_packages_the_video_locally(client, tmp
     from app.config import DATA
     path = lambda u: DATA / u.removeprefix("/files/")
     assert youtube.seconds(path(out["Edited video"])) < 45                  # 24 s of the 60 were silence
-    assert "First grind the beans" in path(out["Captions"]).read_text()
+    srt = path(out["Captions"]).read_text()
+    assert "First grind the beans" in srt and " um" not in srt            # the filler is cut and not captioned
+    cut = next(x for x in run["steps"] if x["title"].startswith("Cut the silences"))
+    assert "1 filler word" in str(cut)
     ch = path(out["Chapters"]).read_text().splitlines()
     assert ch[0].startswith("0:00 ") and len(ch) >= 3
     from app import media

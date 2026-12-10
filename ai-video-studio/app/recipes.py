@@ -2242,20 +2242,42 @@ async def run_youtube_edit(ctx: Ctx, f: dict) -> None:
     if total <= 0:
         raise ValueError("Couldn't read the video's length: is it a video file?")
     cur, parts = src, [(0.0, total)]
+    lang = YT_LANGS.get(f.get("cap_lang") or "Detect it")
+    listen = youtube.can_transcribe()
 
+    # the speech is recognised once, on the recording as it came: filler words are found in it, and the captions
+    # are the same words moved onto the cut video (recognising the cut video again took as long a second time)
+    said = None
+    if (on("captions") or on("fillers")) and listen:
+        s = ctx.step("Recognise the speech (on this computer)")
+        said = await asyncio.to_thread(youtube.transcribe, src, lang)
+        ctx.done(s, f"{sum(len(x.get('words') or []) for x in said)} words." if said else "No speech found.")
+
+    cuts, notes = [], []
     if on("cut_silence"):
-        s = ctx.step("Cut out the silences")
         gap = youtube.GAPS.get(f.get("gap") or "", 0.7)
         quiet = await asyncio.to_thread(youtube.silences, src, gap)
-        kept = youtube.keep(total, quiet)
-        if not quiet or kept == [(0.0, round(total, 3))]:
-            ctx.done(s, f"No silences of {gap} s or longer.")
+        cuts += quiet
+        notes.append(f"{len(quiet)} silence(s) of {gap} s or longer" if quiet else f"no silences of {gap} s or longer")
+    if on("fillers"):
+        if not listen:
+            notes.append("filler words not found: speech recognition isn't installed")
+        else:
+            fl = youtube.fillers(said or [])
+            cuts += fl
+            notes.append(f"{len(fl)} filler word(s)" if fl else "no filler words")
+    if on("cut_silence") or on("fillers"):
+        s = ctx.step("Cut the silences and filler words")
+        kept = youtube.keep(total, cuts)
+        if kept == [(0.0, round(total, 3))]:
+            ctx.done(s, "Nothing to cut: " + "; ".join(notes) + ".")
         else:
             out = d / "cut.mp4"
-            await asyncio.to_thread(youtube.cut, src, kept, out)
+            await asyncio.to_thread(youtube.cut, src, kept, out, on("zoom_cuts", False))
             cur, parts = out, kept
             new = youtube.seconds(out)
-            ctx.done(s, f"{total - new:.1f} s of silence cut in {len(quiet)} place(s): {youtube.stamp(total)} → {youtube.stamp(new)}.")
+            ctx.done(s, f"{total - new:.1f} s cut ({'; '.join(notes)}): {youtube.stamp(total)} → {youtube.stamp(new)}."
+                     + (" Every other stretch is framed closer, so the jump cuts read as edits." if on("zoom_cuts", False) else ""))
 
     if on("level"):
         s = ctx.step("Level the sound for YouTube")
@@ -2272,16 +2294,14 @@ async def run_youtube_edit(ctx: Ctx, f: dict) -> None:
     ctx.output("Edited video", url(final))
     length = youtube.seconds(final)
 
-    segs = None
+    segs = youtube.remap(said, parts) if said else None
     if on("captions"):
-        s = ctx.step("Captions (speech recognition on this computer)")
-        if not youtube.can_transcribe():
+        s = ctx.step("Captions")
+        if not listen:
             ctx.done(s, "Speech recognition isn't installed on this computer. Run: pip install -r requirements-youtube.txt, "
                         "then run the template again (free; the model downloads once).")
         else:
-            lang = YT_LANGS.get(f.get("cap_lang") or "Detect it")
-            segs = await asyncio.to_thread(youtube.transcribe, final, lang)
-            lines = youtube.caption_lines(segs)
+            lines = youtube.caption_lines(segs or [])
             srt = d / "captions.srt"
             srt.write_text(voice.srt(lines), encoding="utf-8")
             ctx.output("Captions (SRT: upload in YouTube Studio > Subtitles)", url(srt))
@@ -3165,6 +3185,8 @@ RECIPES = {
             {"id": "video", "type": "video", "label": "Your video", "required": True},
             {"id": "cut_silence", "type": "checkbox", "label": "Cut out silences", "default": True},
             {"id": "gap", "type": "select", "label": "Silences to cut", "options": ["Natural (0.7 s)", "Tight (0.4 s)", "Only long pauses (1.2 s)"]},
+            {"id": "fillers", "type": "checkbox", "label": "Cut filler words (um, uh, 음, 어)", "default": True},
+            {"id": "zoom_cuts", "type": "checkbox", "label": "Zoom in on every other cut (jump-cut style)"},
             {"id": "level", "type": "checkbox", "label": "Level the sound for YouTube (-14 LUFS)", "default": True},
             {"id": "captions", "type": "checkbox", "label": "Captions from the speech (on this computer)", "default": True},
             {"id": "cap_lang", "type": "select", "label": "Spoken language", "options": list(YT_LANGS)},
@@ -3178,7 +3200,7 @@ RECIPES = {
         ],
         "sections": [
             {"id": "video", "title": "Video", "hint": "A recording up to about 30 minutes works best on a laptop.", "fields": ["video"]},
-            {"id": "edit", "title": "Edit", "hint": "Silences are cut with a short breath kept on each side.", "fields": ["cut_silence", "gap", "level"]},
+            {"id": "edit", "title": "Edit", "hint": "Silences are cut with a short breath kept on each side.", "fields": ["cut_silence", "gap", "fillers", "zoom_cuts", "level"]},
             {"id": "text", "title": "Captions and chapters", "hint": "Speech recognition runs on this computer (Whisper): free, nothing is uploaded.",
              "fields": ["captions", "cap_lang", "burn", "chapters"]},
             {"id": "pack", "title": "Thumbnails and Short", "hint": "Three frames from the start, middle and end, sharp and well lit.",
