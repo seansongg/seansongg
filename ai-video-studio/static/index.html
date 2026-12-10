@@ -15,7 +15,8 @@
     <nav class="tasks" id="taskTabs" aria-label="Task type"></nav>
     <div class="rail-foot">
       <div class="langsw" role="group" aria-label="Language" data-no-i18n><button type="button" data-lang-set="ko" aria-pressed="false">한국어</button><button type="button" data-lang-set="en" aria-pressed="false">English</button></div>
-      <button type="button" class="kit-btn" id="qBtn">Quality</button><button type="button" class="kit-btn" id="kitBtn">Brand kit</button>
+      <button type="button" class="kit-btn" id="qBtn">Quality</button><button type="button" class="kit-btn" id="kitBtn">Brand kit</button><button type="button" class="kit-btn" id="egBtn">Data sent out</button>
+      <p class="sub me-line" id="meLine" hidden></p>
     </div>
   </div>
 </header>
@@ -813,6 +814,22 @@
     <p class="inline gap"><button type="button" class="btn" id="capSave">Save and make the clips again</button><span class="sub" id="capNote"></span></p>
     <p class="inline gap"><button class="btn ghost">Close</button></p>
   </form>
+</dialog>
+
+<dialog id="egDlg" class="full take-dlg" aria-labelledby="egTitle">
+  <div class="q-wrap">
+    <header class="inline gap"><div><h2 id="egTitle">Data sent out</h2><p class="sub">Everything this studio has sent to an outside AI service: when, which service, for what, which files and who. Pictures and videos with a person's face are marked.</p></div><form method="dialog"><button class="btn ghost">Close</button></form></header>
+    <section class="eg-rules">
+      <h3>Rules</h3>
+      <label class="inline"><input type="checkbox" id="egGen"> Outside AI generation (Runway: images, video, voice, music)</label>
+      <label class="inline"><input type="checkbox" id="egClaude"> Claude (picture checks, finding the product, translation)</label>
+      <label class="inline"><input type="checkbox" id="egFaces"> Pictures and videos with a person's face may be sent</label>
+      <span class="inline gap"><button type="button" class="btn" id="egSave">Save the rules</button><span class="sub" id="egWho"></span></span>
+      <p class="err" id="egErr" hidden></p>
+    </section>
+    <h3>Log</h3>
+    <div class="eg-wrap"><table class="eg-log"><thead><tr><th>When</th><th>Service</th><th>For</th><th>Files</th><th>Who · project</th></tr></thead><tbody id="egLog"></tbody></table></div>
+  </div>
 </dialog>
 
 <dialog id="kit" class="wide">

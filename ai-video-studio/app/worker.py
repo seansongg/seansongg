@@ -11,7 +11,7 @@ from pathlib import Path
 
 import httpx
 
-from . import assets, finishing, media, mixing, regions, store
+from . import assets, egress, finishing, media, mixing, regions, store
 from .config import OUTPUTS, POLL_SECONDS, RUNWAY
 from .providers import PROVIDERS
 from .providers.image_edit import IMAGE_TASKS, output_suffix
@@ -27,15 +27,22 @@ async def submit(job: dict) -> None:
     if job["id"] in _busy:
         return
     _busy.add(job["id"])
+    prov = PROVIDERS[job["provider"]]
+    outside = isinstance(prov, RunwayProvider)          # what leaves this computer is logged (egress)
+    tok = egress.begin(job) if outside else None
+    err = ""
     try:
         store.update_job(job["id"], status="running", progress=0)
-        tid = await PROVIDERS[job["provider"]].submit(job)
+        tid = await prov.submit(job)
         store.update_job(job["id"], provider_task_id=tid)
     except Exception as e:  # noqa: BLE001 - surface any vendor error on the job card
         log.exception("submit failed")
+        err = ("[blocked]" if isinstance(e, egress.Blocked) else "") + str(e)
         store.update_job(job["id"], status="failed", error=str(e)[:500])
         store.add_usage(job, 0, 0, "failed")
     finally:
+        if tok is not None:
+            egress.end(tok, "runway", err)
         _busy.discard(job["id"])
 
 

@@ -1999,6 +1999,46 @@ function qCost() {
   return c;
 }
 $('qBtn').onclick = openQuality;
+
+/* ---------- data sent out: the log of every request to an outside AI service, and the rules (admins) ---------- */
+async function openEgress() {
+  $('egErr').hidden = true;
+  try {
+    const d = await api('/api/egress'), p = d.policy;
+    $('egGen').checked = p.external_generation; $('egClaude').checked = p.claude; $('egFaces').checked = p.faces_external;
+    const admin = S.me?.mode !== 'header' || (S.me?.user?.roles || []).includes('admin');
+    for (const id of ['egGen', 'egClaude', 'egFaces', 'egSave']) $(id).disabled = !admin;
+    $('egWho').textContent = admin ? (p.updated ? `${tr('Last changed')} ${when(p.updated * 1000)}${p.by ? ' · ' + p.by : ''}` : '') : tr('Only an admin can change the rules.');
+    const svc = { runway: 'Runway', claude: 'Claude', policy: tr('Rules') };
+    const ruleText = note => { try { const n = JSON.parse(note);
+      return [[tr('Outside AI generation'), n.external_generation], ['Claude', n.claude], [tr('Faces may be sent'), n.faces_external]]
+        .map(([k, v]) => `${k} ${tr(v ? 'on' : 'off')}`).join(' · '); } catch { return note; } };
+    $('egLog').innerHTML = d.log.map(r => `<tr class="${r.blocked ? 'blocked' : ''}"><td>${when(r.t * 1000)}</td><td>${esc(svc[r.service] || r.service)}</td>
+      <td>${esc(r.service === 'policy' ? tr('Rules changed') : r.purpose)}${r.blocked ? ` <b class="eg-stop">${esc(tr('Stopped'))}</b>` : ''}${r.note ? `<br><small>${esc(r.service === 'policy' ? ruleText(r.note) : tr(r.note))}</small>` : ''}</td>
+      <td>${r.files.map(f => `${esc(f.name)} <small>${Math.round(f.bytes / 1024)} KB${f.face ? ' · ' + esc(tr('face')) : ''}</small>`).join('<br>') || (r.chars ? `<small>${r.chars} ${esc(tr('characters of text'))}</small>` : '')}</td>
+      <td>${esc(r.who || '')}${r.project ? ' · ' + esc(r.project) : ''}</td></tr>`).join('') || `<tr><td colspan="5" class="sub">${esc(tr('Nothing has been sent yet.'))}</td></tr>`;
+  } catch (x) { $('egErr').textContent = x.message; $('egErr').hidden = false; }
+  if (!$('egDlg').open) $('egDlg').showModal();
+}
+$('egBtn').onclick = openEgress;
+$('egSave').onclick = async () => {
+  try {
+    await api('/api/policy', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+      external_generation: $('egGen').checked, claude: $('egClaude').checked, faces_external: $('egFaces').checked }) });
+    S.cfg = await api('/api/config'); openEgress();
+  } catch (x) { $('egErr').textContent = x.message; $('egErr').hidden = false; }
+};
+
+/* ---------- who is signed in (a company install behind SSO): their name is used in sign-off, and only their roles ---------- */
+(async () => {
+  try { S.me = await api('/api/me'); } catch { S.me = { mode: 'off' }; }
+  if (S.me.mode !== 'header' || !S.me.user) return;
+  const u = S.me.user;
+  $('meLine').hidden = false; $('meLine').textContent = u.name + (u.roles.includes('admin') ? ' · ' + tr('admin') : u.roles.includes('ad') ? ' · ' + tr('art director') : '');
+  $('apWho').value = u.name; $('apWho').readOnly = true;
+  for (const o of $('apRole').options) o.disabled = !u.roles.includes(o.value);
+  if (!u.roles.includes($('apRole').value)) $('apRole').value = 'maker';
+})();
 $('qBackfill').onclick = async () => {
   $('qBackfill').disabled = true; $('qBackfill').textContent = 'Checking…';
   try { const r = await post('/api/quality/backfill', {}); $('qBackfill').textContent = `Checked ${r.checked} older clip(s)`; await renderQuality(); }
@@ -2137,6 +2177,10 @@ $('runList').addEventListener('click', e => { const b = e.target.closest('.ap-op
 async function openApproval(id) {
   S.ap = await api(`/api/runs/${id}/approval`);
   try { $('apWho').value = localStorage.getItem('ap-who') || ''; $('apRole').value = localStorage.getItem('ap-role') || 'maker'; } catch {}
+  if (S.me?.user) {                                  // signed in: their own name, and only a role they hold
+    $('apWho').value = S.me.user.name;
+    if (!S.me.user.roles.includes($('apRole').value)) $('apRole').value = 'maker';
+  }
   $('apErr').hidden = true; renderApproval(); $('apDlg').showModal();
 }
 function renderApproval() {

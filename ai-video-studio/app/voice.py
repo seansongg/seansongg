@@ -367,7 +367,8 @@ def translate(text: str, langs: list[str], seconds: float, keep: list[str] | Non
               "word for word. Keep brand and product names exactly as written"
               + (f" ({', '.join(keep)})" if keep else "")
               + ". Do not add claims, numbers or promises that are not in the original. Original:\n" + text)
-    client = anthropic.Anthropic(base_url=os.getenv("STUDIO_ANTHROPIC_BASE_URL", "https://api.anthropic.com"))
+    from . import egress
+    client = egress.claude("voiceover translation", chars=len(text))
     try:
         resp = client.beta.messages.create(
             model=review.MODEL, max_tokens=4000,

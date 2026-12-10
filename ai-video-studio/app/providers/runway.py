@@ -12,6 +12,7 @@ from pathlib import Path
 
 import httpx
 
+from .. import egress
 from ..config import RUNWAY
 from .base import Estimate, PollResult, Provider
 
@@ -45,6 +46,7 @@ class RunwayProvider(Provider):
 
     async def _upload(self, client: httpx.AsyncClient, path: str) -> str:
         p = Path(path)
+        egress.check_file(p, "runway")          # logged; stopped here if it shows a face and faces may not leave
         r = await client.post("/v1/uploads", json={"filename": p.name, "type": "ephemeral"})
         r.raise_for_status()
         u = r.json()
@@ -58,6 +60,7 @@ class RunwayProvider(Provider):
         return u["runwayUri"]
 
     def _client(self) -> httpx.AsyncClient:
+        egress.require_generation()             # the studio's rules can turn outside generation off
         return httpx.AsyncClient(base_url=RUNWAY["base_url"], headers=self._headers(), timeout=120)
 
     async def submit(self, job):

@@ -2211,3 +2211,114 @@ def test_a_changed_brand_guide_rechecks_ads_already_made(client, photos):
     finally:
         client.put("/api/brand", json={"guide_banned": ""})
     assert warn(client.get(f"/api/runs/{rid}").json()) == []
+
+
+def test_the_database_and_settings_are_not_downloadable(client, photos):
+    """/files served the whole data folder: the database and approvals.json (every client review link's token)
+    could be downloaded by anyone who could reach the studio (2026-12-10). Only uploads and results are served."""
+    for name in ("studio.db", "approvals.json", "brand.json", "policy.json"):
+        assert client.get(f"/files/{name}").status_code == 404, name
+    assert client.get(photos["product"]["url"]).status_code == 200                # an upload still loads
+
+
+def test_server_health_check_reports_what_the_machine_needs(client):
+    h = client.get("/api/health")
+    d = h.json()
+    assert h.status_code in (200, 503) and {"ok", "ffmpeg", "data_writable", "cjk_fonts", "disk_free_gb", "sign_in"} <= set(d)
+    assert d["data_writable"] is True and d["sign_in"] == "off"
+    import pathlib, subprocess
+    dep = pathlib.Path(__file__).resolve().parents[1] / "deploy"
+    for sh in ("backup.sh", "check-server.sh"):
+        assert subprocess.run(["bash", "-n", str(dep / sh)]).returncode == 0, sh
+    unit = (dep / "aurum.service").read_text()
+    assert "--host 127.0.0.1" in unit and "--workers 1" in unit                  # the trusted header needs a private port
+
+
+def test_what_leaves_for_outside_ai_is_logged_and_the_rules_hold(client, tmp_path, monkeypatch):
+    """Every request to an outside AI service is logged with its files; an admin's rules stop generation, Claude,
+    or files showing a face before anything is sent."""
+    import asyncio
+    from PIL import Image
+    from app import egress, faces, review, store, worker
+    from app.providers import PROVIDERS
+    from app.providers.runway import RunwayProvider
+    pic = tmp_path / "shot.png"
+    Image.new("RGB", (64, 64), (200, 120, 90)).save(pic)
+
+    class Stub(RunwayProvider):          # Runway's path without the network: the upload check, then a task id
+        async def submit(self, job):
+            self._client()
+            egress.check_file(pic, "runway")
+            return "task_1"
+    monkeypatch.setitem(PROVIDERS, "stub_rw", Stub())
+    def job():
+        return store.create_job(task_type="text_to_image", provider="stub_rw", model="gen4_image", params={"prompt": "a mug"},
+                                inputs={}, est_seconds=0, est_credits=7, est_usd=0.07, project_code="P1")
+    j = job()
+    asyncio.run(worker.submit(j))
+    row = client.get("/api/egress").json()["log"][0]
+    assert row["service"] == "runway" and row["job"] == j["id"] and row["project"] == "P1" and row["chars"] == len("a mug")
+    assert row["files"][0]["name"] == "shot.png" and row["files"][0]["face"] is False and not row["blocked"]
+    # faces kept in-house: the file is stopped, the job fails with the reason, the log says so
+    monkeypatch.setattr(faces, "detect", lambda im: [(0.3, 0.3, 0.2, 0.2, 0.9)])
+    assert client.put("/api/policy", json={"faces_external": False}).status_code == 200
+    j2 = job()
+    asyncio.run(worker.submit(j2))
+    assert store.get_job(j2["id"])["status"] == "failed" and "face" in store.get_job(j2["id"])["error"]
+    log = client.get("/api/egress").json()["log"]
+    assert any(r["blocked"] and r["job"] == j2["id"] for r in log)
+    # generation off: nothing is sent at all
+    client.put("/api/policy", json={"faces_external": True, "external_generation": False})
+    j3 = job()
+    asyncio.run(worker.submit(j3))
+    assert "generation turned off" in store.get_job(j3["id"])["error"]
+    # Claude off: its features act as if it isn't set up
+    monkeypatch.delenv("STUDIO_REVIEW", raising=False)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    client.put("/api/policy", json={"external_generation": True, "claude": False})
+    assert review.available() is False
+    try:
+        egress.claude("picture check")
+        raise AssertionError("Claude should be stopped")
+    except egress.Blocked:
+        pass
+    client.put("/api/policy", json={"claude": True})
+    assert client.get("/api/egress").json()["policy"]["claude"] is True
+
+
+def test_with_sign_in_on_only_the_signed_in_and_review_links_get_in(client, photos, monkeypatch):
+    """A company install behind SSO: the proxy names the person; without it nothing but a client's review link (and
+    its pictures) opens. Sign-off steps need the role, are recorded under the signed-in name, and only admins set
+    the rules."""
+    run = _social(client, photos, scene_photo=photos["scene"]["id"])
+    rid = run["id"]
+    tok = client.get(f"/api/runs/{rid}/approval").json()["approval"]["token"]
+    monkeypatch.setenv("STUDIO_AUTH", "header")
+    monkeypatch.setenv("STUDIO_ADS", "ad@co.test")
+    monkeypatch.setenv("STUDIO_ADMINS", "boss@co.test")
+    H = lambda e, n="": {"X-Forwarded-Email": e, "X-Forwarded-User": n}
+    client.cookies.clear()                     # a review link opened by an earlier test would let pictures through
+    try:
+        assert client.get("/api/runs").status_code == 401
+        assert client.get(photos["product"]["url"]).status_code == 401
+        assert client.get("/api/runs", headers=H("min@co.test")).status_code == 200
+        assert client.get("/api/me", headers=H("min@co.test", "Min")).json()["user"]["roles"] == ["maker"]
+        # a client's link works without signing in, and then its pictures load
+        assert client.get(f"/api/review/{tok}").status_code == 200
+        client.cookies.clear()
+        assert client.get(f"/review/{tok}").status_code == 200
+        assert client.get(photos["product"]["url"]).status_code == 200
+        client.cookies.clear()
+        # sign-off: a maker can't act as art director; the step is recorded under the signed-in name
+        base = f"/api/runs/{rid}/approval"
+        assert client.post(base, json={"action": "submit", "who": "Someone else", "role": "maker"}, headers=H("min@co.test", "Min")).status_code == 200
+        assert client.post(base, json={"action": "ad_approve", "who": "Min", "role": "ad"}, headers=H("min@co.test", "Min")).status_code == 403
+        r = client.post(base, json={"action": "ad_approve", "who": "x", "role": "ad"}, headers=H("ad@co.test", "Ari"))
+        assert r.status_code == 200
+        hist = r.json()["approval"]["history"]
+        assert [h["who"] for h in hist[-2:]] == ["Min", "Ari"]
+        # the rules: admins only
+        assert client.put("/api/policy", json={"claude": False}, headers=H("ad@co.test")).status_code == 403
+        assert client.put("/api/policy", json={"claude": True}, headers=H("boss@co.test")).status_code == 200
+    finally:
+        client.cookies.clear()

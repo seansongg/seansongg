@@ -7,7 +7,7 @@ do-not-use words are passed along so a translation doesn't bring one back in.
 import json
 import os
 
-from . import review
+from . import egress, review
 
 # the languages an ad set can be made in, and the button text each gets when none is written
 LANGS = {"en": "English", "ko": "Korean", "ja": "Japanese", "zh": "Chinese (Simplified)", "es": "Spanish",
@@ -37,6 +37,8 @@ def translate(words: dict, langs: list[str], brand_name: str = "", product_name:
     langs = [l for l in dict.fromkeys(langs) if l in LANGS]
     if not langs:
         raise RuntimeError("Choose at least one language.")
+    if not egress.claude_allowed():
+        raise RuntimeError("Claude is turned off in the studio's rules, so nothing was sent. Type each language yourself.")
     if not available():
         raise RuntimeError('Translation needs Claude on this computer: run "ant auth login" (or set ANTHROPIC_API_KEY) '
                            "and restart the studio. You can still type each language yourself.")
@@ -52,7 +54,10 @@ def translate(words: dict, langs: list[str], brand_name: str = "", product_name:
         + (f" Leave these names untranslated: {', '.join(keep)}." if keep else "")
         + (f" Never use these words or their translations: {', '.join(avoid)}." if avoid else "")
         + f"\n\nLanguages: {', '.join(f'{l} ({LANGS[l]})' for l in langs)}\n\nAd copy (JSON):\n{json.dumps(src, ensure_ascii=False)}")
-    client = anthropic.Anthropic(base_url=os.getenv("STUDIO_ANTHROPIC_BASE_URL", "https://api.anthropic.com"))
+    try:
+        client = egress.claude("ad copy translation", chars=len(prompt))
+    except egress.Blocked as e:
+        raise RuntimeError(str(e)) from e
     try:
         resp = client.beta.messages.create(
             model=review.MODEL, max_tokens=8000,

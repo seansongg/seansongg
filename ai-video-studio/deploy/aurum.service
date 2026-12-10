@@ -1,0 +1,22 @@
+# /etc/systemd/system/aurum.service
+[Unit]
+Description=Aurum creative studio
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=aurum
+Group=aurum
+WorkingDirectory=/opt/aurum
+EnvironmentFile=/etc/aurum/aurum.env
+# one process: jobs, locks and caches live in it. 127.0.0.1 only: with sign-in on, the studio trusts the user header
+# the SSO proxy sets, so nothing but nginx may reach it.
+ExecStart=/opt/aurum/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=full
+ReadWritePaths=/srv/aurum
+
+[Install]
+WantedBy=multi-user.target

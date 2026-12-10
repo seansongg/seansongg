@@ -894,3 +894,12 @@ body[data-mode=timeline] .monitor,body[data-mode=timeline] .runs,body[data-mode=
 #apGrid figure.vid video{max-height:420px;object-fit:contain}
 #saVer{flex-wrap:wrap}
 #saVer select{border:0;background:transparent;color:var(--muted);font:inherit;padding:4px 8px;cursor:pointer}
+.eg-rules{display:flex;flex-direction:column;gap:8px;margin-bottom:16px}
+.eg-wrap{overflow:auto;max-height:60vh}
+.eg-log{width:100%;border-collapse:collapse;font-size:13px}
+.eg-log th,.eg-log td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+.eg-log tr.blocked td{background:rgba(220,60,60,.08)}
+.eg-stop{color:#e5534b;font-size:11px}
+.me-line{margin:6px 0 0;font-size:12px}
+.eg-rules label.inline{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:10px;text-align:left}
+.eg-rules label.inline input{width:auto;margin:0}

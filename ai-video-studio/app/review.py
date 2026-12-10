@@ -17,6 +17,7 @@ from pathlib import Path
 from PIL import Image
 
 from . import assets, lessons
+from . import egress
 from .config import DATA
 
 PATH = DATA / "reviews.json"
@@ -26,7 +27,7 @@ _lock = threading.Lock()
 
 
 def available() -> bool:
-    if os.getenv("STUDIO_REVIEW", "") == "off":
+    if os.getenv("STUDIO_REVIEW", "") == "off" or not egress.claude_allowed():   # off in the studio's rules: as if not set up
         return False
     if os.getenv("ANTHROPIC_API_KEY") or os.getenv("ANTHROPIC_AUTH_TOKEN"):
         return True
@@ -60,6 +61,7 @@ def mark(asset_id: str, ok: bool, note: str, by: str = "person") -> dict:
 
 
 def _img_block(path: str, side: int = 1024) -> dict:
+    egress.attach(path)
     im = Image.open(path).convert("RGB")
     im.thumbnail((side, side))
     buf = io.BytesIO()
@@ -105,7 +107,7 @@ def review(asset_id: str, product_photo: str | None, card: dict | None, product_
         + "\n".join(f"- {q['id']}: {q['question']}" for q in qs)
         + "\nThen give a one-sentence summary of the most important problem, or 'No problems found.'")})
     # base_url is set explicitly so a host's ANTHROPIC_BASE_URL meant for something else is never used
-    client = anthropic.Anthropic(base_url=os.getenv("STUDIO_ANTHROPIC_BASE_URL", "https://api.anthropic.com"))
+    client = egress.claude("picture check")
     try:
         resp = client.beta.messages.create(
             model=MODEL, max_tokens=16000,
@@ -162,7 +164,7 @@ def compare_set(items: list[tuple[str, str, str]], person_ref: str | None, card:
         "but the person, watch, clothing and product must still match. For each picture give same true or false and "
         "short concrete differences (what differs and from which picture). Then one sentence on what to fix first, "
         "or 'The set is consistent.'")})
-    client = anthropic.Anthropic(base_url=os.getenv("STUDIO_ANTHROPIC_BASE_URL", "https://api.anthropic.com"))
+    client = egress.claude("set check")
     try:
         resp = client.beta.messages.create(
             model=MODEL, max_tokens=16000,
@@ -277,7 +279,10 @@ def locate(scene: Path, product_photo: Path, name: str) -> tuple[float, float, f
                    "Give the tightest box around the whole product, including an open lid or any part held by a hand, "
                    "as absolute pixel coordinates in the SCENE: x0, y0 (top left) and x1, y1 (bottom right). "
                    "If it is not in the scene, set found to false.")}]
-    client = anthropic.Anthropic(base_url=os.getenv("STUDIO_ANTHROPIC_BASE_URL", "https://api.anthropic.com"))
+    try:
+        client = egress.claude("find the product in a scene")
+    except egress.Blocked:                           # a face that may not leave: the photo is shown whole, never cropped
+        return None
     try:
         resp = client.beta.messages.create(
             model=MODEL, max_tokens=4000,

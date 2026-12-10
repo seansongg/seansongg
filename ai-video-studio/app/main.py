@@ -11,6 +11,7 @@ import asyncio
 import csv
 import io
 import json
+import os
 import shutil
 import subprocess
 import threading
@@ -18,13 +19,13 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import approvals, assets, boards, canvas, timeline, direction, structure, voices, motion_stats, reframe, router, voice, checks, finishing, lessons, listing, media, metrics, mixing, products, recipes, regions, store, worker
-from . import review as picreview, translate
+from . import review as picreview, translate, auth, egress
 from .config import BRAND, DATA, INPUTS, MEASURED_CREDITS, OUTPUTS, ROOT, RUNWAY, TASKS
 from .providers import PROVIDERS, pick
 
@@ -40,8 +41,25 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="Aurum", lifespan=lifespan)
+@app.middleware("http")
+async def sign_in(request: Request, call_next):
+    """With sign-in on, everything but a client's review link needs the person the sign-in proxy names."""
+    if auth.mode() == "off":
+        return await call_next(request)
+    user = auth.user_of(request)
+    if user:
+        request.state.user = user
+        egress.set_user(user["email"])
+    elif not auth.public(request):
+        return JSONResponse({"detail": "Sign in first."}, status_code=401)
+    return await call_next(request)
+
+
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
-app.mount("/files", StaticFiles(directory=DATA), name="files")
+# only uploads and results are served. The whole data folder was, so the database and approvals.json (with every
+# client review link's token) could be downloaded by anyone who could reach the studio (2026-12-10)
+app.mount("/files/inputs", StaticFiles(directory=INPUTS, check_dir=False), name="inputs")
+app.mount("/files/outputs", StaticFiles(directory=OUTPUTS, check_dir=False), name="outputs")
 
 
 class Crop(BaseModel):
@@ -1891,6 +1909,52 @@ def runs():
     return out
 
 
+# ---------- who is signed in; what has gone to outside AI services, and the rules for it ----------
+@app.get("/api/me")
+def who_am_i(request: Request):
+    return auth.me(request)
+
+
+@app.get("/api/egress")
+def egress_log(limit: int = 300):
+    """Every request to an outside AI service: when, which, for what, which files, who; and the rules."""
+    return {"policy": egress.policy(), "log": egress.log(max(1, min(limit, 2000)))}
+
+
+class PolicyReq(BaseModel):
+    external_generation: bool | None = None
+    claude: bool | None = None
+    faces_external: bool | None = None
+
+
+@app.put("/api/policy")
+def put_policy(req: PolicyReq, request: Request):
+    auth.require(request, "admin")
+    u = getattr(request.state, "user", None)
+    return egress.set_policy(req.model_dump(exclude_none=True), (u or {}).get("email", ""))
+
+
+@app.get("/api/health")
+def health():
+    """For the server's monitoring: is the studio up, and does this machine have what it needs."""
+    import shutil as sh
+    from . import voice
+    du = sh.disk_usage(DATA)
+    try:
+        probe = DATA / ".write-test"
+        probe.write_text("ok")
+        probe.unlink()
+        writable = True
+    except OSError:
+        writable = False
+    cjk = all(voice.caption_font(t, None, l)[0] is not None for t, l in (("한", "ko"), ("日本", "ja"), ("中文", "zh")))
+    checks = {"ffmpeg": bool(sh.which("ffmpeg")), "data_writable": writable, "cjk_fonts": cjk,
+              "disk_free_gb": round(du.free / 1e9, 1), "runway_key": bool(os.getenv("RUNWAYML_API_SECRET") or os.getenv("RUNWAY_KEY_FROM_PROXY")),
+              "claude": picreview.available(), "sign_in": auth.mode()}
+    ok = checks["ffmpeg"] and writable and du.free > 2e9
+    return JSONResponse({"ok": ok, **checks}, status_code=200 if ok else 503)
+
+
 # ---------- agency sign-off ----------
 def _approval_payload(run: dict, for_client: bool = False) -> dict:
     run = recipes.refresh_guide(run)
@@ -1934,20 +1998,22 @@ def approval_get(rid: str):
 
 
 @app.post("/api/runs/{rid}/approval")
-def approval_act(rid: str, req: ApprovalReq):
+def approval_act(rid: str, req: ApprovalReq, request: Request):
     run = _run_or_404(rid)
+    who, role = auth.acting(request, req.who, req.role)
     try:
-        approvals.act(run, req.action, req.who, req.role, req.note)
+        approvals.act(run, req.action, who, role, req.note)
     except ValueError as e:
         raise HTTPException(400, str(e))
     return _approval_payload(run)
 
 
 @app.post("/api/runs/{rid}/approval/comments")
-def approval_comment(rid: str, req: CommentReq):
+def approval_comment(rid: str, req: CommentReq, request: Request):
     run = _run_or_404(rid)
+    who, role = auth.acting(request, req.who, req.role)
     try:
-        approvals.comment(run, req.who, req.role, req.text, req.slot, req.at, req.pin.model_dump() if req.pin else None)
+        approvals.comment(run, who, role, req.text, req.slot, req.at, req.pin.model_dump() if req.pin else None)
     except ValueError as e:
         raise HTTPException(400, str(e))
     return _approval_payload(run)
@@ -1977,7 +2043,10 @@ def _client_run(token: str) -> dict:
 @app.get("/review/{token}")
 def client_page(token: str):
     _client_run(token)
-    return FileResponse(ROOT / "static" / "review.html")
+    r = FileResponse(ROOT / "static" / "review.html")
+    # its pictures load without signing in (sign-in on): only while this link is valid
+    r.set_cookie(auth.COOKIE, token, httponly=True, samesite="lax", path="/files", max_age=7 * 24 * 3600)
+    return r
 
 
 @app.get("/api/review/{token}")
