@@ -1922,28 +1922,69 @@ def runs():
 
 # ---------- who is signed in; what has gone to outside AI services, and the rules for it ----------
 # ---------- hide faces in a video, on this computer (free) ----------
+class AreaReq(BaseModel):
+    t: float = Field(0, ge=0)                                      # the second it was marked on
+    box: list[float] = Field(min_length=4, max_length=4)          # x, y, w, h in shares of the frame
+
+
 class FacesReq(BaseModel):
-    mode: str = Field("all", pattern="^(all|others)$")            # every face, or all but the main person
+    mode: str = Field("all", pattern="^(all|others|pick)$")       # every face, all but the main person, or picked ones
     style: str = Field("blur", pattern="^(blur|mosaic)$")
     strength: str = Field("strong", pattern="^(strong|normal|light)$")
+    pick: list[int] = Field(default_factory=list, max_length=50)   # face ids from GET .../faces
+    areas: list[AreaReq] = Field(default_factory=list, max_length=10)   # a number plate, a logo: marked by hand
+
+
+def _finished_video(jid: str) -> Path:
+    src = store.get_job(jid)
+    if not src or src["status"] != "succeeded" or not str(src.get("output_path") or "").endswith(".mp4"):
+        raise HTTPException(400, "Only a finished video can have its faces hidden.")
+    return OUTPUTS / src["output_path"]
+
+
+@app.get("/api/jobs/{jid}/faces")
+async def video_faces(jid: str):
+    """The faces in a finished video, each with a thumbnail, to pick which to hide. On this computer, free."""
+    video = _finished_video(jid)
+    try:
+        found = await asyncio.to_thread(mosaic.people, video, OUTPUTS, jid, OUTPUTS / f"{jid}_faces.json")
+    except (ValueError, RuntimeError) as e:
+        raise HTTPException(400, str(e)) from e
+    return [{**f, "thumb": f"/files/outputs/{f['thumb']}"} for f in found]
+
+
+@app.get("/api/jobs/{jid}/still")
+async def video_still(jid: str, t: float = 0):
+    """One frame of a finished video as a picture, to mark an area on."""
+    video = _finished_video(jid)
+    out = OUTPUTS / f"{jid}_still_{int(max(0, t) * 10)}.jpg"
+    if not out.exists():
+        await asyncio.to_thread(finishing._run, finishing.FF + ["-ss", f"{max(0.0, t):.2f}", "-i", str(video),
+                                                                "-frames:v", "1", "-q:v", "3", str(out)], "still")
+    if not out.exists():
+        raise HTTPException(400, "Couldn't take a picture at that moment.")
+    return FileResponse(out)
 
 
 @app.post("/api/jobs/{jid}/hide-faces")
 async def hide_faces(jid: str, req: FacesReq):
     """The video again with faces hidden, as a new video in the library. Nothing is uploaded; no credits."""
+    _finished_video(jid)
     src = store.get_job(jid)
-    if not src or src["status"] != "succeeded" or not str(src.get("output_path") or "").endswith(".mp4"):
-        raise HTTPException(400, "Only a finished video can have its faces hidden.")
-    label = {"all": "every face", "others": "faces except the main person"}[req.mode]
+    label = {"all": "every face", "others": "faces except the main person", "pick": "picked faces"}[req.mode]
+    if req.mode == "pick" and not req.pick and not req.areas:
+        raise HTTPException(400, "Pick at least one face or mark an area to hide.")
     job = store.create_job(task_type="face_blur", provider="local", model="yunet",
                            params={"prompt": f"Hidden: {label} ({req.style}, {req.strength})", "source": jid,
-                                   "mode": req.mode, "style": req.style, "strength": req.strength},
+                                   "mode": req.mode, "style": req.style, "strength": req.strength,
+                                   "pick": req.pick, "areas": [a.model_dump() for a in req.areas]},
                            inputs={}, est_seconds=src.get("est_seconds") or 0, est_credits=0, est_usd=0,
                            project_code=src.get("project_code") or "")
     store.update_job(job["id"], status="running", progress=0.2)
     out = OUTPUTS / f"{job['id']}.mp4"
     try:
-        info = await asyncio.to_thread(mosaic.hide, OUTPUTS / src["output_path"], out, req.mode, req.style, req.strength)
+        info = await asyncio.to_thread(mosaic.hide, OUTPUTS / src["output_path"], out, req.mode, req.style, req.strength,
+                                       req.pick, [a.model_dump() for a in req.areas], OUTPUTS / f"{jid}_faces.json")
     except (ValueError, RuntimeError) as e:
         store.update_job(job["id"], status="failed", error=str(e)[:500])
         raise HTTPException(400, str(e)) from e

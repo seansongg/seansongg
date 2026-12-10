@@ -2,6 +2,13 @@
 
 Formerly "Studio Desk".
 
+- First time using it: [docs/사용안내.md](docs/사용안내.md) (Korean, one page).
+- Preparing the pitch: [docs/발표준비.md](docs/발표준비.md) (demo order, expected questions).
+- Server setup: [deploy/README.md](deploy/README.md).
+
+The sections below describe the first feature (dance / motion transfer); the studio has since grown into
+templates, canvas, timeline, review and sign-off, ads in several languages, YouTube editing and more.
+
 A white-label web studio that puts several AI video models behind one interface.
 The first connected feature is **dance / motion transfer**: upload a photo of a person and a
 reference dance video, and the person performs the moves, with the song.

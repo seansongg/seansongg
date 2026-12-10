@@ -2588,3 +2588,87 @@ def test_a_talking_person_keeps_the_photos_own_background(tmp_path, monkeypatch)
     import pytest
     with pytest.raises(ValueError):
         keepset.onto_photo(photo, clip, tmp_path / "x.mp4", detect=lambda img: None)
+
+
+def test_the_backdrop_beside_a_presenters_hair_is_not_taken_for_the_person():
+    """With "keep the photo's background", the avatar's redrawn set showed as a soft halo beside the presenter's hair
+    at shoulder height: GrabCut started from a plain rectangle took the backdrop there for the person, because the
+    lit panel behind her appeared nowhere outside that rectangle (2026-12-10). Drawn here: a dark studio, a lit panel
+    only behind the person, a suit, hair, a face."""
+    import cv2
+
+    from app import keepset
+    P = np.full((360, 640, 3), (60, 60, 60), np.uint8)
+    cv2.rectangle(P, (40, 60), (300, 330), (170, 60, 150), -1)
+    cv2.rectangle(P, (50, 270), (270, 360), (190, 150, 120), -1)
+    cv2.ellipse(P, (160, 150), (62, 100), 0, 0, 360, (30, 45, 70), -1)
+    cv2.ellipse(P, (160, 145), (40, 55), 0, 0, 360, (150, 170, 210), -1)
+    cv2.rectangle(P, (145, 195), (175, 275), (150, 170, 210), -1)
+    x, y, w, h = 120, 90, 80, 110
+    per = keepset._person(P, (x, y, w, h))
+    assert per[145, 160] > 0.9                                 # the face is the person
+    assert per[int(y + h * 1.3), int(x - w * 0.62)] < 0.1     # the lit panel left of her hair is not
+    assert per[int(y + h * 1.3), int(x + w * 1.62)] < 0.1     # nor right of it
+
+def test_a_marked_number_plate_is_followed_and_hidden(tmp_path):
+    """Hiding faces only covered faces; a number plate or a logo couldn't be hidden at all (2026-12-10). An area marked
+    once on a frame is now followed through the video (it moves) and hidden there, on this computer."""
+    import cv2
+
+    from app import mosaic
+    W, H, n = 320, 180, 24
+    rng = np.random.default_rng(5)
+    plate = rng.integers(0, 255, (16, 48, 3), dtype=np.uint8)          # a busy patch, like characters on a plate
+    src = tmp_path / "car.mp4"
+    vw = cv2.VideoWriter(str(src), cv2.VideoWriter_fourcc(*"mp4v"), 12, (W, H))
+    for i in range(n):
+        fr = np.full((H, W, 3), 70, np.uint8)
+        x = 40 + i * 6                                                   # drives to the right
+        fr[100:116, x:x + 48] = plate
+        vw.write(fr)
+    vw.release()
+    got = mosaic.follow_area(src, 1.0, [(40 + 12 * 6) / W, 100 / H, 48 / W, 16 / H])
+    assert len(got) >= n - 2                                            # followed both ways from the marked frame
+    first, last = got[min(got)], got[max(got)]
+    assert abs(first[0] * W - (40 + min(got) * 6)) < 4 and abs(last[0] * W - (40 + max(got) * 6)) < 4
+    out = tmp_path / "o.mp4"
+    info = mosaic.hide(src, out, "pick", "mosaic", "strong", [], [{"t": 1.0, "box": [(40 + 72) / W, 100 / H, 48 / W, 16 / H]}],
+                       None)
+    assert info["areas"] == 1
+    cap = cv2.VideoCapture(str(out))
+    for i in range(n):
+        ok, fr = cap.read()
+        if i in (2, 20):
+            x = 40 + i * 6
+            patch = fr[102:114, x + 4:x + 44].astype(float)
+            orig = plate[2:14, 4:44].astype(float)
+            assert np.abs(patch - orig).mean() > 25                       # covered, not the plate as it was
+
+
+def test_faces_can_be_picked_one_by_one(tmp_path, monkeypatch):
+    """Every face or everyone but the main person wasn't enough: a passer-by or two needed hiding while others stayed
+    (2026-12-10). The faces found are listed with thumbnails, and only those picked are hidden."""
+    import cv2
+
+    from app import mosaic
+    W, H = 320, 180
+    src = tmp_path / "v.mp4"
+    vw = cv2.VideoWriter(str(src), cv2.VideoWriter_fourcc(*"mp4v"), 12, (W, H))
+    for i in range(12):
+        fr = np.full((H, W, 3), 60, np.uint8)
+        fr[40:100, 40:90] = (40, 200, 40)                                # person 0: green
+        fr[40:100, 200:250] = (40, 40, 200)                              # person 1: red
+        vw.write(fr)
+    vw.release()
+    fake = [{"frames": {i: (40 / W, 40 / H, 50 / W, 60 / H) for i in range(12)}},
+            {"frames": {i: (200 / W, 40 / H, 50 / W, 60 / H) for i in range(12)}}]
+    monkeypatch.setattr(mosaic, "find", lambda s, step=None: (fake, {"fps": 12.0, "frames": 12, "w": W, "h": H, "step": 1}))
+    ppl = mosaic.people(src, tmp_path, "v", tmp_path / "v_faces.json")
+    assert [p["id"] for p in ppl] == [0, 1] and all((tmp_path / p["thumb"]).exists() for p in ppl)
+    out = tmp_path / "o.mp4"
+    mosaic.hide(src, out, "pick", "mosaic", "strong", [1], [], tmp_path / "v_faces.json")
+    ok, fr = cv2.VideoCapture(str(out)).read()
+    assert abs(int(fr[70, 65, 1]) - 200) < 30                            # person 0 not picked: as it was
+    import pytest
+    with pytest.raises(ValueError):
+        mosaic.hide(src, tmp_path / "x.mp4", "pick", "blur", "strong", [], [], None)

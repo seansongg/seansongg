@@ -449,12 +449,19 @@
     <div class="subpanel" id="facePanel" hidden>
       <h3>Hide faces</h3>
       <div class="inline gap">
-        <select id="faceMode" aria-label="Whose faces"><option value="all">Every face</option><option value="others">Everyone except the main person</option></select>
+        <select id="faceMode" aria-label="Whose faces"><option value="all">Every face</option><option value="others">Everyone except the main person</option><option value="pick">Faces I pick</option></select>
         <select id="faceStyle" aria-label="How"><option value="blur">Blur</option><option value="mosaic">Mosaic</option></select>
         <select id="faceStrength" aria-label="How strongly"><option value="strong">Strong (recommended)</option><option value="normal">Medium</option><option value="light">Light</option></select>
       </div>
-      <p class="sub">Found and hidden on this computer: nothing is uploaded, free. A face turned sideways or very small can be missed: watch the result before publishing.</p>
-      <div class="inline gap"><button type="button" class="btn" id="faceGo">Hide faces · free</button><span class="sub" id="faceMsg"></span></div>
+      <div id="facePick" class="face-pick" hidden></div>
+      <div class="inline gap"><button type="button" class="btn ghost" id="areaAdd">Also hide an area (number plate, logo, screen)</button><span class="sub" id="areaList"></span></div>
+      <div id="areaBox" class="area-box" hidden>
+        <p class="sub">Drag a box over what to hide on this frame (pause the video where it shows clearly first). It is followed through the video.</p>
+        <div class="area-stage" id="areaStage"><img id="areaImg" alt="Frame to mark"><i class="cropbox" id="areaRect" hidden></i></div>
+        <div class="inline gap"><button type="button" class="btn ghost" id="areaOk">Keep this area</button><button type="button" class="btn ghost" id="areaCancel">Cancel</button></div>
+      </div>
+      <p class="sub">Found and hidden on this computer: nothing is uploaded, free. A face turned sideways or very small can be missed: watch the result before publishing. Number plates aren't found by themselves: mark one once and it is followed.</p>
+      <div class="inline gap"><button type="button" class="btn" id="faceGo">Hide · free</button><span class="sub" id="faceMsg"></span></div>
     </div>
     <div class="subpanel" id="deliverPanel" hidden>
       <p class="sub">Platform versions with your brand end card and an AI label. A provenance file comes with them.</p>

@@ -30,17 +30,25 @@ def _points(f) -> np.ndarray:
 
 
 def _person(photo: np.ndarray, box) -> np.ndarray:
-    """The person around the face in the photo (0..1), so the set beside the hair stays the photo's own."""
+    """The person around the face in the photo (0..1), so the set beside the hair stays the photo's own.
+    A plain rectangle around the head let GrabCut take the backdrop beside the shoulders for the person, and the
+    avatar's redrawn set showed there as a soft halo (2026-12-10). So it starts from what is known: the face and
+    neck are the person, the head-and-hair oval probably is, the rest of the patch probably isn't, and beyond it
+    certainly isn't."""
     H, W = photo.shape[:2]
-    x, y, w, h = box
-    r = [max(0, int(x - w)), max(0, int(y - h * 0.7)), int(w * 3), int(h * 3.2)]
-    r[2], r[3] = max(2, min(r[2], W - r[0] - 1)), max(2, min(r[3], H - r[1] - 1))
+    x, y, w, h = (float(v) for v in box)
+    cx = x + w / 2
+    gc = np.full((H, W), cv2.GC_BGD, np.uint8)
+    cv2.ellipse(gc, (int(cx), int(y + h * 0.62)), (int(w * 1.3), int(h * 1.7)), 0, 0, 360, int(cv2.GC_PR_BGD), -1)
+    cv2.ellipse(gc, (int(cx), int(y + h * 0.45)), (int(w * 0.75), int(h * 0.85)), 0, 0, 360, int(cv2.GC_PR_FGD), -1)
+    cv2.rectangle(gc, (int(x + w * 0.2), int(y + h * 0.15)), (int(x + w * 0.8), int(y + h * 0.95)), int(cv2.GC_FGD), -1)
+    cv2.rectangle(gc, (int(cx - w * 0.18), int(y + h * 0.95)), (int(cx + w * 0.18), int(min(H - 1, y + h * 2.0))),
+                  int(cv2.GC_FGD), -1)
     try:
-        gm = np.zeros((H, W), np.uint8)
-        cv2.grabCut(photo, gm, tuple(r), np.zeros((1, 65)), np.zeros((1, 65)), 6, cv2.GC_INIT_WITH_RECT)
-        person = np.isin(gm, (cv2.GC_FGD, cv2.GC_PR_FGD)).astype(np.uint8)
-        _, lab = cv2.connectedComponents(person)
-        c = lab[min(H - 1, int(y + h / 2)), min(W - 1, int(x + w / 2))]
+        cv2.grabCut(photo, gc, None, np.zeros((1, 65)), np.zeros((1, 65)), 6, cv2.GC_INIT_WITH_MASK)
+        person = np.isin(gc, (cv2.GC_FGD, cv2.GC_PR_FGD)).astype(np.uint8)
+        _, lab = cv2.connectedComponents(person)                    # only the piece with the face in it
+        c = lab[min(H - 1, int(y + h / 2)), min(W - 1, int(cx))]
         person = (lab == c).astype(np.float32) if c else np.ones((H, W), np.float32)
     except cv2.error:
         person = np.ones((H, W), np.float32)

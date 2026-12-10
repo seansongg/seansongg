@@ -3,6 +3,19 @@
    English. To add another language, copy this file. */
 (() => {
   const ES = {
+  'Faces I pick': 'Caras que elijo',
+  'Also hide an area (number plate, logo, screen)': 'Ocultar también una zona (matrícula, logo, pantalla)',
+  'Drag a box over what to hide on this frame (pause the video where it shows clearly first). It is followed through the video.': 'Arrastre un recuadro sobre lo que quiere ocultar en este fotograma (pause antes el vídeo donde se vea bien). Se sigue a lo largo del vídeo.',
+  'Keep this area': 'Guardar esta zona',
+  'Found and hidden on this computer: nothing is uploaded, free. A face turned sideways or very small can be missed: watch the result before publishing. Number plates aren\'t found by themselves: mark one once and it is followed.': 'Se encuentran y ocultan en este equipo: no se sube nada, gratis. Una cara de perfil o muy pequeña puede pasarse por alto: revise el resultado antes de publicar. Las matrículas no se encuentran solas: márquela una vez y se seguirá.',
+  'Hide · free': 'Ocultar · gratis',
+  'Finding the faces…': 'Buscando las caras…',
+  'Main person': 'Persona principal',
+  'Area': 'Zona',
+  'area(s)': 'zona(s)',
+  'Drag a box over the area first.': 'Primero arrastre un recuadro sobre la zona.',
+  'Pick at least one face or mark an area to hide.': 'Elija al menos una cara o marque una zona para ocultar.',
+  'The marked area is too small.': 'La zona marcada es demasiado pequeña.',
   "The photo's background couldn't be kept; this is the avatar clip as it came.": 'No se pudo mantener el fondo de la foto; este es el clip del avatar tal como llegó.',
   "Keep the photo's background": 'Mantener el fondo de la foto',
   'Avatar close-up (background redrawn)': 'Primer plano del avatar (fondo redibujado)',
@@ -1420,7 +1433,7 @@
     [/^Numbers and Latin letters in a Korean line are often read wrongly: (.+)\. Write them out in Hangul\.$/, (m, a) => `Los números y letras latinas en una frase coreana suelen leerse mal: ${a}. Escríbalos en hangul.`],
     [/^(\d+) syllables is more than (\S+) s holds \(about (\d+)\): it may be rushed or cut\. Shorten it or choose a longer clip\.$/, (m, a, b, c) => `${a} sílabas son más de lo que caben en ${b} s (unas ${c}): puede salir apresurada o cortada. Acórtela o elija un clip más largo.`],
     [/^(\d+) of (\d+) face\(s\) hidden( \(the main person kept\))?\. (.+)$/, (m, a, b, c, d) => `${a} de ${b} cara(s) ocultas${c ? ' (la persona principal se mantiene)' : ''}. ${ES[d] || d}`],
-    [/^Hidden: (every face|faces except the main person) \((blur|mosaic), (strong|normal|light)\)$/, (m, a, b, c) => `Oculto: ${a === 'every face' ? 'todas las caras' : 'todas salvo la principal'} (${b === 'blur' ? 'desenfoque' : 'mosaico'}, ${{ strong: 'fuerte', normal: 'medio', light: 'suave' }[c]})`],
+    [/^Hidden: (every face|faces except the main person|picked faces) \((blur|mosaic), (strong|normal|light)\)$/, (m, a, b, c) => `Oculto: ${{ 'every face': 'todas las caras', 'picked faces': 'caras elegidas' }[a] || 'todas salvo la principal'} (${b === 'blur' ? 'desenfoque' : 'mosaico'}, ${{ strong: 'fuerte', normal: 'medio', light: 'suave' }[c]})`],
     [/^(.+) has \$([\d.]+) of its \$([\d.]+) monthly budget used; this would add about \$([\d.]+)\. Nothing was sent\. An admin can raise the budget under Spend\.$/, (m, a, b, c, d) => `${a === 'The studio' ? 'El estudio' : a.replace(/^Project /, 'El proyecto ')} ha usado $${b} de su presupuesto mensual de $${c}; esto añadiría unos $${d}. No se envió nada. Un administrador puede subir el presupuesto en Gasto.`],
     [/^(.+) shows a person's face, and the studio's rules keep faces from being sent to outside AI services\. An admin can change this under Data sent out\.$/, (m, a) => `${a} muestra la cara de una persona, y las reglas no permiten enviar caras a servicios de IA externos. Un administrador puede cambiarlo en Datos enviados fuera.`],
     [/^The brand font has no (\w+) letters; the words use (.*)\.$/, (m, a, b) => `La fuente de la marca no tiene letras en ${(ES[a] || a).toLowerCase()}; los textos usan ${b}.`],

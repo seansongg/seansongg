@@ -725,13 +725,56 @@ $('fpsGo').onclick = () => upAction($('fpsGo'), `/api/jobs/${S.sel}/framerate`, 
 $('faceGo').onclick = async () => {
   const b = $('faceGo'), was = b.textContent; b.disabled = true; b.textContent = tr('Hiding faces…'); $('faceMsg').textContent = '';
   try {
-    const n = await post(`/api/jobs/${S.sel}/hide-faces`, { mode: $('faceMode').value, style: $('faceStyle').value, strength: $('faceStrength').value });
+    const pick = [...document.querySelectorAll('#facePick input:checked')].map(c => Number(c.value));
+    const n = await post(`/api/jobs/${S.sel}/hide-faces`, { mode: $('faceMode').value, style: $('faceStyle').value, strength: $('faceStrength').value, pick, areas: S.areas || [] });
     const f = n.inputs?.faces;
     S.sel = n.id; S.shown = ''; libKey = ''; await refresh();
-    if (f) $('faceMsg').textContent = `${f.hidden} / ${f.people} ${tr('face(s) hidden')}`;
+    if (f) $('faceMsg').textContent = `${f.hidden} / ${f.people} ${tr('face(s) hidden')}` + (f.areas ? ` · ${f.areas} ${tr('area(s)')}` : '');
+    S.areas = []; areaShow();
   } catch (x) { $('faceMsg').textContent = x.message; }
   b.disabled = false; b.textContent = was;
 };
+// pick faces one by one: thumbnails of each face found (on this computer), the main person marked
+$('faceMode').addEventListener('change', async () => {
+  const box = $('facePick');
+  box.hidden = $('faceMode').value !== 'pick';
+  if (box.hidden) return;
+  box.innerHTML = `<span class="sub">${esc(tr('Finding the faces…'))}</span>`;
+  try {
+    const fs = await api(`/api/jobs/${S.sel}/faces`);
+    box.innerHTML = fs.length ? fs.map(f => `<label class="face-opt"><input type="checkbox" value="${f.id}" ${f.main ? '' : 'checked'}><img src="${esc(f.thumb)}" alt=""><small>${f.main ? esc(tr('Main person')) + ' · ' : ''}${f.first}s · ${f.seconds}s</small></label>`).join('')
+      : `<span class="sub">${esc(tr('No faces were found in this video, so nothing was hidden.'))}</span>`;
+  } catch (x) { box.textContent = x.message; }
+});
+// an area that isn't a face (a number plate, a logo): marked once on a frame, followed through the video by the server
+S.areas = [];
+function areaShow() {
+  $('areaList').innerHTML = S.areas.map((a, i) => `<span class="chip">${esc(tr('Area'))} ${i + 1} · ${a.t.toFixed(1)}s <button type="button" class="linkbtn" data-drop-area="${i}" aria-label="Remove">×</button></span>`).join(' ');
+}
+$('areaList').addEventListener('click', e => { const i = e.target.dataset.dropArea; if (i !== undefined) { S.areas.splice(Number(i), 1); areaShow(); } });
+let areaDraft = null;
+$('areaAdd').onclick = () => {
+  const v = $('scrOut').querySelector('video'), t = v ? v.currentTime || 0 : 0;
+  if (v) v.pause();
+  areaDraft = { t, box: null };
+  $('areaImg').src = `/api/jobs/${S.sel}/still?t=${t.toFixed(1)}`;
+  $('areaRect').hidden = true; $('areaBox').hidden = false;
+};
+$('areaCancel').onclick = () => { $('areaBox').hidden = true; areaDraft = null; };
+$('areaOk').onclick = () => {
+  if (!areaDraft?.box) { $('faceMsg').textContent = tr('Drag a box over the area first.'); return; }
+  S.areas.push({ t: areaDraft.t, box: areaDraft.box }); areaShow(); $('areaBox').hidden = true; areaDraft = null;
+};
+(() => {
+  const st = $('areaStage'); let p0 = null;
+  const at = e => { const r = $('areaImg').getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))]; };
+  const draw = b => { const r = $('areaImg').getBoundingClientRect(), s0 = st.getBoundingClientRect(), R = $('areaRect');
+    Object.assign(R.style, { left: (r.left - s0.left + b[0] * r.width) + 'px', top: (r.top - s0.top + b[1] * r.height) + 'px', width: b[2] * r.width + 'px', height: b[3] * r.height + 'px' }); R.hidden = false; };
+  st.addEventListener('pointerdown', e => { if (!areaDraft) return; p0 = at(e); st.setPointerCapture(e.pointerId); e.preventDefault(); });
+  st.addEventListener('pointermove', e => { if (!p0) return; const p = at(e); const b = [Math.min(p0[0], p[0]), Math.min(p0[1], p[1]), Math.abs(p[0] - p0[0]), Math.abs(p[1] - p0[1])]; areaDraft.box = b; draw(b); });
+  const end = () => { p0 = null; if (areaDraft?.box && (areaDraft.box[2] < 0.01 || areaDraft.box[3] < 0.01)) { areaDraft.box = null; $('areaRect').hidden = true; } };
+  st.addEventListener('pointerup', end); st.addEventListener('pointercancel', end);
+})();
 
 /* ---------- templates ---------- */
 S.tpls = []; S.tpl = null; S.tplVals = {};
