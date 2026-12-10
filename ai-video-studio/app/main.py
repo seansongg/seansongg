@@ -790,6 +790,23 @@ def brand(kit: str | None = None) -> dict:
     return b
 
 
+WORDS_MAX = 200
+
+
+def learn_words(kit: str | None, words: list[str]) -> list[str]:
+    """Words a caption correction taught, kept on the brand kit for speech recognition to hear next time."""
+    with _kits_lock:
+        d = _kits()
+        cur = _kit_data(kit)
+        got = list(dict.fromkeys((cur.get("words") or []) + [w for w in words if w]))[-WORDS_MAX:]
+        if not kit or kit == d["active"]:
+            BRAND_FILE.write_text(json.dumps({**cur, "words": got}))
+        else:
+            d["kits"][kit] = {**cur, "words": got}
+            KITS_FILE.write_text(json.dumps(d))
+    return got
+
+
 @app.get("/api/brand")
 def get_brand(kit: str | None = None):
     b = brand(kit)
@@ -1341,7 +1358,33 @@ recipes.bind({
     "video_credits": lambda secs: pick("image_to_video").estimate("image_to_video", {"duration": secs}, {}).credits or 0,
     "credits": lambda: runway_balance(),
     "brand": lambda kit=None: _brand_and_logo(kit),
+    "learn_words": learn_words,
 })
+
+
+class CaptionFix(BaseModel):
+    lines: list[dict] = Field(default_factory=list, max_length=2000)
+
+
+@app.get("/api/runs/{rid}/captions")
+def run_captions(rid: str):
+    try:
+        return {"lines": recipes.yt_captions(rid)}
+    except KeyError as e:
+        raise HTTPException(404, "No such run.") from e
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.put("/api/runs/{rid}/captions")
+async def fix_captions(rid: str, req: CaptionFix):
+    """Corrected captions: the SRT, the captioned video and the vertical clips made again, free."""
+    try:
+        return await recipes.yt_fix_captions(rid, req.lines)
+    except KeyError as e:
+        raise HTTPException(404, "No such run.") from e
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
 
 
 class RunReq(BaseModel):
@@ -1456,6 +1499,9 @@ async def template_run(rid: str, req: RunReq):
 def runs():
     out = recipes.list_runs()
     for r in out:
+        y = (r.get("fields") or {}).get("_yt")
+        if y:                       # the transcript stays on the server: the list only needs to know there is one
+            r["fields"]["_yt"] = {"captions": len(y.get("segs") or [])}
         a = approvals.view(r)
         r["approval"] = {"stage": a["stage"], "label": a["label"], "open_comments": a["open_comments"],
                          "changed": bool(a["changed_since_approval"])}

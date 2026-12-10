@@ -1605,3 +1605,26 @@ def test_the_face_model_ships_with_the_studio_and_loads():
     from app import faces
     assert faces.MODEL.exists() and faces.MODEL.stat().st_size > 100_000
     assert faces.detect(np.full((720, 1280, 3), 128, np.uint8)) == []
+
+
+def test_a_corrected_caption_replaces_its_words_and_names_what_it_taught():
+    """Recognition wrote "원을" for "원인을" and "아우룸" for "아우름"; a correction replaces the line's words (spread over
+    its time, so word-by-word captions keep working) and reports the new words to learn."""
+    from app import youtube
+    segs = [{"start": 0, "end": 4, "text": "x", "words": [(0, 1, " 아우룸은"), (1, 2, " 원을"), (2, 3, " 찾아요."), (3.5, 4, " 끝.")]}]
+    got = youtube.edit_segs(segs, 0.0, 3.0, "아우름은 원인을 찾아요.")
+    words = [w for _, _, w in got[0]["words"]]
+    assert words == [" 아우름은", " 원인을", " 찾아요.", " 끝."] and got[0]["words"][0][0] == 0.0
+    assert all(a < b for a, b, _ in got[0]["words"])
+    assert youtube.new_words("아우룸은 원을 찾아요.", "아우름은 원인을 찾아요.") == ["아우름", "원인"]     # particles off
+
+
+def test_captions_end_where_a_sentence_ends():
+    """Split by length alone a caption read "…인스타그램용으로도 한 / 번에 뽑아줘요" and another "진짜 대박이였어요 그리고"."""
+    from app import youtube
+    w = lambda t0, text: [(t0 + i * 0.4, t0 + i * 0.4 + 0.35, " " + x) for i, x in enumerate(text.split())]
+    text = ("와 이거 진짜 처음 제대로 돌아갔을 때 소름 돋았어요 진짜 대박이였어요 그리고 유튜브용으로 만든 영상을 "
+            "틱톡이랑 인스타그램용으로도 한 번에 뽑아줘요")
+    lines = [t.replace("\n", " ") for _, _, t in youtube.caption_lines([{"start": 0, "end": 12, "text": "x", "words": w(0, text)}])]
+    assert lines[0].endswith("돋았어요") and lines[1] == "진짜 대박이였어요" and lines[2].startswith("그리고")
+    assert lines[2].endswith("한 번에 뽑아줘요")

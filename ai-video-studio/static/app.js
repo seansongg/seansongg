@@ -922,6 +922,7 @@ async function refreshRuns() {
     ${r.recipe === 'amazon_listing' && r.outputs.some(o => o.slot) ? `<button type="button" class="btn lk-open" data-id="${esc(r.id)}">Review listing</button>` : ''}
     ${r.status === 'done' && r.outputs.some(o => o.slot) ? `<button type="button" class="btn ghost ap-open" data-id="${esc(r.id)}">Sign-off</button> <span class="ap-chip ap-${esc(r.approval?.stage || 'draft')}">${esc(r.approval?.label || 'With the maker')}${r.approval?.changed ? ' · changed since approval' : ''}${r.approval?.open_comments ? ` · ${r.approval.open_comments} open comment(s)` : ''}</span>` : ''}
     ${r.recipe === 'storyboard_film' && r.status === 'done' ? `<button type="button" class="btn sb-open" data-id="${esc(r.id)}">Open storyboard</button>` : ''}
+    ${r.recipe === 'youtube_edit' && r.status === 'done' && r.fields?._yt?.captions ? `<button type="button" class="btn ghost cap-open" data-id="${esc(r.id)}">Fix captions</button>` : ''}
     ${r.recipe === 'ad_batch' && r.status === 'done' ? `<button type="button" class="btn ab-open" data-id="${esc(r.id)}">Review batch</button> <a class="btn ghost" href="/api/runs/${esc(r.id)}/zip" download>Download passed ads (ZIP)</a>` : ''}
     ${r.recipe === 'social_ads' && r.outputs.some(o => o.slot) ? `<button type="button" class="btn sa-open" data-id="${esc(r.id)}">Review ads</button> <a class="btn ghost" href="/api/runs/${esc(r.id)}/zip" download>Download all (ZIP)</a>` : ''}
     ${r.outputs.length ? `<div class="files">${r.outputs.map(o => /\.(jpe?g|png|webp)$/i.test(o.url)
@@ -2051,6 +2052,31 @@ const CAMERAS = ['Static', 'Push in', 'Pull back', 'Orbit left', 'Orbit right', 
 const PRESET_OF = { 'Orbit': 'Orbit left', 'Tilt / crane': 'Tilt up', 'Slide / track': 'Slide sideways', 'Static': 'Static', 'Push in': 'Push in', 'Pull back': 'Pull back', 'Handheld': 'Handheld' };
 let sbTimer;
 $('runList').addEventListener('click', e => { const b = e.target.closest('.sb-open'); if (b) openStoryboard(b.dataset.id); });
+// correcting a YouTube edit's captions: each line editable; saving makes the SRT and the vertical clips again (free)
+$('runList').addEventListener('click', async e => {
+  const b = e.target.closest('.cap-open'); if (!b) return;
+  S.capRun = b.dataset.id; $('capErr').hidden = true; $('capNote').textContent = '';
+  try {
+    const { lines } = await api(`/api/runs/${S.capRun}/captions`);
+    S.capLines = lines;
+    $('capList').innerHTML = lines.map((l, i) => `<li><span class="cap-t">${esc(stampOf(l.start))}</span><textarea rows="2" data-i="${i}">${esc(l.text)}</textarea></li>`).join('');
+    $('capDlg').showModal();
+  } catch (x) { alert(x.message); }
+});
+const stampOf = t => { t = Math.floor(t); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+$('capSave').onclick = async () => {
+  const edits = [...$('capList').querySelectorAll('textarea')].map(t => ({ ...S.capLines[+t.dataset.i], text: t.value }))
+    .filter((l, i) => l.text.trim() !== S.capLines[i].text.trim());
+  if (!edits.length) { $('capNote').textContent = 'Nothing changed.'; return; }
+  $('capSave').disabled = true; $('capNote').textContent = 'Making the captions and clips again…';
+  try {
+    const r = await api(`/api/runs/${S.capRun}/captions`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lines: edits }) });
+    $('capNote').textContent = `${r.changed} line(s) corrected; the SRT and the clips are made again.` + (r.learned.length ? ` Learned: ${r.learned.join(', ')}` : '');
+    S.capLines = (await api(`/api/runs/${S.capRun}/captions`)).lines;
+    await refreshRuns();
+  } catch (x) { $('capErr').textContent = x.message; $('capErr').hidden = false; }
+  $('capSave').disabled = false;
+};
 async function openStoryboard(id) {
   S.sb = await api('/api/runs/' + id); $('sbErr').hidden = true; await renderStoryboard(); $('sbDlg').showModal();
 }

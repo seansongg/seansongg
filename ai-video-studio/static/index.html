@@ -709,6 +709,17 @@
   <form method="dialog" class="inline gap"><button class="btn ghost">Close</button></form>
 </dialog>
 
+<dialog id="capDlg" class="wide">
+  <form method="dialog">
+    <h2>Fix captions</h2>
+    <p class="sub">Correct what the speech recognition got wrong. Saving makes the SRT, the captioned video and every vertical clip again, free; corrected names are learned for this brand's next recordings.</p>
+    <ol class="cap-list" id="capList"></ol>
+    <p class="err" id="capErr" hidden></p>
+    <p class="inline gap"><button type="button" class="btn" id="capSave">Save and make the clips again</button><span class="sub" id="capNote"></span></p>
+    <p class="inline gap"><button class="btn ghost">Close</button></p>
+  </form>
+</dialog>
+
 <dialog id="kit" class="wide">
   <form method="dialog" id="kitForm">
     <h2>Brand kit</h2>

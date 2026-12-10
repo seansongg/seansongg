@@ -2271,6 +2271,7 @@ async def run_youtube_edit(ctx: Ctx, f: dict) -> None:
         brand0, _ = ctx.act["brand"](f.get("brand_kit"))
         hot = [config.BRAND.get("name"), config.BRAND.get("name_ko"), brand0.get("name")]
         hot += [ln.split("=")[0] for ln in (brand0.get("pronunciations") or "").splitlines() if ln.strip()]
+        hot += brand0.get("words") or []                 # learned from corrected captions
         hot += re.split(r"[,\n]", f.get("hotwords") or "")
         said = await asyncio.to_thread(youtube.transcribe, src, lang, None, hot)
         ctx.done(s, f"{sum(len(x.get('words') or []) for x in said)} words." if said else "No speech found.")
@@ -2375,56 +2376,13 @@ async def run_youtube_edit(ctx: Ctx, f: dict) -> None:
     secs = float(f.get("short_length") or 30)
     brand, _ = ctx.act["brand"](f.get("brand_kit"))
     clips = []                                  # every vertical clip made, for the post text
-    length_of_final = youtube.seconds(final)
-
-    style = YT_CAPTION_STYLES.get(f.get("caption_style") or "", "clean")
-    brand_font = Path(finishing.font_path())            # the brand kit's text font when it has one
-    if brand.get("font_text"):
-        try:
-            brand_font = Path(assets.get(brand["font_text"])["path"])
-        except Exception:  # noqa: BLE001 - a deleted font falls back to the studio's
-            pass
-
-    meta_final = media.probe(final)
-    src_size = (meta_final.get("width") or 1920, meta_final.get("height") or 1080)
-    seen_faces: dict = {}
-
-    async def face_at(at: float, length: float):
-        if at not in seen_faces:
-            seen_faces[at] = await asyncio.to_thread(faces.in_video, final, at, at + length)
-        return seen_faces[at]
-
-    def caption_vf(at: float, length: float, size: tuple[int, int], name: str, avoid=None) -> str | None:
-        """The filter drawing this clip's captions in the brand's font and colours, kept clear of TikTok's and
-        Reels' own buttons; word by word when the style asks and the words have times."""
-        if not (segs and on("social_captions")):
-            return None
-        groups = youtube.word_groups(segs, at, length) if style == "words" else []
-        if groups:
-            cs, text = groups, " ".join(w for _, _, ws in groups for _, _, w in ws)
-        else:
-            cs = [(max(0.0, a - at), b - at, t) for a, b, t in youtube.caption_lines(segs, width=22) if b > at and a < at + length]
-            text = " ".join(t for _, _, t in cs)
-        font = voice.caption_font(text, brand_font, lang)[0]
-        if not (cs and font):
-            return None
-        return voice.caption_filter(cs, d / f"{name}.ass", size, font, box=brand.get("primary") or "#000000",
-                                    safe=youtube.SAFE_VERTICAL, style=style if (style != "words" or groups) else "clean",
-                                    accent=brand.get("accent") or "#ffd400", avoid=avoid)
+    # what the captions can be corrected and the clips made again from, without recognising or cutting again
+    f["_yt"] = {"segs": segs or [], "lang": lang, "fit": fit, "style": YT_CAPTION_STYLES.get(f.get("caption_style") or "", "clean"),
+                "social": on("social_captions"), "insta": on("insta"), "burn": on("burn", False), "clips": [], "faces": {}}
+    yc = YtClips(f, d, brand)
 
     async def framed(at: float, length: float, out: Path, size: tuple[int, int], name: str) -> float:
-        """Cut, framed and captioned in one encode; without captions if this ffmpeg can't draw them."""
-        length = min(length, youtube.SHORT_MAX, max(1.0, length_of_final - at))
-        face = await face_at(at, length)
-        centre = faces.crop_centre(face, src_size, size) if fit == "crop" else (0.5, 0.5)
-        box = faces.through_crop(face, src_size, size, *centre) if fit == "crop" else None
-        vf = caption_vf(at, length, size, name, (box[1], box[1] + box[3]) if box else None)
-        try:
-            return await asyncio.to_thread(youtube.short, final, at, length, out, fit, size, vf, centre)
-        except RuntimeError:
-            if not vf:
-                raise
-            return await asyncio.to_thread(youtube.short, final, at, length, out, fit, size, None, centre)
+        return await yc.frame(segs, at, length, out, size, name)
 
     async def make_short(at: float, length: float, name: str, label: str, first: str = "", sentence: str = "") -> float:
         out = d / f"{name}.mp4"
@@ -2444,6 +2402,8 @@ async def run_youtube_edit(ctx: Ctx, f: dict) -> None:
                                         brand.get("accent") or "#ffd400", cover_face[:4] if cover_face else None)
                 ctx.output(f"{label} · Reels cover", url(cv))
         clips.append({"start": at, "end": at + got, "first": first, "sentence": sentence or first})
+        f["_yt"]["clips"].append({"name": name, "at": at, "length": got})
+        _save(ctx.run)
         return got
 
     start = _clock(f.get("short_start"))
@@ -2475,6 +2435,116 @@ async def run_youtube_edit(ctx: Ctx, f: dict) -> None:
         ctx.output("Post text (caption and hashtags for each clip)", url(txt))
         ctx.done(s, (" ".join("#" + t for t in tags) + " — edit before posting.") if tags else
                  "A caption for each clip; no word came up often enough for hashtags.")
+
+
+class YtClips:
+    """Vertical clips of a YouTube edit: cut, framed on the face and captioned in the brand's look, in one encode.
+    Used when the edit is made and again when its captions are corrected."""
+
+    def __init__(self, f: dict, d: Path, brand: dict):
+        self.y, self.d, self.brand = f["_yt"], d, brand
+        self.final = d / "edited.mp4"
+        meta = media.probe(self.final)
+        self.src = (meta.get("width") or 1920, meta.get("height") or 1080)
+        self.length = youtube.seconds(self.final)
+        self.font = Path(finishing.font_path())          # the brand kit's text font when it has one
+        if brand.get("font_text"):
+            try:
+                self.font = Path(assets.get(brand["font_text"])["path"])
+            except Exception:  # noqa: BLE001 - a deleted font falls back to the studio's
+                pass
+
+    async def face(self, at: float, length: float):
+        key = f"{at:.2f}"
+        if key not in self.y["faces"]:
+            self.y["faces"][key] = await asyncio.to_thread(faces.in_video, self.final, at, at + length)
+        return self.y["faces"][key]
+
+    def captions(self, segs, at: float, length: float, size: tuple[int, int], name: str, avoid=None) -> str | None:
+        """The filter drawing this clip's captions in the brand's font and colours, kept clear of TikTok's and
+        Reels' own buttons and of the face; word by word when the style asks and the words have times."""
+        if not (segs and self.y["social"]):
+            return None
+        style = self.y["style"]
+        groups = youtube.word_groups(segs, at, length) if style == "words" else []
+        if groups:
+            cs, text = groups, " ".join(w for _, _, ws in groups for _, _, w in ws)
+        else:
+            cs = [(max(0.0, a - at), b - at, t) for a, b, t in youtube.caption_lines(segs, width=22) if b > at and a < at + length]
+            text = " ".join(t for _, _, t in cs)
+        font = voice.caption_font(text, self.font, self.y["lang"])[0]
+        if not (cs and font):
+            return None
+        return voice.caption_filter(cs, self.d / f"{name}.ass", size, font, box=self.brand.get("primary") or "#000000",
+                                    safe=youtube.SAFE_VERTICAL, style=style if (style != "words" or groups) else "clean",
+                                    accent=self.brand.get("accent") or "#ffd400", avoid=avoid)
+
+    async def frame(self, segs, at: float, length: float, out: Path, size: tuple[int, int], name: str) -> float:
+        """Cut, framed and captioned in one encode; without captions if this ffmpeg can't draw them."""
+        fit = self.y["fit"]
+        length = min(length, youtube.SHORT_MAX, max(1.0, self.length - at))
+        face = await self.face(at, length)
+        centre = faces.crop_centre(face, self.src, size) if fit == "crop" else (0.5, 0.5)
+        box = faces.through_crop(face, self.src, size, *centre) if fit == "crop" else None
+        vf = self.captions(segs, at, length, size, name, (box[1], box[1] + box[3]) if box else None)
+        try:
+            return await asyncio.to_thread(youtube.short, self.final, at, length, out, fit, size, vf, centre)
+        except RuntimeError:
+            if not vf:
+                raise
+            return await asyncio.to_thread(youtube.short, self.final, at, length, out, fit, size, None, centre)
+
+
+def yt_captions(rid: str) -> list[dict]:
+    """A YouTube edit's captions as they are now, for correcting: [{start, end, text}]."""
+    run = get_run(rid)
+    y = (run["fields"] or {}).get("_yt")
+    if not y or not y.get("segs"):
+        raise ValueError("This run has no captions to correct.")
+    return [{"start": a, "end": b, "text": t} for a, b, t in youtube.caption_lines(y["segs"])]
+
+
+async def yt_fix_captions(rid: str, lines: list[dict]) -> dict:
+    """Corrected caption lines: the words in each line's time are replaced, then the SRT, the video with captions
+    burned in and every vertical clip are made again from them. Recognition and cutting are not repeated. Words the
+    correction brought in are added to the brand kit's words to hear, so the next recording gets them right."""
+    run = get_run(rid)
+    f = run["fields"]
+    y = f.get("_yt")
+    if not y or not y.get("segs"):
+        raise ValueError("This run has no captions to correct.")
+    before = {(round(a, 2), round(b, 2)): t for a, b, t in youtube.caption_lines(y["segs"])}
+    segs, learned, changed = y["segs"], [], 0
+    for ln in lines:
+        key = (round(float(ln["start"]), 2), round(float(ln["end"]), 2))
+        old, new = before.get(key), " ".join(str(ln.get("text") or "").split())
+        if old is None or " ".join(old.split()) == new:
+            continue
+        segs = youtube.edit_segs(segs, key[0], key[1], new)
+        learned += youtube.new_words(old, new)
+        changed += 1
+    if segs is y["segs"]:
+        return {"changed": 0, "learned": []}
+    y["segs"] = segs
+    d = OUTPUTS / "yt" / rid
+    (d / "captions.srt").write_text(voice.srt(youtube.caption_lines(segs)), encoding="utf-8")
+    brand, _ = ACT["brand"](f.get("brand_kit"))
+    yc = YtClips(f, d, brand)
+    if y.get("burn") and (d / "edited_captions.mp4").exists():
+        lines_ = youtube.caption_lines(segs)
+        font = voice.caption_font(" ".join(t for _, _, t in lines_), Path(finishing.font_path()), y["lang"])[0]
+        if font:
+            await asyncio.to_thread(voice.burn, yc.final, lines_, d / "edited_captions.mp4", yc.src, font)
+    for c in y["clips"]:
+        size = youtube.FEED if c["name"].endswith("_feed") else youtube.SHORT
+        await yc.frame(segs, c["at"], c["length"], d / f"{c['name']}.mp4", size, c["name"])
+        if y.get("insta") and not c["name"].endswith("_feed"):
+            await yc.frame(segs, c["at"], c["length"], d / f"{c['name']}_feed.mp4", youtube.FEED, f"{c['name']}_feed")
+    if learned and "learn_words" in ACT:
+        ACT["learn_words"](f.get("brand_kit"), learned)
+    run["updated_at"] = now()
+    _save(run)
+    return {"changed": changed, "learned": learned}
 
 
 def structure_analyse(video: Path) -> dict:

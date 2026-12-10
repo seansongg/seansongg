@@ -206,24 +206,26 @@ def _pcm(video: Path) -> np.ndarray:
 
 
 def caption_lines(segs: list[dict], width: int = 42, most: float = 6.0) -> list[tuple[float, float, str]]:
-    """Captions of at most two lines of about width characters and most seconds each, split on words."""
+    """Captions of at most two lines of about width characters and most seconds each, split on words, a caption
+    ending where a sentence ends: split by length alone, one read "…인스타그램용으로도 한 / 번에 뽑아줘요" and another
+    "진짜 대박이였어요 그리고" (2026-12-10)."""
     out = []
+    text = lambda ws: " ".join(w for _, _, w in ws)
     for s in segs:
-        words = s.get("words") or [(s["start"], s["end"], s["text"])]
-        cur, a = [], None
+        words = [(a, b, w.strip()) for a, b, w in (s.get("words") or [(s["start"], s["end"], s["text"])]) if w.strip()]
+        cur = []
         for ws, we, w in words:
-            w = w.strip()
-            if not w:
-                continue
-            if a is None:
-                a = ws
-            if cur and (len(" ".join(cur + [w])) > width * 2 or we - a > most):
-                out.append((a, prev_end, _two_lines(" ".join(cur), width)))
-                cur, a = [], ws
-            cur.append(w)
-            prev_end = we
+            if cur and (len(text(cur + [(ws, we, w)])) > width * 2 or we - cur[0][0] > most):
+                # full: end at the last sentence end inside it, if any, and carry the rest on
+                cut = max((k for k in range(len(cur) - 1) if _ends(cur[k][2])), default=len(cur) - 1)
+                out.append((cur[0][0], cur[cut][1], _two_lines(text(cur[: cut + 1]), width)))
+                cur = cur[cut + 1:]
+            cur.append((ws, we, w))
+            if _ends(w) and len(text(cur)) >= 8:              # a short exclamation is a caption of its own
+                out.append((cur[0][0], we, _two_lines(text(cur), width)))
+                cur = []
         if cur:
-            out.append((a, prev_end, _two_lines(" ".join(cur), width)))
+            out.append((cur[0][0], cur[-1][1], _two_lines(text(cur), width)))
     # each at least half a second, but never running into the next one (overlapping captions stack on screen)
     res = []
     for k, (a, b, t) in enumerate(out):
@@ -695,3 +697,33 @@ def word_groups(segs: list[dict], at: float, length: float, most_words: int = 3,
             cur = []
     # a group stays up until the next one starts (no blinking between words), but not past a pause
     return [(a, min(out[i + 1][0], b + 0.4) if i + 1 < len(out) else b + 0.4, ws) for i, (a, b, ws) in enumerate(out)]
+
+
+
+# ---------------------------------------------------------------- caption corrections
+
+def edit_segs(segs: list[dict], a: float, b: float, text: str) -> list[dict]:
+    """The transcript with the words between a and b replaced by text, its words spread evenly over that time (the
+    corrected words have no times of their own), so captions of every kind come from the corrected words."""
+    new = text.split()
+    out, placed = [], False
+    for s in segs:
+        words = s.get("words") or []
+        keep = [w for w in words if not (a - 0.01 <= (w[0] + w[1]) / 2 <= b + 0.01)]
+        if len(keep) != len(words) and not placed:
+            step = (b - a) / max(1, len(new))
+            add = [(a + k * step, a + (k + 1) * step - 0.01, " " + w) for k, w in enumerate(new)]
+            keep = sorted(keep + add, key=lambda w: w[0])
+            placed = True
+        if keep:
+            out.append({**s, "start": keep[0][0], "end": keep[-1][1], "words": keep,
+                        "text": "".join(w[2] for w in keep).strip()})
+    return out
+
+
+def new_words(old: str, new: str) -> list[str]:
+    """The words a correction brought in (the names it taught), for the brand's words to hear."""
+    clean = lambda t: [KO_TAIL.sub("", x) if re.search(r"[가-힣]", x) and len(x) > 2 else x
+                       for x in (re.sub(r"[^\w가-힣'-]", "", w) for w in t.split())]     # "원인을" teaches 원인
+    had = set(clean(old))
+    return [w for w in dict.fromkeys(clean(new)) if w and w not in had and len(w) >= 2]

@@ -747,3 +747,9 @@ ol.vers li .fit,ol.vers li .sb-rmv{grid-column:2}
 .tpl-foot{grid-template-columns:minmax(0,170px) minmax(0,150px) minmax(0,170px) minmax(0,1fr) auto}
 .kit-pick select{flex:1}
 @media(max-width:860px){.tpl-foot{grid-template-columns:1fr 1fr}}
+
+/* caption corrections: time on the left, the line beside it */
+.cap-list{list-style:none;margin:0 0 12px;padding:0;max-height:60vh;overflow:auto;display:grid;gap:6px}
+.cap-list li{display:grid;grid-template-columns:52px 1fr;gap:10px;align-items:start}
+.cap-list .cap-t{font-variant-numeric:tabular-nums;color:var(--muted, #8a8a93);padding-top:8px;font-size:13px}
+.cap-list textarea{width:100%;resize:vertical;min-height:44px}

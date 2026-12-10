@@ -1441,3 +1441,33 @@ def test_several_youtube_edits_wait_their_turn(client, tmp_path):
     assert two["steps"][0]["title"].startswith("Waiting")
     work = [s for s in two["steps"] if not s["title"].startswith("Waiting")]
     assert work[0]["started"] >= max(s["ended"] for s in one["steps"])        # began after the first had finished
+
+
+
+def test_captions_are_corrected_and_the_clips_made_again_without_recognising_again(client, tmp_path, monkeypatch):
+    """Recognition gets some words wrong; correcting a line remakes the SRT and the vertical clips from the corrected
+    words (no second recognition, no second cut), and the brand kit learns the new word for next time."""
+    from app import youtube
+    calls = []
+    w = lambda t0, text: [(t0 + i * 0.6, t0 + i * 0.6 + 0.5, " " + x) for i, x in enumerate(text.split())]
+    said = [{"start": 0.5, "end": 5.5, "text": "Welcome to Aurom today.", "words": w(0.5, "Welcome to Aurom today.")},
+            {"start": 10.5, "end": 15.5, "text": "First grind the beans.", "words": w(10.5, "First grind the beans.")}]
+    monkeypatch.setattr(youtube, "can_transcribe", lambda: True)
+    monkeypatch.setattr(youtube, "transcribe", lambda *a, **k: calls.append(1) or said)
+    a = assets.register(_talk_video(tmp_path / "talk.mp4", 40))
+    f = {"video": a["id"], "level": False, "chapters": False, "thumbnails": False, "suggest_shorts": False,
+         "short_start": "0:00", "short_length": "15", "insta": False, "post_text": False}
+    run = wait_run(client, client.post("/api/templates/youtube_edit/run", json={"fields": f}).json()["id"], 300)
+    assert run["status"] == "done", run.get("error")
+    assert client.get("/api/runs").json()[0]["fields"]["_yt"] == {"captions": 2}        # the transcript stays server-side
+    lines = client.get(f"/api/runs/{run['id']}/captions").json()["lines"]
+    first = next(l for l in lines if "Aurom" in l["text"])
+    from app.config import DATA
+    clip = DATA / "outputs" / "yt" / run["id"] / "short.mp4"
+    before = clip.stat().st_mtime
+    r = client.put(f"/api/runs/{run['id']}/captions", json={"lines": [{**first, "text": "Welcome to Aurum today."}]}).json()
+    assert r["changed"] == 1 and r["learned"] == ["Aurum"]
+    srt = (DATA / "outputs" / "yt" / run["id"] / "captions.srt").read_text()
+    assert "Welcome to Aurum today." in srt and "Aurom" not in srt
+    assert clip.stat().st_mtime > before and len(calls) == 1                          # remade, not recognised again
+    assert "Aurum" in (recipes.ACT["brand"](run["fields"]["brand_kit"])[0].get("words") or [])
