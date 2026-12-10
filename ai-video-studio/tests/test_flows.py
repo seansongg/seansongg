@@ -1738,3 +1738,67 @@ def test_a_canvas_ad_set_card_lays_out_three_checked_ads_from_the_picked_picture
     assert f["product_photo"] == photos["product"]["id"] and f["scene_photo"] == scene and f["ad_headline"] == "Slow mornings"
     res = card("a1")["results"][0]
     assert res["kind"] == "ads" and [a["slot"] for a in res["ads"]] == ["feed_1x1", "feed_4x5", "story_9x16"]
+
+
+def test_a_person_in_a_photo_says_the_script_on_the_canvas_and_in_the_presenter_template(client, photos):
+    """Talking person: from the API, from a canvas card (words or a joined voiceover), and the presenter template's
+    master, captions, three shapes and a language version, all with the same person."""
+    import subprocess
+    P = photos["scene"]["id"]
+    q = client.post("/api/talking", json={"photo": P, "text": "Slow mornings, made warm.", "quote": True}).json()
+    assert "credits" in q and q["seconds"] > 0
+    assert client.post("/api/talking", json={"photo": P, "text": "", "voice": "clara"}).status_code == 400
+    assert client.post("/api/talking", json={"photo": P, "text": "Hi there", "voice": "nobody"}).status_code == 400
+    nodes = [{"id": "p1", "type": "image", "x": 0, "y": 0, "data": {"asset": P}},
+             {"id": "t1", "type": "text", "x": 0, "y": 300, "data": {"text": "Hello, I'm here to show you our mug."}},
+             {"id": "k1", "type": "talking", "x": 300, "y": 0, "data": {"voice": "clara"}},
+             {"id": "s1", "type": "voice", "x": 0, "y": 600, "data": {"prompt": "A recorded line."}},
+             {"id": "k2", "type": "talking", "x": 300, "y": 400, "data": {}},
+             {"id": "x1", "type": "sound_mix", "x": 600, "y": 0, "data": {}},
+             {"id": "m1", "type": "music", "x": 300, "y": 800, "data": {"prompt": "soft piano", "duration": 15}}]
+    edges = [{"from": "p1", "to": "k1"}, {"from": "t1", "to": "k1"}, {"from": "p1", "to": "k2"}, {"from": "s1", "to": "k2"},
+             {"from": "k1", "to": "x1"}, {"from": "m1", "to": "x1"}]
+    c = _board(client, nodes, edges)
+    cid = c["id"]
+    card = lambda nid: next(n for n in client.get(f"/api/canvases/{cid}").json()["nodes"] if n["id"] == nid)
+    finished = lambda nid: wait_until(lambda: (lambda n: n if n["results"] and all(r["status"] == "succeeded" for r in n["results"]) else None)(card(nid)), 120)
+    assert client.post(f"/api/canvases/{cid}/nodes/k1/run", json={}).status_code == 200
+    kj = store.get_job(card("k1")["data"]["jobs"][0])
+    assert kj["task_type"] == "talking_video" and kj["params"]["text"] == "Hello, I'm here to show you our mug." and kj["params"]["voice"] == "clara"
+    assert client.post(f"/api/canvases/{cid}/nodes/s1/run", json={}).status_code == 200
+    finished("s1")
+    assert client.post(f"/api/canvases/{cid}/nodes/k2/run", json={}).status_code == 200
+    k2 = store.get_job(card("k2")["data"]["jobs"][0])
+    assert k2["inputs"]["audio"] and not k2["params"]["text"]                         # the joined voiceover is what they say
+    finished("k1")
+    clip = card("k1")["results"][0]
+    assert clip["kind"] == "video"
+    has_audio = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0",
+                                str(OUTPUTS_DIR() / store.get_job(clip["job"])["output_path"])], capture_output=True, text=True).stdout.strip()
+    assert has_audio                                                                   # the clip speaks
+    assert client.post(f"/api/canvases/{cid}/nodes/m1/run", json={}).status_code == 200
+    finished("m1")
+    assert client.post(f"/api/canvases/{cid}/nodes/x1/run", json={}).status_code == 200   # music under the speaking clip
+    assert finished("x1")["results"][0]["kind"] == "video"
+
+    f = {"person_photo": P, "script": "Hi. This mug keeps coffee warm. Try it.", "avatar_voice": "clara", "mood": "Luxury",
+         "captions": True, "languages": {"es": "Hola. Esta taza mantiene el café caliente."}}
+    qt = client.post("/api/templates/presenter/quote", json={"fields": f}).json()
+    assert [l["label"] for l in qt["lines"]] == ["Person speaking", "ES version", "Music"] and qt["unknown"] == []
+    r = client.post("/api/templates/presenter/run", json={"fields": f})
+    assert r.status_code == 200, r.text
+    run = wait_run(client, r.json()["id"], 240)
+    assert run["status"] == "done", run.get("error")
+    labels = [o["label"] for o in run["outputs"]]
+    assert "Master (with sound)" in labels and "Captions (SRT)" in labels and "Spanish version" in labels and "Spanish captions (SRT)" in labels
+    assert {"Presenter video 9:16", "Presenter video 1:1", "Presenter video 16:9"} <= set(labels)
+    srt = next(o for o in run["outputs"] if o["label"] == "Captions (SRT)")
+    body = client.get(srt["url"]).text
+    assert "-->" in body and "keeps coffee warm" in body.replace("\n", " ")
+    talks = [j for j in store.list_jobs(400) if j["task_type"] == "talking_video" and j["inputs"].get("asset") == P]
+    assert len({j["inputs"]["asset"] for j in talks}) == 1                              # the same person in every version
+
+
+def OUTPUTS_DIR():
+    from app.config import OUTPUTS
+    return OUTPUTS

@@ -5,6 +5,7 @@ from .generate import (AlephProvider, FrameRate, Gen45Provider, Kling3Provider, 
                        VeoProvider, VideoUpscale)
 from .image_edit import GeminiEditProvider
 from .audio import AUDIO_PROVIDERS
+from .avatar import AvatarProvider
 from .images import IMAGE_PROVIDERS
 from .kling import KlingProvider
 from .mock import MockProvider
@@ -14,7 +15,7 @@ from .still import StillMoveProvider
 PROVIDERS: dict[str, Provider] = {
     p.id: p for p in (KlingProvider(), RunwayProvider(), GeminiEditProvider(), Gen45Provider(),
                       VeoProvider(), VeoFastProvider(), Kling3Provider(), Kling4VideoProvider(), AlephProvider(), VideoUpscale(), FrameRate(), *IMAGE_PROVIDERS, *AUDIO_PROVIDERS,
-                      StillMoveProvider(), MockProvider())
+                      StillMoveProvider(), AvatarProvider(), MockProvider())
 }
 
 

@@ -100,6 +100,23 @@ def _test_pattern(job: dict) -> str:
     return str(out)
 
 
+def _talking(job: dict) -> str:
+    """A stand-in for a person speaking: the photo with a slow push-in, as long as the script reads, with the
+    recording (or a tone) as its sound."""
+    from .avatar import seconds_for
+    secs = f"{seconds_for(job['params'], job['inputs']):.2f}"
+    out = OUTPUTS / f"mock_{job['id']}.mp4"
+    sound = job["inputs"].get("audio") or _test_tone({**job, "task_type": "tts", "params": {**job["params"], "duration": float(secs)}})
+    move = ("scale=1440:2560:force_original_aspect_ratio=increase,crop=1440:2560,"
+            "zoompan=z='min(1+0.0008*on,1.08)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=720x1280:fps=24")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-loop", "1", "-i", job["inputs"]["image"], "-i", sound, "-t", secs,
+                    "-vf", move, "-map", "0:v", "-map", "1:a", "-c:a", "aac", "-shortest", "-pix_fmt", "yuv420p", str(out)],
+                   check=True, timeout=180)
+    return str(out)
+
+
+from .avatar import PRESET_VOICES  # noqa: E402 - the same voices as the real avatars
+
 _tasks: dict[str, dict] = {}
 
 
@@ -108,7 +125,7 @@ class MockProvider(Provider):
     name = "Offline demo (no key)"
     model = "mock-1"
     tasks = {"performance", "photo_edit", "text_to_video", "image_to_video", "video_edit", "image_gen", "image_upscale",
-             "tts", "sfx", "music", "video_sfx", "dub", "video_upscale", "frame_rate"}
+             "tts", "sfx", "music", "video_sfx", "dub", "video_upscale", "frame_rate", "talking_video"}
 
     audio_option, sound_always, hd = True, False, True     # a demo stand-in for any video model
 
@@ -123,7 +140,8 @@ class MockProvider(Provider):
         return {"text_to_video": gen, "image_to_video": gen, "video_edit": {"min_seconds": 2, "max_seconds": 30},
                 "image_gen": {"aspects": ["9:16", "3:4", "1:1", "4:3", "16:9"], "max_refs": 4, "ref_style": "tag_subject",
                               "qualities": [], "default_quality": None, "strength": "Offline demo."},
-                "tts": {"voices": VOICES, "expressive": False}, "dub": {"languages": DUB_LANGS}}
+                "tts": {"voices": VOICES, "expressive": False}, "dub": {"languages": DUB_LANGS},
+                "talking_video": {"voices": PRESET_VOICES}}
 
     def estimate(self, task_type, params, inputs):
         return Estimate(seconds=inputs.get("reference_seconds") or 5, credits=0, usd=0,
@@ -134,6 +152,8 @@ class MockProvider(Provider):
         inp = job["inputs"]
         if job["task_type"] in ("text_to_video", "image_to_video"):
             out = _test_pattern(job)  # a generated clip, not the still image
+        elif job["task_type"] == "talking_video":
+            out = _talking(job)
         elif job["task_type"] == "image_gen" or (job["task_type"] == "photo_edit" and inp.get("mask")):
             # a partial edit shows a test card inside the painted part, so the mask can be checked
             out = _test_image(job)

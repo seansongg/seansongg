@@ -1150,6 +1150,52 @@ def add_to_board(bid: str, req: BoardAddReq):
 
 
 
+# ---------- a person speaking ----------
+class TalkingReq(BaseModel):
+    photo: str
+    text: str = Field("", max_length=5000)
+    voice: str = "victoria"
+    audio: str | None = None          # a recording (asset) to say instead of the script
+    project_code: str = ""
+    quote: bool = False
+
+
+def talking_job(req: TalkingReq) -> dict:
+    """The person in the photo says the script (or the recording). The person is set up once per photo."""
+    a = assets.get(req.photo)
+    if a["kind"] != "image":
+        raise HTTPException(400, "The person must be a photo.")
+    try:
+        prov = pick("talking_video")
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    params = {"text": req.text.strip(), "voice": req.voice.lower(), "has_audio": bool(req.audio), "prompt": (req.text.strip() or "Recording")[:120]}
+    inputs = {"asset": a["id"], "image": a["path"], "character_url": a["url"], "character_type": "image"}
+    if req.audio:
+        au = assets.get(req.audio)
+        if au["kind"] not in ("audio", "video"):
+            raise HTTPException(400, "The recording must be a sound.")
+        inputs.update(audio=au["path"], audio_seconds=au.get("seconds"))
+    try:
+        from .providers.avatar import validate
+        validate(params)
+        prov.check("talking_video", params)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    est = prov.estimate("talking_video", params, inputs)
+    if req.quote:
+        return {"credits": est.credits, "usd": est.usd, "seconds": est.seconds, "provider": prov.name, "note": est.note}
+    job = store.create_job(task_type="talking_video", provider=prov.id, model=prov.model, params=params, inputs=inputs,
+                           est_seconds=est.seconds, est_credits=est.credits, est_usd=est.usd, project_code=req.project_code or None)
+    asyncio.create_task(worker.submit(job))
+    return job
+
+
+@app.post("/api/talking")
+async def talking(req: TalkingReq):
+    return talking_job(req)
+
+
 # ---------- canvas ----------
 class CanvasNew(BaseModel):
     name: str = Field("", max_length=60)
@@ -1215,7 +1261,8 @@ async def run_canvas_node(cid: str, nid: str, req: CanvasRun):
         raise HTTPException(400, "Still generating: " + ", ".join(w["card"] for w in got["waiting"] if w["busy"]) + ". Run this card when it has finished.")
     if got["waiting"]:
         raise HTTPException(400, "Nothing made yet in: " + ", ".join(w["card"] for w in got["waiting"]) + ". Run that card first.")
-    if len(got["prompt"]) < 3 and n["type"] not in ("upscale", "sound_mix", "ad_set"):
+    if len(got["prompt"]) < 3 and n["type"] not in ("upscale", "sound_mix", "ad_set") \
+            and not (n["type"] == "talking" and got["sounds"]):
         raise HTTPException(400, "Write what to make, on the card or in a joined text card.")
     d, kind, pics = n["data"], n["type"], got["pictures"]
     if kind == "gen_image":
@@ -1243,6 +1290,12 @@ async def run_canvas_node(cid: str, nid: str, req: CanvasRun):
             ar = AudioReq(kind=kind, prompt=got["prompt"][:4000], duration=float(d.get("duration") or (30 if kind == "music" else 4)),
                           instrumental=True if kind == "music" else None, project_code=req.project_code, quote=req.quote)
         out = await make_audio(ar)
+    elif kind == "talking":                        # the joined picture speaks the joined words, or a joined voiceover
+        if len(pics) != 1:
+            raise HTTPException(400, "Join one photo of the person into this card." if not pics else "This card takes one picture: join only one.")
+        rec = next((x["asset"] for x in got["sounds"] if x["kind"] == "voice"), None)
+        out = talking_job(TalkingReq(photo=pics[0], text=got["prompt"][:5000], voice=d.get("voice") or "victoria", audio=rec,
+                                     project_code=req.project_code, quote=req.quote))
     elif kind == "ad_set":                         # a template run: words checked, three sizes laid out here
         if not pics:
             raise HTTPException(400, "Join a picture into this card: a product photo, a generated scene, or both.")
@@ -1511,6 +1564,8 @@ recipes.bind({
     "credits": lambda: runway_balance(),
     "brand": lambda kit=None: _brand_and_logo(kit),
     "learn_words": learn_words,
+    "talking": lambda photo, text, voice="victoria", project_code="": talking_job(TalkingReq(photo=photo, text=text, voice=voice, project_code=project_code)),
+    "talking_quote": lambda photo, text, voice="victoria": talking_job(TalkingReq(photo=photo, text=text, voice=voice, quote=True)),
 })
 
 
@@ -1554,6 +1609,15 @@ def _quote(rid: str, f: dict) -> dict:
         for lang, text in (f.get("languages") or {}).items():
             if text.strip():
                 lines.append((f"{lang.upper()} voice", est("tts", {"text": text}).credits))
+    elif rid == "presenter":
+        if f.get("person_photo") and (f.get("script") or "").strip():
+            q = talking_job(TalkingReq(photo=f["person_photo"], text=f["script"], voice=f.get("avatar_voice") or "victoria", quote=True))
+            lines.append(("Person speaking", q["credits"]))
+            for lang, text in (f.get("languages") or {}).items():
+                if (text or "").strip():
+                    lines.append((f"{lang.upper()} version", talking_job(TalkingReq(photo=f["person_photo"], text=text, voice=f.get("avatar_voice") or "victoria", quote=True))["credits"]))
+        if f.get("mood") in recipes.MOODS:
+            lines.append(("Music", est("music", {"duration": 30}).credits))
     elif rid == "social_3cut":
         n = len([x for x in (f.get("shot1"), f.get("shot2"), f.get("shot3")) if x and x.strip()]) or 3
         lines.append((f"{n} shots", n * est("text_to_video", {"duration": 4}).credits))
@@ -1605,8 +1669,9 @@ def _quote(rid: str, f: dict) -> dict:
         n = len(f.get("langs") or []) or 1
         lines.append((f"{n} dub(s)", n * est("dub", {}, {"reference_seconds": secs}).credits))
     credits = sum(c or 0 for _, c in lines)
+    # a price that isn't published stays unknown: summing it as 0 would show a total that is too low
     return {"lines": [{"label": l, "credits": c} for l, c in lines], "credits": credits,
-            "usd": round(credits * RUNWAY["usd_per_credit"], 2)}
+            "usd": round(credits * RUNWAY["usd_per_credit"], 2), "unknown": [l for l, c in lines if c is None]}
 
 
 @app.get("/api/templates")

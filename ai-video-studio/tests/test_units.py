@@ -1,6 +1,7 @@
 """Fast checks of the building blocks, each tied to a real failure in QUALITY.md."""
 from pathlib import Path
 import base64
+import math
 import io
 import json
 import types
@@ -1676,3 +1677,60 @@ def test_a_scene_photo_given_as_the_product_is_shown_whole_not_cut_into(photos):
         box = (np.abs(a - [140, 140, 145]).sum(2) < 12).sum()   # the product's grey
         lid = (np.abs(a - [20, 20, 30]).sum(2) < 12).sum()      # and its dark band
         assert box > 3000 and lid > 600, (fmt, box, lid)
+
+
+def test_talking_person_price_follows_runways_published_rule_and_never_guesses_the_setup():
+    """1 credit per 3 s of video; a script adds 1 per 50 characters (at least 2). Setting up a person from a photo
+    has no published price: unknown until measured, never 0."""
+    from app.providers import avatar
+    text = "a" * 120
+    secs = avatar.seconds_for({"text": text}, {})
+    e = avatar.price({"text": text}, {}, 0)
+    assert e.credits == math.ceil(secs / 3) + 3
+    assert avatar.price({"text": "Hi"}, {}, 0).credits == 1 + 2                           # the 2-credit minimum
+    rec = avatar.price({"text": ""}, {"audio": "/x.wav", "audio_seconds": 9.0}, 0)
+    assert rec.credits == 3                                                                # a recording: no script charge
+    unknown = avatar.price({"text": text}, {}, None)
+    assert unknown.credits is None and unknown.usd is None and "unknown" in unknown.note
+
+
+def test_talking_person_requests_match_runways_documented_shapes(monkeypatch, tmp_path):
+    """The avatar is made once per photo and reused; the speech is sent as text with a preset voice, or as audio."""
+    import asyncio, httpx, json as js
+    from app.providers import avatar
+    monkeypatch.setattr(avatar, "FILE", tmp_path / "avatars.json")
+    sent, polls = [], {"n": 0}
+
+    def handler(req: httpx.Request):
+        body = js.loads(req.content) if req.content else None
+        sent.append((req.method, req.url.path, body))
+        if req.url.path == "/v1/avatars":
+            return httpx.Response(200, json={"id": "av1", "status": "PROCESSING"})
+        if req.url.path == "/v1/avatars/av1":
+            polls["n"] += 1
+            return httpx.Response(200, json={"id": "av1", "status": "READY"})
+        if req.url.path == "/v1/avatar_videos":
+            return httpx.Response(200, json={"id": "task1"})
+        return httpx.Response(404)
+    p = avatar.AvatarProvider()
+    monkeypatch.setattr(p, "_client", lambda: httpx.AsyncClient(base_url="https://api.test", transport=httpx.MockTransport(handler)))
+
+    async def up(c, path):
+        return "runway://" + Path(path).name
+    monkeypatch.setattr(p, "_upload", up)
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(avatar.asyncio, "sleep", lambda s: real_sleep(0))
+    job = {"inputs": {"asset": "as_photo", "image": "/p/person.png"}, "params": {"text": "Hello there.", "voice": "clara"}}
+    assert asyncio.run(p.submit(job)) == "task1"
+    made = next(b for m, u, b in sent if u == "/v1/avatars")
+    assert made["referenceImage"] == "runway://person.png" and made["voice"] == {"type": "runway-live-preset", "presetId": "clara"} and made["personality"]
+    vid = next(b for m, u, b in sent if u == "/v1/avatar_videos")
+    assert vid == {"model": "gwm1_avatars", "avatar": {"type": "custom", "avatarId": "av1"},
+                   "speech": {"type": "text", "text": "Hello there.", "voice": {"type": "preset", "presetId": "clara"}}}
+    sent.clear()
+    job2 = {"inputs": {"asset": "as_photo", "image": "/p/person.png", "audio": "/p/line.wav"}, "params": {"text": ""}}
+    asyncio.run(p.submit(job2))
+    assert not any(u == "/v1/avatars" for m, u, b in sent)                                 # the same person: not made again
+    vid = next(b for m, u, b in sent if u == "/v1/avatar_videos")
+    assert vid["speech"] == {"type": "audio", "audio": "runway://line.wav"}
+    assert p.estimate("talking_video", {"text": "Hi"}, {"asset": "as_photo"}).credits == 3   # set-up already paid

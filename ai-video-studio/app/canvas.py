@@ -27,16 +27,17 @@ KINDS = {
     "music": "Music",               # a description -> a music bed
     "sfx": "Sound effect",          # a description -> a sound
     "sound_mix": "Add sound",       # one clip + voices, music, effects -> the clip with its sound, mixed here
+    "talking": "Talking person",   # one photo + words (or a voiceover) -> the person saying them
     "ad_set": "Ad set",             # a picture -> feed 1:1, feed 4:5 and story 9:16 ads, checked, arranged by hand after
 }
 PICTURE = {"image", "gen_image", "edit_image", "upscale"}     # cards that hand on a picture
 SOUND = {"voice", "music", "sfx"}                              # cards that hand on a sound
-CLIP = {"gen_video", "sound_mix"}                              # cards that hand on a clip
-RUNS = {"gen_image", "edit_image", "upscale", "gen_video", "voice", "music", "sfx", "sound_mix", "ad_set"}
+CLIP = {"gen_video", "sound_mix", "talking"}                              # cards that hand on a clip
+RUNS = {"gen_image", "edit_image", "upscale", "gen_video", "voice", "music", "sfx", "sound_mix", "ad_set", "talking"}
 # what a line may carry into each kind of card
 TAKES = {"gen_image": {"text"} | PICTURE, "edit_image": {"text"} | PICTURE, "upscale": PICTURE,
          "gen_video": {"text"} | PICTURE, "voice": {"text"}, "music": {"text"}, "sfx": {"text"},
-         "sound_mix": {"gen_video"} | SOUND, "ad_set": {"text"} | PICTURE}
+         "sound_mix": {"gen_video", "talking"} | SOUND, "ad_set": {"text"} | PICTURE, "talking": {"text", "voice"} | PICTURE}
 MAX_NODES = 300
 
 

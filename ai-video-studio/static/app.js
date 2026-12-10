@@ -845,7 +845,8 @@ function tplQuote() {
       const q = await post(`/api/templates/${S.tpl.id}/quote`, { fields: tplValues() });
       const miss = tplMissing();
       const tr = window.studioLang?.t || (x => x);       // each line on its own, so it can be said in Korean
-      $('tplQuote').innerHTML = `<b>about $${q.usd.toFixed(2)}</b> <span>${q.lines.map(l => `${esc(tr(l.label))} ${esc(tr(`${Math.round(l.credits)} cr`))}`).join(' · ')}</span>`
+      S.tplUnknown = q.unknown || [];
+      $('tplQuote').innerHTML = `<b>about $${q.usd.toFixed(2)}${S.tplUnknown.length ? esc(tr(' + an unpublished price')) : ''}</b> <span>${q.lines.map(l => `${esc(tr(l.label))} ${esc(tr(l.credits == null ? 'price not published' : `${Math.round(l.credits)} cr`))}`).join(' · ')}</span>`
         + (miss.length ? `<span class="miss">Still needed: ${miss.map(esc).join(' · ')}</span>` : '<span class="ready">Ready to run</span>');
       $('tplGo').disabled = miss.length > 0;
     } catch (x) { $('tplQuote').textContent = x.message; }
@@ -891,6 +892,8 @@ $('tplFields').addEventListener('click', e => {
 $('tplFields').addEventListener('click', e => { if (e.target.classList.contains('rmlang')) { e.target.closest('li').remove(); tplQuote(); } });
 $('tplForm').addEventListener('submit', async e => {
   e.preventDefault(); $('tplErr').hidden = true;
+  const tr = window.studioLang?.t || (x => x);
+  if ((S.tplUnknown || []).length && !confirm(tr("This model's price isn't published, so the cost is unknown until it runs. Start anyway?"))) return;
   $('tplGo').disabled = true; $('tplGo').textContent = 'Starting…';
   try {
     const batch = S.tpl.batch && (S.tplBatch || []).length > 1 ? S.tplBatch : null;

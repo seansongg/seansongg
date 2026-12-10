@@ -43,6 +43,7 @@ TASKS = {
     "video_upscale": {"label": "Upscale video", "hint": "", "hidden": True},
     "frame_rate": {"label": "Frame rate", "hint": "", "hidden": True},
     "text_to_video": {"label": "Video", "hint": "A prompt, optionally with a first frame."},
+    "talking_video": {"label": "Talking person", "hint": "A person in a photo says a script.", "hidden": True},
     "image_to_video": {"label": "Image to video", "hint": "Animate a still image.", "hidden": True},
     "video_edit": {"label": "Edit a video", "hint": "Change an existing clip with a written instruction."},
 }
@@ -68,6 +69,7 @@ ROUTING = {
     "dub": ["dub", "mock"],
     "video_upscale": ["vupscale", "mock"],
     "frame_rate": ["framerate", "mock"],
+    "talking_video": ["runway_avatar", "mock"],
 }
 
 # Runway Dev API. Facts from https://docs.dev.runwayml.com (read 2026-12-05):

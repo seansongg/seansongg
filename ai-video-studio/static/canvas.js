@@ -4,12 +4,13 @@
 const { $, esc, api, post, uploadFile, S, openAds } = window.studio;
 const t = s => window.studioLang?.t ? window.studioLang.t(s) : s;
 const KIND = { text: 'Text', image: 'Image', gen_image: 'Generate image', edit_image: 'Edit image', upscale: 'Upscale',
-  gen_video: 'Generate video', voice: 'Voiceover', music: 'Music', sfx: 'Sound effect', sound_mix: 'Add sound', ad_set: 'Ad set' };
+  gen_video: 'Generate video', voice: 'Voiceover', music: 'Music', sfx: 'Sound effect', sound_mix: 'Add sound', ad_set: 'Ad set', talking: 'Talking person' };
 // as app/canvas.py: which cards hand on a picture, a sound or a clip, and what each card takes in
 const PICTURE = ['image', 'gen_image', 'edit_image', 'upscale'], SOUND = ['voice', 'music', 'sfx'];
 const TAKES = { gen_image: ['text', ...PICTURE], edit_image: ['text', ...PICTURE], upscale: PICTURE, gen_video: ['text', ...PICTURE],
-  voice: ['text'], music: ['text'], sfx: ['text'], sound_mix: ['gen_video', ...SOUND], ad_set: ['text', ...PICTURE] };
-const OUT = ['text', ...PICTURE, 'gen_video', ...SOUND, 'sound_mix'];
+  voice: ['text'], music: ['text'], sfx: ['text'], sound_mix: ['gen_video', 'talking', ...SOUND], ad_set: ['text', ...PICTURE], talking: ['text', 'voice', ...PICTURE] };
+const OUT = ['text', ...PICTURE, 'gen_video', ...SOUND, 'sound_mix', 'talking'];
+const talkVoices = () => S.cfg?.providers?.find(p => p.tasks.includes('talking_video') && p.options?.talking_video)?.options?.talking_video?.voices || ['victoria'];
 const voiceList = () => (S.cfg?.providers?.find(p => p.tasks.includes('tts') && p.available && p.id !== 'mock') || S.cfg?.providers?.find(p => p.tasks.includes('tts')))?.options?.tts?.voices || ['Serene'];
 const W = 280;
 const CV = { list: [], doc: null, saving: null, dirty: false, timer: 0, poll: 0, undo: [], sel: new Set() };
@@ -81,6 +82,9 @@ function card(n) {
   if (n.type === 'voice') body = area('prompt', 'The script to say (joined text comes first)') + `<div class="cv-opts">${sel('voice', voiceList().map(v => [v, v]), d.voice || voiceList()[0])}</div>` + go;
   if (n.type === 'music') body = area('prompt', 'The music: mood, instruments, tempo') + `<div class="cv-opts">${sel('duration', [15, 30, 60].map(x => [x, x + ' s']), d.duration || 30)}</div>` + go;
   if (n.type === 'sfx') body = area('prompt', 'The sound: what makes it, where') + `<div class="cv-opts">${sel('duration', [2, 4, 8].map(x => [x, x + ' s']), d.duration || 4)}</div>` + go;
+  if (n.type === 'talking') body = `<p class="sub">${esc(t('Join one photo of the person, and the words to say (a text card) or a voiceover card.'))}</p>`
+    + area('prompt', 'What they say (joined text comes first)') + `<div class="cv-opts">${sel('voice', talkVoices().map(v => [v, v[0].toUpperCase() + v.slice(1)]), d.voice || 'victoria')}</div>`
+    + `<p class="sub cv-small">${esc(t('Use only a photo of someone who agreed to it, and say the video is AI-made where it is shown.'))}</p>` + go;
   if (n.type === 'ad_set') body = `<p class="sub">${esc(t('Join the product photo, a generated scene, or both. Joined text is the headline when the card has none.'))}</p>`
     + line('product_name', 'What the product is', 'a matte ceramic coffee mug') + line('ad_headline', 'Headline', 'Coffee tastes better slow.')
     + line('ad_sub', 'Line under the headline (optional)') + `<div class="cv-opts">${sel('ad_cta', ['Shop now', 'Learn more', 'Get yours', 'See how it works', 'Order now'].map(x => [x, x]), d.ad_cta || 'Shop now')}</div>`
@@ -198,9 +202,10 @@ $('cvView').addEventListener('pointerdown', e => {
       const to = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.cv-node'); if (!to || to === el) return;
       const tn = node(to.dataset.id);
       if (!(TAKES[tn.type] || []).includes(from.type)) { err(t("These two cards can't be joined that way: lines go into a generation card.")); return; }
-      const one = { gen_video: 'A video starts from one picture: join only one.', upscale: 'This card takes one picture: join only one.' }[tn.type];
+      const one = { gen_video: 'A video starts from one picture: join only one.', upscale: 'This card takes one picture: join only one.', talking: 'This card takes one picture: join only one.' }[tn.type];
       if (one && from.type !== 'text' && CV.doc.edges.some(x => x.to === tn.id && node(x.from)?.type !== 'text')) { err(t(one)); return; }
-      if (tn.type === 'sound_mix' && from.type === 'gen_video' && CV.doc.edges.some(x => x.to === tn.id && node(x.from)?.type === 'gen_video')) { err(t('This card takes one clip: join only one.')); return; }
+      const clip = ['gen_video', 'talking'];
+      if (tn.type === 'sound_mix' && clip.includes(from.type) && CV.doc.edges.some(x => x.to === tn.id && clip.includes(node(x.from)?.type))) { err(t('This card takes one clip: join only one.')); return; }
       if (CV.doc.edges.some(x => x.from === from.id && x.to === tn.id)) return;
       snap(); CV.doc.edges.push({ from: from.id, to: tn.id }); err(''); lines(); changed();
     };

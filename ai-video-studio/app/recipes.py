@@ -241,6 +241,55 @@ async def run_product_launch(ctx: Ctx, f: dict) -> None:
         ctx.done(s)
 
 
+def _srt_file(script: str, seconds: float, lang: str | None, name: str) -> dict:
+    """Captions spread over the clip by how long each line takes to say; written as an SRT asset."""
+    cs = voice.cues(script, 0.2, max(0.5, seconds - 0.4), lang=lang)
+    fd, tmp = tempfile.mkstemp(suffix=".srt")
+    os.close(fd)
+    Path(tmp).write_text(voice.srt(cs), encoding="utf-8")
+    return assets.register(Path(tmp), origin=name)
+
+
+from .providers.avatar import PRESET_VOICES as _AVATAR_VOICES  # noqa: E402
+
+
+async def run_presenter(ctx: Ctx, f: dict) -> None:
+    """A person in a photo says the script, with optional music, captions, three shapes and language versions."""
+    project, who = f.get("project_code", ""), (f.get("avatar_voice") or "victoria").lower()
+    s = ctx.step("The person says the script")
+    j = ctx.add_job(s, ctx.act["talking"](f["person_photo"], f["script"].strip(), who, project))
+    (j,) = await ctx.wait([j["id"]])
+    secs = (media.probe(OUTPUTS / j["output_path"]).get("seconds") or j.get("est_seconds") or 5)
+    ctx.done(s, f"{secs:.1f} s")
+    master = j
+    if f.get("mood") in MOODS:
+        s = ctx.step("Music under the voice")
+        mu = ctx.add_job(s, await ctx.act["audio"]("music", prompt=MOODS[f["mood"]], duration=max(5, round(secs) + 2),
+                                                   instrumental=True, project_code=project))
+        (mu,) = await ctx.wait([mu["id"]])
+        master = ctx.add_job(s, await ctx.act["mix"](j["id"], [{"asset": mu["inputs"]["result_asset"]["id"], "kind": "music",
+                                                                  "volume": 0.3, "start": 0}], 1.0))
+        ctx.done(s)
+    ctx.output("Master (with sound)", _url(master), master["id"])
+    if f.get("captions", True) is not False:
+        s = ctx.step("Captions (SRT)")
+        a = _srt_file(f["script"], secs, voice.lang_of(f["script"]), f"run:{ctx.run['id']}")
+        ctx.output("Captions (SRT)", a["url"])
+        ctx.done(s)
+    await _deliver(ctx, master, ["9:16", "1:1", "16:9"], "Presenter video")
+    for lang, text in (f.get("languages") or {}).items():
+        if not (text or "").strip():
+            continue
+        s = ctx.step(f"{DUB_LANGS.get(lang, lang)} version")
+        lj = ctx.add_job(s, ctx.act["talking"](f["person_photo"], text.strip(), who, project))
+        (lj,) = await ctx.wait([lj["id"]])
+        ctx.output(f"{DUB_LANGS.get(lang, lang)} version", _url(lj), lj["id"])
+        if f.get("captions", True) is not False:
+            ls = media.probe(OUTPUTS / lj["output_path"]).get("seconds") or lj.get("est_seconds") or 5
+            ctx.output(f"{DUB_LANGS.get(lang, lang)} captions (SRT)", _srt_file(text, ls, lang, f"run:{ctx.run['id']}")["url"])
+        ctx.done(s)
+
+
 async def run_social_3cut(ctx: Ctx, f: dict) -> None:
     project, board = f.get("project_code", ""), f.get("board") or None
     prompts = [p for p in (f.get("shot1"), f.get("shot2"), f.get("shot3")) if p and p.strip()]
@@ -3488,6 +3537,19 @@ RECIPES = {
             {"id": "upscale", "type": "checkbox", "label": "Upscale every image 2×"},
         ],
         "run": run_lookbook,
+    },
+    "presenter": {
+        "title": "Presenter video", "length": "the script's length, 9:16 + 1:1 + 16:9",
+        "what": "A person in one photo says your script to camera, with captions, optional music and versions in other languages, the same person in each.",
+        "fields": [
+            {"id": "person_photo", "type": "image", "label": "Photo of the person (face clear, looking at the camera)", "required": True},
+            {"id": "script", "type": "textarea", "label": "What they say", "placeholder": "Hi, I'm here to show you the mug we made for slow mornings.", "required": True},
+            {"id": "avatar_voice", "type": "select", "label": "Voice", "options": [v.capitalize() for v in _AVATAR_VOICES]},
+            {"id": "mood", "type": "select", "label": "Music", "options": ["None"] + list(MOODS)},
+            {"id": "captions", "type": "checkbox", "label": "Captions (SRT file)", "default": True},
+            {"id": "languages", "type": "languages", "label": "Language versions (optional): the script in each language"},
+        ],
+        "run": run_presenter,
     },
     "localise_talk": {
         "title": "Talking-head localisation", "length": "one dub per language",

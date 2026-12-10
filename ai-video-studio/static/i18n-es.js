@@ -3,6 +3,27 @@
    English. To add another language, copy this file. */
 (() => {
   const ES = {
+    "Photo of the person": "Foto de la persona",
+    "Talking person": "Persona que habla",
+    "Join one photo of the person, and the words to say (a text card) or a voiceover card.": "Une una foto de la persona y lo que dice (una tarjeta de texto) o una tarjeta de locución.",
+    "What they say (joined text comes first)": "Lo que dice (el texto unido va primero)",
+    "Use only a photo of someone who agreed to it, and say the video is AI-made where it is shown.": "Usa solo la foto de alguien que lo haya aceptado e indica que el vídeo está hecho con IA donde se muestre.",
+    "Join one photo of the person into this card.": "Une una foto de la persona a esta tarjeta.",
+    " + an unpublished price": " + un precio no publicado",
+    "price not published": "precio no publicado",
+    "Presenter video": "Vídeo con presentador",
+    "the script's length, 9:16 + 1:1 + 16:9": "la duración del guion, 9:16 + 1:1 + 16:9",
+    "A person in one photo says your script to camera, with captions, optional music and versions in other languages, the same person in each.": "Una persona de una foto dice tu guion a cámara, con subtítulos, música opcional y versiones en otros idiomas, siempre la misma persona.",
+    "Photo of the person (face clear, looking at the camera)": "Foto de la persona (cara nítida, mirando a cámara)",
+    "What they say": "Lo que dice",
+    "Captions (SRT file)": "Subtítulos (archivo SRT)",
+    "Language versions (optional): the script in each language": "Versiones en otros idiomas (opcional): el guion en cada idioma",
+    "The person says the script": "La persona dice el guion",
+    "Master (with sound)": "Máster (con sonido)",
+    "The person must be a photo.": "La persona debe ser una foto.",
+    "Write what the person says, or join a voiceover.": "Escribe lo que dice la persona o une una locución.",
+    "The script can be at most 5,000 characters.": "El guion puede tener como máximo 5.000 caracteres.",
+    "Setting up the person took more than 10 minutes.": "Preparar a la persona tardó más de 10 minutos.",
     "Ad set": "Set de anuncios",
     "Make the ads": "Crear los anuncios",
     "Join the product photo, a generated scene, or both. Joined text is the headline when the card has none.": "Une la foto del producto, una escena generada o ambas. Si la tarjeta no tiene titular, el texto unido lo será.",
@@ -1201,6 +1222,11 @@
   const why = { 'lively voice': 'voz con energía', 'a lot said': 'mucho texto', 'a question or exclamation': 'una pregunta o exclamación', 'the strongest stretch left': 'el mejor tramo restante' };
   const kinds = { 'Shorts, TikTok, Reels 9:16': 'Shorts, TikTok, Reels 9:16', 'Instagram feed 4:5': 'feed de Instagram 4:5', 'Reels cover': 'portada de Reels' };
   const PATTERNS = [
+    [/^Deliver (.+): ((?:9:16|1:1|16:9|4:5)(?:, (?:9:16|1:1|16:9|4:5))*)$/, (m, a, b) => `Entregar ${t(a)}: ${b}`],
+    [/^(Presenter video|Launch film|Social cut) (9:16|1:1|16:9|4:5)$/, (m, a, b) => `${t(a)} ${b}`],
+    [/^(\w+) captions \(SRT\)$/, (m, a) => `Subtítulos en ${t(a).toLowerCase()} (SRT)`],
+    [/^(\w+) version$/, (m, a) => ES[a] ? `Versión en ${ES[a].toLowerCase()}` : null],
+    [/^Runway couldn't use this photo as a person: (.+)$/, (m, a) => `Runway no pudo usar esta foto como persona: ${a}`],
     [/^Run this card for about \$([\d.]+)\?$/, (m, a) => `¿Ejecutar esta tarjeta por unos $${a}?`],
     [/^Run this card for about (\d+) credits\?$/, (m, a) => `¿Ejecutar esta tarjeta por unos ${a} créditos?`],
     [/^Make a (\d+) s clip for about (\d+) credits\?$/, (m, a, b) => `¿Crear un clip de ${a} s por unos ${b} créditos?`],

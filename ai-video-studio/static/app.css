@@ -831,3 +831,4 @@ video.cv-r{grid-column:1/-1;aspect-ratio:auto;max-height:240px;object-fit:contai
 .cv-ads{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;align-items:start}
 .cv-ads img{width:100%;border-radius:4px}
 .cv-r.ads .sub{margin:0;font-size:12px}
+.cv-small{font-size:11.5px;margin:0}
