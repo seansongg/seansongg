@@ -1535,3 +1535,73 @@ def test_caption_styles_use_the_brand_and_light_up_the_word_being_said(tmp_path)
     voice.caption_filter([(0, 2, "Hello there")], tmp_path / "b.ass", youtube.SHORT, font, box="#f4e9d8", style="box")
     style = next(l for l in (tmp_path / "b.ass").read_text().splitlines() if l.startswith("Style:")).split(",")
     assert style[3] == voice._ass_colour("#000000") and style[11] == "3"     # dark ink on a light brand box, boxed
+
+
+def test_korean_speech_splits_into_sentences_and_hashtags_without_periods():
+    """A real Korean recording: Whisper left out the periods, so a clip caption ran on for sentences; "때마다" was
+    then taken for a sentence's end; hashtags were #계속 #넣으면 #다음 #제대 while the brand (아우름) was missed."""
+    from app import youtube
+    w = lambda *xs: [(i, i + 1, " " + x) for i, x in enumerate(xs)]
+    sents = youtube._sentences([{"start": 0, "end": 8, "text": "x",
+                                 "words": w("처음엔", "시작했어요", "그래서", "할", "때마다", "원인을", "찾아서", "막아요")}])
+    assert [t for _, _, t in sents] == ["처음엔 시작했어요", "그래서 할 때마다 원인을 찾아서 막아요"]
+    segs = [{"text": "제품 사진 하나만 넣으면 광고 영상이 나오고 영상을 넣으면 계속 다음 달로 계속"},
+            {"text": "이름은 아우름이에요 그래서 아우름은 제대로 돌아갔을 때 제대로 프로젝트 프로젝트"}]
+    tags = youtube.keywords(segs, names=["Aurum", "아우름"])
+    assert tags[0] == "아우름" and {"영상", "프로젝트"} <= set(tags)
+    assert not {"계속", "넣으면", "다음", "제대", "제대로"} & set(tags)
+
+
+def test_speech_recognition_is_told_the_names_to_hear(monkeypatch):
+    """"아우름" came out as "아우룽" and "아우룸" in one recording; given as hotwords it came out right both times."""
+    import sys, types
+    from app import youtube
+    seen = {}
+
+    class Model:
+        def __init__(self, *a, **k): pass
+        def transcribe(self, audio, **kw):
+            seen.update(kw)
+            return iter([]), None
+    monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=Model))
+    monkeypatch.setattr(youtube, "_pcm", lambda v: None)
+    youtube.transcribe("x.mp4", "ko", hotwords=["Aurum", "아우름", " ", None, "아우름"])
+    assert seen["hotwords"] == "Aurum 아우름"
+
+
+def test_captions_and_crops_keep_to_the_face(tmp_path):
+    """A selfie's captions sat across the mouth, a 16:9 thumbnail cut the head off, and a wide video's vertical clip
+    would be cut at the middle whoever was off to one side. Face boxes here are given, as a detector reports them."""
+    import numpy as np
+    from PIL import Image
+    from app import faces, finishing, voice, youtube
+    font = Path(finishing.font_path())
+    style = lambda p: next(l for l in p.read_text().splitlines() if l.startswith("Style:")).split(",")
+    # a face across the lower middle of a vertical clip: captions go above the head, or below the chin if room
+    voice.caption_filter([(0, 2, "와 이거 진짜")], tmp_path / "a.ass", youtube.SHORT, font, safe=youtube.SAFE_VERTICAL,
+                         avoid=(0.37, 0.75))
+    st = style(tmp_path / "a.ass")
+    assert st[7] == "8" and int(st[10]) < 0.37 * 1920                         # top-aligned, ending above the face
+    voice.caption_filter([(0, 2, "와 이거 진짜")], tmp_path / "b.ass", youtube.SHORT, font, safe=youtube.SAFE_VERTICAL,
+                         avoid=(0.15, 0.40))
+    st = style(tmp_path / "b.ass")
+    assert st[7] == "2" and 1920 - int(st[10]) - 1920 * 0.1 > 0.40 * 1920      # under the chin, well clear of it
+    # a person on the right of a wide shot: the vertical crop is centred on them
+    cx, cy = faces.crop_centre((0.70, 0.30, 0.10, 0.18), (1920, 1080), youtube.SHORT)
+    assert 0.74 < cx < 0.76
+    box = faces.through_crop((0.70, 0.30, 0.10, 0.18), (1920, 1080), youtube.SHORT, cx, cy)
+    assert box and 0.2 < box[0] < 0.5                                           # the face is inside the clip
+    # a tall face in a vertical picture: the thumbnail shows the whole picture on a blurred fill
+    yy, xx = np.mgrid[0:1920, 0:1080]
+    frame = np.repeat((((yy // 80 + xx // 80) % 2) * 255).astype(np.uint8)[..., None], 3, axis=2)   # a big checkerboard
+    youtube.thumbnail(frame, "", tmp_path / "t.jpg", face=(0.2, 0.37, 0.5, 0.4))
+    t = np.asarray(Image.open(tmp_path / "t.jpg").convert("L")).astype(float)
+    assert t.shape == (720, 1280) and t[:, :200].std() < 0.4 * t[:, 560:720].std()   # blurred sides, sharp middle
+
+
+def test_the_face_model_ships_with_the_studio_and_loads():
+    """The detector works offline from the repository's copy; a frame with no one in it has no faces."""
+    import numpy as np
+    from app import faces
+    assert faces.MODEL.exists() and faces.MODEL.stat().st_size > 100_000
+    assert faces.detect(np.full((720, 1280, 3), 128, np.uint8)) == []

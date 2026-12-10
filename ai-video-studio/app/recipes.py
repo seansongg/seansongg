@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 import tempfile
 from pathlib import Path
 
-from . import aplus, assets, beats, youtube, depth, finishing, router, direction, sfx, locate, media, motion_stats, perf, reframe, voice, lessons, listing, products, regions, review, social, store, metrics
+from . import aplus, assets, beats, config, faces, youtube, depth, finishing, router, direction, sfx, locate, media, motion_stats, perf, reframe, voice, lessons, listing, products, regions, review, social, store, metrics
 from .config import OUTPUTS
 from .providers.audio import DUB_LANGS
 
@@ -2265,10 +2265,14 @@ async def run_youtube_edit(ctx: Ctx, f: dict) -> None:
 
     # the speech is recognised once, on the recording as it came: filler words are found in it, and the captions
     # are the same words moved onto the cut video (recognising the cut video again took as long a second time)
-    said = None
+    said, hot = None, []
     if (on("captions") or on("fillers")) and listen:
         s = ctx.step("Recognise the speech (on this computer)")
-        said = await asyncio.to_thread(youtube.transcribe, src, lang)
+        brand0, _ = ctx.act["brand"](f.get("brand_kit"))
+        hot = [config.BRAND.get("name"), config.BRAND.get("name_ko"), brand0.get("name")]
+        hot += [ln.split("=")[0] for ln in (brand0.get("pronunciations") or "").splitlines() if ln.strip()]
+        hot += re.split(r"[,\n]", f.get("hotwords") or "")
+        said = await asyncio.to_thread(youtube.transcribe, src, lang, None, hot)
         ctx.done(s, f"{sum(len(x.get('words') or []) for x in said)} words." if said else "No speech found.")
 
     cuts, notes = [], []
@@ -2359,11 +2363,11 @@ async def run_youtube_edit(ctx: Ctx, f: dict) -> None:
         title = (f.get("thumb_title") or "").strip()
         font = voice.caption_font(title, Path(finishing.font_path()))[0] if title else None
         brand, _ = ctx.act["brand"](f.get("brand_kit"))
-        frames = await asyncio.to_thread(youtube.thumb_frames, final, 3)
-        for i, (t, fr) in enumerate(frames, 1):
+        frames = await asyncio.to_thread(youtube.thumb_frames, final, 3, True)
+        for i, (t, fr, face) in enumerate(frames, 1):
             out = d / f"thumbnail_{i}.jpg"
             await asyncio.to_thread(youtube.thumbnail, fr, title, out, str(font) if font else None,
-                                    brand.get("accent") or "#ffd400")
+                                    brand.get("accent") or "#ffd400", face)
             ctx.output(f"Thumbnail {i} (frame at {youtube.stamp(t)})", url(out))
         ctx.done(s, f"{len(frames)} frames picked for sharpness, light and colour" + (f", titled \"{title}\"." if title else "."))
 
@@ -2381,7 +2385,16 @@ async def run_youtube_edit(ctx: Ctx, f: dict) -> None:
         except Exception:  # noqa: BLE001 - a deleted font falls back to the studio's
             pass
 
-    def caption_vf(at: float, length: float, size: tuple[int, int], name: str) -> str | None:
+    meta_final = media.probe(final)
+    src_size = (meta_final.get("width") or 1920, meta_final.get("height") or 1080)
+    seen_faces: dict = {}
+
+    async def face_at(at: float, length: float):
+        if at not in seen_faces:
+            seen_faces[at] = await asyncio.to_thread(faces.in_video, final, at, at + length)
+        return seen_faces[at]
+
+    def caption_vf(at: float, length: float, size: tuple[int, int], name: str, avoid=None) -> str | None:
         """The filter drawing this clip's captions in the brand's font and colours, kept clear of TikTok's and
         Reels' own buttons; word by word when the style asks and the words have times."""
         if not (segs and on("social_captions")):
@@ -2397,18 +2410,21 @@ async def run_youtube_edit(ctx: Ctx, f: dict) -> None:
             return None
         return voice.caption_filter(cs, d / f"{name}.ass", size, font, box=brand.get("primary") or "#000000",
                                     safe=youtube.SAFE_VERTICAL, style=style if (style != "words" or groups) else "clean",
-                                    accent=brand.get("accent") or "#ffd400")
+                                    accent=brand.get("accent") or "#ffd400", avoid=avoid)
 
     async def framed(at: float, length: float, out: Path, size: tuple[int, int], name: str) -> float:
         """Cut, framed and captioned in one encode; without captions if this ffmpeg can't draw them."""
         length = min(length, youtube.SHORT_MAX, max(1.0, length_of_final - at))
-        vf = caption_vf(at, length, size, name)
+        face = await face_at(at, length)
+        centre = faces.crop_centre(face, src_size, size) if fit == "crop" else (0.5, 0.5)
+        box = faces.through_crop(face, src_size, size, *centre) if fit == "crop" else None
+        vf = caption_vf(at, length, size, name, (box[1], box[1] + box[3]) if box else None)
         try:
-            return await asyncio.to_thread(youtube.short, final, at, length, out, fit, size, vf)
+            return await asyncio.to_thread(youtube.short, final, at, length, out, fit, size, vf, centre)
         except RuntimeError:
             if not vf:
                 raise
-            return await asyncio.to_thread(youtube.short, final, at, length, out, fit, size)
+            return await asyncio.to_thread(youtube.short, final, at, length, out, fit, size, None, centre)
 
     async def make_short(at: float, length: float, name: str, label: str, first: str = "", sentence: str = "") -> float:
         out = d / f"{name}.mp4"
@@ -2419,12 +2435,13 @@ async def run_youtube_edit(ctx: Ctx, f: dict) -> None:
             await framed(at, got, feed, youtube.FEED, f"{name}_feed")
             ctx.output(f"{label} · Instagram feed 4:5", url(feed))
             fr = await asyncio.to_thread(youtube.best_frame, final, at, at + got)
+            cover_face = (await asyncio.to_thread(faces.detect, fr) or [None])[0] if fr is not None else None
             if fr is not None:
                 cv = d / f"{name}_cover.jpg"
                 title = (f.get("thumb_title") or "").strip() or first
                 font = voice.caption_font(title, Path(finishing.font_path()), lang)[0] if title else None
                 await asyncio.to_thread(youtube.cover, fr, title, cv, str(font) if font else None,
-                                        brand.get("accent") or "#ffd400")
+                                        brand.get("accent") or "#ffd400", cover_face[:4] if cover_face else None)
                 ctx.output(f"{label} · Reels cover", url(cv))
         clips.append({"start": at, "end": at + got, "first": first, "sentence": sentence or first})
         return got
@@ -2452,7 +2469,7 @@ async def run_youtube_edit(ctx: Ctx, f: dict) -> None:
 
     if clips and on("post_text"):
         s = ctx.step("Post text for TikTok and Instagram")
-        tags = youtube.keywords(said)
+        tags = youtube.keywords(said, names=[t for t in (hot if said else []) if t])
         txt = d / "post_text.txt"
         txt.write_text(youtube.post_text(clips, tags), encoding="utf-8")
         ctx.output("Post text (caption and hashtags for each clip)", url(txt))
@@ -3283,6 +3300,7 @@ RECIPES = {
             {"id": "level", "type": "checkbox", "label": "Level the sound for YouTube (-14 LUFS)", "default": True},
             {"id": "captions", "type": "checkbox", "label": "Captions from the speech (on this computer)", "default": True},
             {"id": "cap_lang", "type": "select", "label": "Spoken language", "options": list(YT_LANGS)},
+            {"id": "hotwords", "type": "text", "label": "Words to spell right (names, products; optional)", "placeholder": "Hollow Pine, 아우름, Reels"},
             {"id": "burn", "type": "checkbox", "label": "Also burn the captions into the video"},
             {"id": "chapters", "type": "checkbox", "label": "Chapters for the description", "default": True},
             {"id": "thumbnails", "type": "checkbox", "label": "Thumbnail candidates", "default": True},
@@ -3300,7 +3318,7 @@ RECIPES = {
             {"id": "video", "title": "Video", "hint": "A recording up to about 30 minutes works best on a laptop.", "fields": ["video"]},
             {"id": "edit", "title": "Edit", "hint": "Silences are cut with a short breath kept on each side.", "fields": ["cut_silence", "gap", "fillers", "zoom_cuts", "level"]},
             {"id": "text", "title": "Captions and chapters", "hint": "Speech recognition runs on this computer (Whisper): free, nothing is uploaded.",
-             "fields": ["captions", "cap_lang", "burn", "chapters"]},
+             "fields": ["captions", "cap_lang", "hotwords", "burn", "chapters"]},
             {"id": "pack", "title": "Thumbnails, Shorts, TikTok and Instagram", "hint": "Thumbnails: sharp, well-lit frames from the start, middle and end. Vertical clips: the liveliest moments, starting and ending on a sentence; one file works for Shorts, TikTok and Reels.",
              "fields": ["thumbnails", "thumb_title", "suggest_shorts", "short_start", "short_length", "short_fit",
                         "social_captions", "caption_style", "insta", "post_text"]},

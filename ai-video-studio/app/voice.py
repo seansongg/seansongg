@@ -181,7 +181,7 @@ CAPTION_STYLES = ("clean", "box", "words")
 
 def caption_filter(cs: list, ass: Path, size: tuple[int, int], font: Path | None, ink: str = "#ffffff",
                    box: str = "#000000", safe: tuple[float, float, float] | None = None, style: str = "clean",
-                   accent: str = "#ffd400") -> str:
+                   accent: str = "#ffd400", avoid: tuple[float, float] | None = None) -> str:
     """The subtitle file for these captions and the ffmpeg filter that draws it, so a clip can be cut, framed and
     captioned in one encode (a vertical clip used to be encoded twice).
 
@@ -200,8 +200,22 @@ def caption_filter(cs: list, ass: Path, size: tuple[int, int], font: Path | None
     if style == "box":
         ink = "#000000" if _light(box) else "#ffffff"
         border, outline, back = 3, max(6, fs // 4), _ass_colour(box)
-    if style == "words" and cs and isinstance(cs[0][2], list):
+    by_word = style == "words" and cs and isinstance(cs[0][2], list)
+    if by_word:
         fs, bold, outline, shadow = round(fs * 1.3), -1, max(4, fs // 8), 2
+    align = 2
+    if avoid:
+        # avoid: the face's top and bottom as shares of the frame. Captions over it sat across a speaker's mouth
+        # (2026-12-10): below the chin when there is room above the apps' bottom band, else above the head
+        block, pad, floor = fs * 2.6 / h, 0.02, 1 - (safe[0] if safe else 0.08)
+        top, bottom = avoid
+        bottom += (bottom - top) * 0.15             # the detector's box ends above the chin: captions sat on it
+        if not (floor - block > bottom + pad or floor < top - pad):        # the usual place overlaps the face
+            if bottom + pad + block <= floor:
+                margin = round(h * (1 - (bottom + pad + block)))
+            elif top - pad - block >= 0.1:
+                align, margin = 8, round(h * (top - pad - block))
+    if by_word:
         events = []
         for a, b, words in cs:
             for k, (ws, we, _) in enumerate(words):
@@ -220,7 +234,7 @@ PlayResY: {h}
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, Bold, Alignment, MarginL, MarginR, MarginV, BorderStyle, Outline, Shadow
-Style: {name},{family},{fs},{_ass_colour(ink)},{_ass_colour(box) if style != "box" else back},{back},{bold},2,{side_l},{side_r},{margin},{border},{outline},{shadow}
+Style: {name},{family},{fs},{_ass_colour(ink)},{_ass_colour(box) if style != "box" else back},{back},{bold},{align},{side_l},{side_r},{margin},{border},{outline},{shadow}
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text

@@ -1345,7 +1345,7 @@ def test_a_youtube_edit_cuts_silences_and_packages_the_video_locally(client, tmp
             {"start": 20.5, "end": 25.5, "text": "Then pour the coffee in slow circles.", "words": w(20.5, "Then pour the coffee in slow circles.")},
             {"start": 30.5, "end": 35.5, "text": "Wait four minutes and press down.", "words": w(30.5, "Wait four minutes and press down.")}]
     monkeypatch.setattr(youtube, "can_transcribe", lambda: True)
-    monkeypatch.setattr(youtube, "transcribe", lambda video, lang=None, model=None: said)
+    monkeypatch.setattr(youtube, "transcribe", lambda video, lang=None, model=None, hotwords=None: said)
     a = assets.register(_talk_video(tmp_path / "talk.mp4", 60))
     f = {"video": a["id"], "cut_silence": True, "gap": "Natural (0.7 s)", "level": True, "captions": True,
          "chapters": True, "thumbnails": True, "thumb_title": "Slow coffee", "short_start": "0:02", "short_length": "15",

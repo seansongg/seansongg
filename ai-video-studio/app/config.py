@@ -16,6 +16,7 @@ for d in (INPUTS, OUTPUTS):
 
 BRAND = {
     "name": os.getenv("STUDIO_BRAND_NAME", "Aurum"),
+    "name_ko": os.getenv("STUDIO_BRAND_NAME_KO", "아우름"),      # how it is said in Korean (speech recognition hears it)
     "tagline": os.getenv("STUDIO_BRAND_TAGLINE", "Creative AI studio"),
     "primary": os.getenv("STUDIO_BRAND_PRIMARY", "#ededf0"),
     "accent": os.getenv("STUDIO_BRAND_ACCENT", "#8f7bff"),

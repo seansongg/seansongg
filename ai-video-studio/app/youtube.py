@@ -177,7 +177,7 @@ def can_transcribe() -> bool:
         return False
 
 
-def transcribe(video: Path, lang: str | None = None, model: str | None = None) -> list[dict]:
+def transcribe(video: Path, lang: str | None = None, model: str | None = None, hotwords: list[str] | None = None) -> list[dict]:
     """Speech to text on this computer with Whisper (faster-whisper): [{start, end, text, words}]. The model is
     downloaded once (free); nothing leaves the computer after that."""
     from faster_whisper import WhisperModel
@@ -187,8 +187,11 @@ def transcribe(video: Path, lang: str | None = None, model: str | None = None) -
     # the sound read by ffmpeg, not by faster-whisper's own reader: its PyAV call broke with a newer PyAV
     # condition_on_previous_text off: with it on, a video whose sentences come round again lost its first 30 s of
     # captions (the window was thrown away as a repetition) (2026-12-10)
+    # hotwords: names the speech should be heard as (the studio, the brand, products); "아우름" came out as
+    # "아우룽" and "아우룸" in one recording without them, right both times with them (2026-12-10)
+    hot = " ".join(dict.fromkeys(w.strip() for w in hotwords or [] if w and w.strip())) or None
     segs, _ = m.transcribe(_pcm(video), language=lang or None, vad_filter=True, word_timestamps=True,
-                           condition_on_previous_text=False)
+                           condition_on_previous_text=False, hotwords=hot)
     return [{"start": s.start, "end": s.end, "text": s.text.strip(),
              "words": [(w.start, w.end, w.word) for w in (s.words or [])]} for s in segs]
 
@@ -285,7 +288,7 @@ def _title_at(a: float, b: float, segs: list[dict] | None) -> str:
         return ""
     words = [w for s in segs for w in (s.get("words") or [])]
     if words:
-        starts = [i for i, w in enumerate(words) if (i == 0 or re.search(r"[.?!。？！]\s*$", words[i - 1][2]))
+        starts = [i for i, w in enumerate(words) if (i == 0 or _ends(words[i - 1][2]))
                   and not re.match(r"\s*[a-z]", w[2])]          # "this method." after a cut is a sentence's tail
         i = next((i for i in starts if a - 0.5 <= words[i][0] < b), None)
         if i is None:
@@ -293,7 +296,7 @@ def _title_at(a: float, b: float, segs: list[dict] | None) -> str:
         sent = []
         for ws, we, w in words[i:]:
             sent.append(w.strip())
-            if re.search(r"[.?!。？！]\s*$", w) or len(sent) >= 7:
+            if _ends(w) or len(sent) >= 7:
                 break
         text = " ".join(sent)
     else:
@@ -345,15 +348,34 @@ def frame_score(fr: np.ndarray) -> float:
     return sharp * 0.5 + exposure * 0.3 + colour * 0.2 - clipped * 0.5
 
 
-def thumb_frames(video: Path, count: int = 3) -> list[tuple[float, np.ndarray]]:
-    """The best frame from each part of the video (start, middle, end thirds), so the candidates differ."""
+def face_score(fr: np.ndarray) -> tuple[float, tuple | None]:
+    """frame_score, raised for a clear face (a person's video is sold by their face), the sharpness judged on the face
+    itself: a frame with a hand blurred across it was picked for being sharp elsewhere. Returns (score, face)."""
+    import cv2
+    from . import faces
+    base = frame_score(fr)
+    f = faces.detect(fr)
+    if not f:
+        return base, None
+    x, y, w, h, _ = f[0]
+    H, W = fr.shape[:2]
+    crop = fr[int(y * H): int((y + h) * H), int(x * W): int((x + w) * W)]
+    sharp = min(1.0, cv2.Laplacian(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY), cv2.CV_64F).var() / 150) if crop.size else 0.0
+    return base + 0.3 + min(0.2, w * h) + 0.4 * sharp - 0.25, f[0][:4]
+
+
+def thumb_frames(video: Path, count: int = 3, with_face: bool = False) -> list:
+    """The best frame from each part of the video (start, middle, end thirds), so the candidates differ. with_face:
+    (time, frame, face) with the face box, for framing the thumbnail around it."""
     total = seconds(video)
-    frames = [(t, fr) for t, fr in _frames(video, total) if 0.03 * total < t < 0.97 * total]
+    frames = [(t, fr) for t, fr in _frames(video, total, 60) if 0.03 * total < t < 0.97 * total]
     out = []
     for k in range(count):
         part = [x for x in frames if k * total / count <= x[0] < (k + 1) * total / count]
         if part:
-            out.append(max(part, key=lambda x: frame_score(x[1])))
+            scored = [(face_score(fr), t, fr) for t, fr in part]
+            (sc, face), t, fr = max(scored, key=lambda x: x[0][0])
+            out.append((t, fr, face) if with_face else (t, fr))
     return out
 
 
@@ -372,16 +394,32 @@ def best_frame(video: Path, a: float, b: float, n: int = 24) -> np.ndarray | Non
     return best
 
 
-def thumbnail(fr: np.ndarray, title: str, out: Path, font: str | None = None, accent: str = "#ffd400") -> None:
+def thumbnail(fr: np.ndarray, title: str, out: Path, font: str | None = None, accent: str = "#ffd400",
+              face: tuple | None = None) -> None:
     """A 1280x720 thumbnail: the frame filling the picture, a dark fade at the bottom, the title big in two lines
     at most. No title: just the frame."""
     import cv2
     from PIL import Image, ImageDraw, ImageFont
     im = Image.fromarray(cv2.cvtColor(fr, cv2.COLOR_BGR2RGB))
     w, h = THUMB
+    from PIL import ImageFilter
+    from . import faces
+    src = (im.width, im.height)
     sc = max(w / im.width, h / im.height)
-    im = im.resize((round(im.width * sc), round(im.height * sc)), Image.LANCZOS)
-    im = im.crop(((im.width - w) // 2, (im.height - h) // 2, (im.width - w) // 2 + w, (im.height - h) // 2 + h))
+    if face and face[3] * im.height * sc > h * 0.62:
+        # the face is taller than a 16:9 crop can hold (a vertical selfie): the whole picture on a blurred fill of
+        # itself, the way YouTube shows vertical videos; a crop cut the head off (2026-12-10)
+        bg = im.resize((round(im.width * sc), round(im.height * sc))).crop((0, 0, w, h)).filter(ImageFilter.GaussianBlur(40))
+        fg = im.resize((round(im.width * h / im.height), h), Image.LANCZOS)
+        bg.paste(fg, ((w - fg.width) // 2, 0))
+        im = bg.point(lambda v: v)        # keep as RGB
+    else:
+        im = im.resize((round(im.width * sc), round(im.height * sc)), Image.LANCZOS)
+        # around the face when there is one, eyes about a third of the way down
+        cx, cy = faces.crop_centre(face, src, (w, h))
+        x0 = int(min(max(cx * im.width - w / 2, 0), im.width - w))
+        y0 = int(min(max(cy * im.height - h / 2, 0), im.height - h))
+        im = im.crop((x0, y0, x0 + w, y0 + h))
     title = (title or "").strip()
     if title:
         fade = Image.new("L", (1, h))
@@ -433,7 +471,7 @@ REELS_GRID = (1080, 1350)    # the part of a Reels cover the profile grid shows
 
 
 def short(video: Path, start: float, length: float, out: Path, fit: str = "crop", size: tuple[int, int] = SHORT,
-          then: str | None = None) -> float:
+          then: str | None = None, centre: tuple[float, float] = (0.5, 0.5)) -> float:
     """A vertical piece of the video (1080x1920, or 1080x1350 for the Instagram feed), at most a minute: cropped
     to the middle (a person talking to the camera) or the whole picture on a blurred fill. Returns its length."""
     total = seconds(video)
@@ -441,7 +479,10 @@ def short(video: Path, start: float, length: float, out: Path, fit: str = "crop"
     length = max(1.0, min(length, SHORT_MAX, total - start))
     w, h = size
     if fit == "crop":
-        vf = f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1"
+        # centre: where in the source the crop is centred (the person's face, see faces.crop_centre)
+        cx, cy = centre
+        vf = (f"scale={w}:{h}:force_original_aspect_ratio=increase,"
+              f"crop={w}:{h}:x='max(0,min(iw-{w},iw*{cx:.4f}-{w}/2))':y='max(0,min(ih-{h},ih*{cy:.4f}-{h}/2))',setsar=1")
     else:
         vf = (f"split=2[bg][fg];[bg]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},gblur=sigma=40,"
               f"eq=brightness=-0.08[bgb];[fg]scale={w}:{h}:force_original_aspect_ratio=decrease[fgs];"
@@ -473,6 +514,16 @@ def _energy(video: Path, hop: float = 0.5) -> np.ndarray:
     return np.sqrt((x ** 2).mean(1))
 
 
+# a bare 다 or 까 isn't enough: "때마다" (each time) and "하니까" (because) run on into the same sentence
+END = re.compile(r"[.?!。？！]\s*$|[가-힣](?:요|죠|(?:습니|니|었|았|였|했|한|된|있|없|는|이)다)\s*$")
+
+
+def _ends(word: str) -> bool:
+    """Does a sentence end on this word? Whisper often leaves the periods out of Korean, so "시작했어요" or
+    "막아요" ends one too; without that a clip's caption ran on for three sentences (2026-12-10)."""
+    return bool(END.search(word))
+
+
 def _sentences(segs: list[dict] | None) -> list[tuple[float, float, str]]:
     """Sentences with their times, from the words (or the segments when there are no word times)."""
     out = []
@@ -484,7 +535,7 @@ def _sentences(segs: list[dict] | None) -> list[tuple[float, float, str]]:
         cur = []
         for w in words:
             cur.append(w)
-            if re.search(r"[.?!。？！]\s*$", w[2]):
+            if _ends(w[2]):
                 out.append((cur[0][0], cur[-1][1], "".join(x[2] for x in cur).strip()))
                 cur = []
         if cur:
@@ -521,6 +572,8 @@ def highlights(video: Path, segs: list[dict] | None, length: float = 30.0, count
         marks = sum(x[2].count("?") + x[2].count("!") for x in inside)
         score = 0.35 * lively + 0.25 * peaks + 0.3 * min(1.0, said) + 0.1 * min(1.0, marks / 2)
         cands.append((score, float(t0), float(t1), lively, said, marks))
+    # "lively" against this video's own range: an excited stretch was 1.2x the median loudness, under a fixed bar
+    loud_bar = float(np.percentile([c[3] for c in cands], 75)) if cands else 1.0
     picks = []
     for score, t0, t1, lively, said, marks in sorted(cands, reverse=True):
         if len(picks) >= count:
@@ -532,7 +585,7 @@ def highlights(video: Path, segs: list[dict] | None, length: float = 30.0, count
         b = min(ends, key=lambda x: abs(x - (a + length))) if ends else min(total, a + length)
         if any(a < p["end"] and b > p["start"] for p in picks):
             continue
-        why = [w for w, on in (("lively voice", lively > 0.6), ("a lot said", said > 0.7),
+        why = [w for w, on in (("lively voice", lively >= loud_bar and lively > 0.5), ("a lot said", said > 0.7),
                                ("a question or exclamation", marks > 0)) if on] or ["the strongest stretch left"]
         first = next((x[2] for x in opens if x[0] >= a - 0.05), "")
         picks.append({"start": round(float(a), 2), "end": round(float(b), 2), "score": round(float(score), 3), "why": why,
@@ -543,7 +596,8 @@ def highlights(video: Path, segs: list[dict] | None, length: float = 30.0, count
 
 # ---------------------------------------------------------------- Reels cover and post text
 
-def cover(fr: np.ndarray, title: str, out: Path, font: str | None = None, accent: str = "#ffd400") -> None:
+def cover(fr: np.ndarray, title: str, out: Path, font: str | None = None, accent: str = "#ffd400",
+          face: tuple | None = None) -> None:
     """A 1080x1920 Reels cover: the frame filling it, the title inside the middle 4:5 that the profile grid shows,
     in its lower half, so the grid's crop never cuts it."""
     import cv2
@@ -551,8 +605,13 @@ def cover(fr: np.ndarray, title: str, out: Path, font: str | None = None, accent
     im = Image.fromarray(cv2.cvtColor(fr, cv2.COLOR_BGR2RGB))
     w, h = SHORT
     sc = max(w / im.width, h / im.height)
+    src = (im.width, im.height)
     im = im.resize((round(im.width * sc), round(im.height * sc)), Image.LANCZOS)
-    im = im.crop(((im.width - w) // 2, (im.height - h) // 2, (im.width - w) // 2 + w, (im.height - h) // 2 + h))
+    from . import faces
+    cx, cy = faces.crop_centre(face, src, (w, h))
+    x0 = int(min(max(cx * im.width - w / 2, 0), im.width - w))
+    y0 = int(min(max(cy * im.height - h / 2, 0), im.height - h))
+    im = im.crop((x0, y0, x0 + w, y0 + h))
     title = (title or "").strip()
     if title:
         top = (h - REELS_GRID[1]) // 2
@@ -583,18 +642,30 @@ most much many one two get got make made like okay ok well also only even still 
 today everyone everybody channel video videos thing things people time going want know think right back next see
 look little lot something nothing anything everything guys hello welcome thanks thank""".split())
 KO_TAIL = re.compile(r"(으로|에서|에게|까지|부터|처럼|하고|이랑|은|는|이|가|을|를|에|의|도|로|와|과|만|요)$")
+# a Korean word that still ends like a verb or an adverb after its particle is off is no hashtag ("넣으면", "만들어줘")
+KO_VERBISH = re.compile(r"(면|고|서|게|며|지|니|는데|은데|던|했|해|하|된|되|줘|워|어|아|죠|다|네|까|히|요)$")
+KO_STOP = set("계속 다음 그냥 진짜 정말 이제 오늘 여기 거기 저기 우리 제가 저는 이거 그거 근데 그리고 그래서 요즘 처음 제일 "
+              "한번 이번 많이 너무 아주 같이 다시 모두 여러분 하나 정도 경우 때문 제대로 바로 항상 벌써 아직 이렇게 그렇게".split())
+KO_IS = re.compile(r"(이에요|예요|입니다|이에|이죠|이야|이다)$")      # "아우름이에요" is about 아우름
 
 
-def keywords(segs: list[dict] | None, n: int = 5) -> list[str]:
-    """The words said most often, for hashtags: no stop words, Korean particles taken off. Free, no AI."""
+def keywords(segs: list[dict] | None, n: int = 5, names: list[str] | None = None) -> list[str]:
+    """The words said most often, for hashtags: no stop words, Korean particles taken off; names (the brand, the
+    products) first when they were said. Free, no AI."""
     counts: dict[str, int] = {}
     for s in segs or []:
         for tok in re.findall(r"[\w']+", s["text"].lower()):
-            tok = KO_TAIL.sub("", tok) if re.search(r"[가-힣]", tok) else tok.strip("'")
-            if len(tok) < (2 if re.search(r"[가-힣]", tok) else 4) or tok in STOP or tok.isdigit():
+            ko = bool(re.search(r"[가-힣]", tok))
+            if ko and tok in KO_STOP:
+                continue
+            tok = KO_TAIL.sub("", KO_IS.sub("", tok)) if ko else tok.strip("'")
+            if len(tok) < (2 if ko else 4) or tok in STOP or tok in KO_STOP or tok.isdigit() or (ko and KO_VERBISH.search(tok)):
                 continue
             counts[tok] = counts.get(tok, 0) + 1
-    return [w for w, c in sorted(counts.items(), key=lambda x: (-x[1], x[0])) if c >= 2][:n]
+    said = " ".join(s["text"] for s in segs or []).lower()
+    first = [x.replace(" ", "") for x in dict.fromkeys((nm or "").strip() for nm in names or []) if x and x.lower() in said]
+    rest = [w for w, c in sorted(counts.items(), key=lambda x: (-x[1], x[0])) if c >= 2 and w not in {f.lower() for f in first}]
+    return (first + rest)[:n]
 
 
 def post_text(clips: list[dict], tags: list[str]) -> str:
