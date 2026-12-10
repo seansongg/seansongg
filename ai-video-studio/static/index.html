@@ -481,6 +481,21 @@
   <section class="spend panel" aria-labelledby="spendTitle">
     <div class="mon-head"><h2 id="spendTitle">Spend</h2><span class="sub" id="spendNote"></span></div>
     <div class="kpis" id="kpis"></div>
+    <div class="budget" id="budget">
+      <h3>Budget this month <span class="sub" id="bgMonth"></span></h3>
+      <p class="err" id="bgWarn" hidden></p>
+      <div class="bars" id="bgLines"></div>
+      <details class="bg-set"><summary class="linkbtn">Set budgets</summary>
+        <p class="sub">Monthly limits in US dollars; 0 means none. A paid job that would go over is stopped before anything is sent. Admins only when sign-in is on.</p>
+        <div class="row three">
+          <label>Whole studio<input type="number" id="bgTotal" min="0" step="10"></label>
+          <label>Each project<input type="number" id="bgProject" min="0" step="10"></label>
+          <label>Each person<input type="number" id="bgPerson" min="0" step="10"></label>
+        </div>
+        <label>Projects with their own limit <small>(one per line: CODE = 200)</small><textarea id="bgProjects" rows="2" placeholder="SPRING-26 = 500"></textarea></label>
+        <span class="inline gap"><button type="button" class="btn" id="bgSave">Save budgets</button><span class="sub" id="bgMsg"></span></span>
+      </details>
+    </div>
     <div class="spend-grid">
       <div><h3>By model</h3><div class="bars" id="byModel"></div></div>
       <div><h3>By project</h3><div class="bars" id="byProject"></div></div>

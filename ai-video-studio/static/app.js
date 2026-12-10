@@ -220,7 +220,38 @@ async function spend() {
     bars($('byModel'), d.by_model); bars($('byProject'), d.by_project); bars($('byMonth'), d.by_month);
     $('spendNote').textContent = 'From this studio’s usage log';
   } catch { /* panel stays as it was */ }
+  budgetPanel();
 }
+/* ---------- monthly budgets: the studio, each project, each person ---------- */
+const bgName = l => l.kind === 'studio' ? tr('The studio') : l.kind === 'project' ? tr('Project') + ' ' + l.name.replace(/^Project /, '') : l.name;
+async function budgetPanel() {
+  let b; try { b = await api('/api/budget'); } catch { return; }
+  const s = b.settings;
+  $('bgMonth').textContent = b.month;
+  $('bgLines').innerHTML = b.lines.length ? b.lines.map(l => `<div class="bar-row bg-${l.state}"><span class="bl">${esc(bgName(l))}</span>
+    <span class="bt"><i style="width:${Math.min(100, l.share * 100).toFixed(1)}%"></i></span><span class="bv">${money(l.used)} / ${money(l.limit)}</span></div>`).join('')
+    : `<p class="sub">${esc(tr('No budgets set.'))}</p>`;
+  const w = b.warnings;
+  $('bgWarn').hidden = !w.length;
+  $('bgWarn').textContent = w.map(l => `${bgName(l)}: ${Math.round(l.share * 100)}% ${tr(l.state === 'over' ? 'used: paid jobs are stopped' : 'of the budget used')}`).join(' · ');
+  if (document.activeElement?.closest?.('.bg-set')) return;            // don't overwrite what someone is typing
+  $('bgTotal').value = s.monthly_usd || 0; $('bgProject').value = s.project_usd || 0; $('bgPerson').value = s.person_usd || 0;
+  $('bgProjects').value = Object.entries(s.projects || {}).map(([k, v]) => `${k} = ${v}`).join('\n');
+  const admin = S.me?.mode !== 'header' || (S.me?.user?.roles || []).includes('admin');
+  for (const id of ['bgTotal', 'bgProject', 'bgPerson', 'bgProjects', 'bgSave']) $(id).disabled = !admin;
+  $('bgMsg').textContent = admin ? '' : tr('Only an admin can change budgets.');
+}
+$('bgSave').onclick = async () => {
+  const projects = {};
+  for (const line of $('bgProjects').value.split('\n')) {
+    const m = line.match(/^\s*([^=]+?)\s*=\s*([\d.]+)\s*$/); if (m) projects[m[1]] = Number(m[2]);
+  }
+  try {
+    await api('/api/budget', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+      monthly_usd: Number($('bgTotal').value) || 0, project_usd: Number($('bgProject').value) || 0, person_usd: Number($('bgPerson').value) || 0, projects }) });
+    $('bgMsg').textContent = tr('Saved.'); $('bgSave').blur(); budgetPanel();
+  } catch (x) { $('bgMsg').textContent = x.message; }
+};
 
 /* ---------- uploads ---------- */
 async function uploadFile(file) {

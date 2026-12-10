@@ -25,7 +25,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import approvals, assets, boards, canvas, timeline, direction, structure, voices, motion_stats, reframe, router, voice, checks, finishing, lessons, listing, media, metrics, mixing, products, recipes, regions, store, worker
-from . import review as picreview, translate, auth, egress
+from . import review as picreview, translate, auth, budget, egress
 from .config import BRAND, DATA, INPUTS, MEASURED_CREDITS, OUTPUTS, ROOT, RUNWAY, TASKS
 from .providers import PROVIDERS, pick
 
@@ -1934,6 +1934,28 @@ def put_policy(req: PolicyReq, request: Request):
     return egress.set_policy(req.model_dump(exclude_none=True), (u or {}).get("email", ""))
 
 
+@app.get("/api/budget")
+def get_budget():
+    """This month's spending against the studio's, each project's and each person's limit."""
+    return budget.status()
+
+
+class BudgetReq(BaseModel):
+    monthly_usd: float | None = Field(None, ge=0, le=1_000_000)
+    project_usd: float | None = Field(None, ge=0, le=1_000_000)
+    person_usd: float | None = Field(None, ge=0, le=1_000_000)
+    warn_at: float | None = Field(None, ge=0.1, le=1)
+    projects: dict[str, float] | None = None
+
+
+@app.put("/api/budget")
+def put_budget(req: BudgetReq, request: Request):
+    auth.require(request, "admin")
+    u = getattr(request.state, "user", None)
+    budget.save(req.model_dump(exclude_none=True), (u or {}).get("email", ""))
+    return budget.status()
+
+
 @app.get("/api/health")
 def health():
     """For the server's monitoring: is the studio up, and does this machine have what it needs."""
@@ -2807,7 +2829,11 @@ class TranslateReq(BaseModel):
 @app.post("/api/runs/{rid}/social/translate")
 async def run_social_translate(rid: str, req: TranslateReq):
     """Suggested words in other languages from Claude (about $0.05, asked first on the page). Nothing is saved."""
-    _run_or_404(rid)
+    run0 = _run_or_404(rid)
+    try:
+        budget.check(translate.USD_PER_TRANSLATION, run0.get("project_code") or "")
+    except budget.OverBudget as e:
+        raise HTTPException(400, str(e))
     try:
         out = await asyncio.to_thread(recipes.social_translate, rid, req.langs)
     except RuntimeError as e:

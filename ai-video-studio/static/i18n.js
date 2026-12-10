@@ -655,6 +655,21 @@
     "on": "켬",
     "off": "끔",
     "Rules changed": "규칙 변경",
+    "Budget this month": "이번 달 예산",
+    "Monthly limits in US dollars; 0 means none. A paid job that would go over is stopped before anything is sent. Admins only when sign-in is on.": "월 한도(달러). 0이면 한도 없음. 한도를 넘길 유료 작업은 아무것도 보내기 전에 멈춰요. 로그인을 켜면 관리자만 바꿀 수 있어요.",
+    "Whole studio": "스튜디오 전체",
+    "Each project": "프로젝트별",
+    "Each person": "사람별",
+    "Projects with their own limit": "따로 한도를 둔 프로젝트",
+    "(one per line: CODE = 200)": "(한 줄에 하나: 코드 = 200)",
+    "Save budgets": "예산 저장",
+    "Set budgets": "예산 설정",
+    "The studio": "스튜디오 전체",
+    "No budgets set.": "설정된 예산이 없어요.",
+    "used: paid jobs are stopped": "사용: 유료 작업이 멈춰요",
+    "of the budget used": "사용",
+    "Only an admin can change budgets.": "예산은 관리자만 바꿀 수 있어요.",
+    "Saved.": "저장했어요.",
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',
   };
@@ -669,6 +684,7 @@
     return x;
   }).join('; ');
   const PATTERNS = [
+    [/^(.+) has \$([\d.]+) of its \$([\d.]+) monthly budget used; this would add about \$([\d.]+)\. Nothing was sent\. An admin can raise the budget under Spend\.$/, (m, a, b, c, d) => `${a === 'The studio' ? '스튜디오 전체' : a.replace(/^Project /, '프로젝트 ')}의 월 예산 $${c} 중 $${b}를 썼어요. 이 작업은 약 $${d}가 더 들어서 보내지 않았어요. 관리자가 비용 패널에서 예산을 늘릴 수 있어요.`],
     [/^(.+) shows a person's face, and the studio's rules keep faces from being sent to outside AI services\. An admin can change this under Data sent out\.$/, (m, a) => `${a}에 사람 얼굴이 있어요. 규칙상 얼굴이 있는 파일은 외부 AI로 보내지 않아요. 관리자가 '외부로 보낸 데이터'에서 바꿀 수 있어요.`],
     [/^The brand font has no (\w+) letters; the words use (.*)\.$/, (m, a, b) => `브랜드 폰트에 ${KO[a] || a} 글자가 없어서 문구는 ${b} 폰트를 써요.`],
     [/^The claim check reads English: have someone who reads (.+) check this version before it runs\.$/, (m, a) => `표현 검사는 영어만 읽어요: 이 버전은 ${KO[a] || a}를 아는 사람이 게재 전에 확인해 주세요.`],

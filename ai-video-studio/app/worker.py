@@ -11,7 +11,7 @@ from pathlib import Path
 
 import httpx
 
-from . import assets, egress, finishing, media, mixing, regions, store
+from . import assets, budget, egress, finishing, media, mixing, regions, store
 from .config import OUTPUTS, POLL_SECONDS, RUNWAY
 from .providers import PROVIDERS
 from .providers.image_edit import IMAGE_TASKS, output_suffix
@@ -33,6 +33,8 @@ async def submit(job: dict) -> None:
     err = ""
     try:
         store.update_job(job["id"], status="running", progress=0)
+        if outside:
+            budget.check_job(job)                # over a monthly limit: stopped before anything is sent
         tid = await prov.submit(job)
         store.update_job(job["id"], provider_task_id=tid)
     except Exception as e:  # noqa: BLE001 - surface any vendor error on the job card

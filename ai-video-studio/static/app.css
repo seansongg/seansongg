@@ -903,3 +903,9 @@ body[data-mode=timeline] .monitor,body[data-mode=timeline] .runs,body[data-mode=
 .me-line{margin:6px 0 0;font-size:12px}
 .eg-rules label.inline{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:10px;text-align:left}
 .eg-rules label.inline input{width:auto;margin:0}
+.budget{margin:8px 0 18px}
+.budget h3{margin:0 0 8px}
+.bar-row.bg-near .bt i{background:#d99a1e}
+.bar-row.bg-over .bt i{background:#e5534b}
+.bg-set{margin-top:8px}
+.bg-set summary{cursor:pointer;list-style:none}

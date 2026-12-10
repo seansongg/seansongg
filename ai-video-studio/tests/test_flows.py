@@ -2322,3 +2322,56 @@ def test_with_sign_in_on_only_the_signed_in_and_review_links_get_in(client, phot
         assert client.put("/api/policy", json={"claude": True}, headers=H("boss@co.test")).status_code == 200
     finally:
         client.cookies.clear()
+
+
+def test_a_paid_job_over_a_monthly_budget_is_stopped_before_anything_is_sent(client, tmp_path, monkeypatch):
+    """Budgets for the studio, each project and each person: a paid job that would go past one this month is stopped
+    before it is sent (and logged nowhere outside), the panel warns near a limit, and only admins set them."""
+    import asyncio
+    from app import budget, egress, store, worker
+    from app.providers import PROVIDERS
+    from app.providers.runway import RunwayProvider
+    sent = []
+
+    class Stub(RunwayProvider):
+        async def submit(self, job):
+            sent.append(job["id"])
+            return "task_1"
+    monkeypatch.setitem(PROVIDERS, "stub_rw", Stub())
+    def job(usd, project="BUD-1", who="Min"):
+        return store.create_job(task_type="image_to_video", provider="stub_rw", model="gen4_turbo", params={"prompt": "x"},
+                                inputs={}, est_seconds=5, est_credits=usd * 100, est_usd=usd, project_code=project, user_name=who)
+    try:
+        assert client.put("/api/budget", json={"projects": {"BUD-1": 1.0}, "person_usd": 0}).status_code == 200
+        store.add_usage({"id": "j_old", "provider": "runway", "model": "gen4", "task_type": "image_to_video",
+                         "project_code": "BUD-1", "user_name": "Min", "est_seconds": 5}, 60, 0.6, "succeeded")
+        line = next(l for l in client.get("/api/budget").json()["lines"] if l["name"] == "Project BUD-1")
+        assert line["used"] == 0.6 and line["state"] == "ok"
+        j = job(0.75)                                           # 0.6 + 0.75 > 1.0
+        asyncio.run(worker.submit(j))
+        got = store.get_job(j["id"])
+        assert got["status"] == "failed" and "monthly budget" in got["error"] and j["id"] not in sent
+        ok = job(0.3)                                           # 0.6 + 0.3 fits
+        asyncio.run(worker.submit(ok))
+        assert ok["id"] in sent
+        other = job(5.0, project="OTHER")                       # another project has no limit
+        asyncio.run(worker.submit(other))
+        assert other["id"] in sent
+        # near the limit: the running 0.3 job counts, so 0.9 of 1.0 is used
+        line = next(l for l in client.get("/api/budget").json()["lines"] if l["name"] == "Project BUD-1")
+        assert line["state"] == "near" and client.get("/api/budget").json()["warnings"]
+        # a person's limit
+        client.put("/api/budget", json={"person_usd": 0.5, "projects": {}})
+        p = job(0.6, project="X2", who="Ari")
+        asyncio.run(worker.submit(p))
+        assert "Ari has" in store.get_job(p["id"])["error"]
+        # admins only, with sign-in on
+        monkeypatch.setenv("STUDIO_AUTH", "header")
+        monkeypatch.setenv("STUDIO_ADMINS", "boss@co.test")
+        assert client.put("/api/budget", json={"monthly_usd": 1}, headers={"X-Forwarded-Email": "min@co.test"}).status_code == 403
+        assert client.put("/api/budget", json={"monthly_usd": 0}, headers={"X-Forwarded-Email": "boss@co.test"}).status_code == 200
+    finally:
+        monkeypatch.delenv("STUDIO_AUTH", raising=False)
+        client.put("/api/budget", json={"monthly_usd": 0, "project_usd": 0, "person_usd": 0, "projects": {}})
+        for jid in [x for x in sent]:
+            store.update_job(jid, status="failed")

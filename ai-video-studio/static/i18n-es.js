@@ -3,6 +3,21 @@
    English. To add another language, copy this file. */
 (() => {
   const ES = {
+    "Budget this month": "Presupuesto de este mes",
+    "Monthly limits in US dollars; 0 means none. A paid job that would go over is stopped before anything is sent. Admins only when sign-in is on.": "Límites mensuales en dólares; 0 significa sin límite. Un trabajo de pago que lo superaría se detiene antes de enviar nada. Solo administradores cuando el inicio de sesión está activado.",
+    "Whole studio": "Todo el estudio",
+    "Each project": "Cada proyecto",
+    "Each person": "Cada persona",
+    "Projects with their own limit": "Proyectos con su propio límite",
+    "(one per line: CODE = 200)": "(uno por línea: CÓDIGO = 200)",
+    "Save budgets": "Guardar presupuestos",
+    "Set budgets": "Fijar presupuestos",
+    "The studio": "El estudio",
+    "No budgets set.": "No hay presupuestos.",
+    "used: paid jobs are stopped": "usado: los trabajos de pago se detienen",
+    "of the budget used": "del presupuesto usado",
+    "Only an admin can change budgets.": "Solo un administrador puede cambiar los presupuestos.",
+    "Saved.": "Guardado.",
     "Outside AI generation": "Generación con IA externa",
     "Faces may be sent": "Envío de caras",
     "on": "activado",
@@ -1361,6 +1376,7 @@
   const why = { 'lively voice': 'voz con energía', 'a lot said': 'mucho texto', 'a question or exclamation': 'una pregunta o exclamación', 'the strongest stretch left': 'el mejor tramo restante' };
   const kinds = { 'Shorts, TikTok, Reels 9:16': 'Shorts, TikTok, Reels 9:16', 'Instagram feed 4:5': 'feed de Instagram 4:5', 'Reels cover': 'portada de Reels' };
   const PATTERNS = [
+    [/^(.+) has \$([\d.]+) of its \$([\d.]+) monthly budget used; this would add about \$([\d.]+)\. Nothing was sent\. An admin can raise the budget under Spend\.$/, (m, a, b, c, d) => `${a === 'The studio' ? 'El estudio' : a.replace(/^Project /, 'El proyecto ')} ha usado $${b} de su presupuesto mensual de $${c}; esto añadiría unos $${d}. No se envió nada. Un administrador puede subir el presupuesto en Gasto.`],
     [/^(.+) shows a person's face, and the studio's rules keep faces from being sent to outside AI services\. An admin can change this under Data sent out\.$/, (m, a) => `${a} muestra la cara de una persona, y las reglas no permiten enviar caras a servicios de IA externos. Un administrador puede cambiarlo en Datos enviados fuera.`],
     [/^The brand font has no (\w+) letters; the words use (.*)\.$/, (m, a, b) => `La fuente de la marca no tiene letras en ${(ES[a] || a).toLowerCase()}; los textos usan ${b}.`],
     [/^The claim check reads English: have someone who reads (.+) check this version before it runs\.$/, (m, a) => `La revisión de afirmaciones lee inglés: que alguien que lea ${(ES[a] || a).toLowerCase()} revise esta versión antes de publicarla.`],
