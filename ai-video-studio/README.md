@@ -40,7 +40,8 @@ Browser UI (static/)  →  FastAPI (app/main.py)  →  Provider adapters (app/pr
                               │                        ├─ avatar.py     talking person (Runway avatars)
                               │                        ├─ still.py      free camera move on a still
                               │                        └─ mock.py       offline demo, no cost
-                              ├─ recipes.py     templates: each step a job, redo any part
+                              ├─ routes/        the endpoints, one file per feature
+                              ├─ recipes/       templates: each step a job, redo any part (one file per template family)
                               ├─ canvas.py / timeline.py   the board and the editor
                               ├─ approvals.py / auth.py    sign-off, roles, client links
                               ├─ budget.py / egress.py     spend limits, log of data sent out

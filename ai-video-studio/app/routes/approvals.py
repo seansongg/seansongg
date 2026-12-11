@@ -1,0 +1,203 @@
+"""Agency sign-off and the client's review link."""
+import uuid
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+from .. import approvals, recipes, store
+from .. import auth
+from ..config import ROOT
+from .runs import _run_or_404
+
+api = APIRouter()
+
+
+# ---------- agency sign-off ----------
+def _approval_payload(run: dict, for_client: bool = False, request: Request | None = None) -> dict:
+    run = recipes.refresh_guide(run)
+    a = approvals.view(run)
+    if for_client:
+        a = approvals.client_view(a)
+    elif auth.mode() != "off":
+        # the client link goes out from the art director: a maker holding it could sign off in the client's name from
+        # a private window (2026-12-11)
+        u = getattr(request.state, "user", None) if request else None
+        if not (u and "ad" in u["roles"]):
+            a["token"] = None
+    if a.get("token"):
+        a["link_days"] = approvals.link_days()
+    outs = [{"slot": approvals._key(o), "label": o.get("label", approvals._key(o)), "url": o["url"],
+             "video": o["url"].lower().endswith(".mp4"), "before": a["before"].get(approvals._key(o))}
+            for o in run["outputs"] if approvals._key(o) and (o.get("asset") or o.get("job"))]
+    title = (run.get("fields") or {}).get("product_name") or run["recipe"]
+    return {"run": run["id"], "recipe": run["recipe"], "title": title, "project_code": run.get("project_code"),
+            "outputs": outs, "approval": a, "fingerprint": approvals.fingerprint(run)}
+
+
+class ApprovalReq(BaseModel):
+    action: str
+    who: str = Field(max_length=60)
+    role: str = Field(pattern="^(maker|ad|client)$")
+    note: str = Field("", max_length=500)
+
+
+class Pin(BaseModel):
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+
+
+class CommentReq(BaseModel):
+    who: str = Field(max_length=60)
+    role: str = Field("maker", pattern="^(maker|ad|client)$")
+    text: str = Field(max_length=500)
+    slot: str | None = None
+    at: float | None = Field(None, ge=0, le=36000)      # the second in a video
+    pin: Pin | None = None                              # the spot on a picture
+
+
+@api.get("/api/runs/{rid}/approval")
+def approval_get(rid: str, request: Request):
+    run = _run_or_404(rid)
+    approvals.ensure(rid)
+    return _approval_payload(run, request=request)
+
+
+@api.post("/api/runs/{rid}/approval/link")
+def approval_new_link(rid: str, request: Request):
+    """A new client link (art director); the old one stops working."""
+    run = _run_or_404(rid)
+    auth.require(request, "ad")
+    approvals.rotate(rid)
+    return _approval_payload(run, request=request)
+
+
+@api.post("/api/runs/{rid}/approval")
+def approval_act(rid: str, req: ApprovalReq, request: Request):
+    run = _run_or_404(rid)
+    who, role = auth.acting(request, req.who, req.role)
+    try:
+        approvals.act(run, req.action, who, role, req.note)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return _approval_payload(run, request=request)
+
+
+@api.post("/api/runs/{rid}/approval/comments")
+def approval_comment(rid: str, req: CommentReq, request: Request):
+    run = _run_or_404(rid)
+    who, role = auth.acting(request, req.who, req.role)
+    try:
+        approvals.comment(run, who, role, req.text, req.slot, req.at, req.pin.model_dump() if req.pin else None)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return _approval_payload(run, request=request)
+
+
+class ResolveReq(BaseModel):
+    who: str = Field("", max_length=60)
+
+
+@api.post("/api/runs/{rid}/approval/comments/{cid}/resolve")
+def approval_resolve(rid: str, cid: str, req: ResolveReq, request: Request):
+    run = _run_or_404(rid)
+    try:
+        approvals.resolve(run, cid, req.who)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return _approval_payload(run, request=request)
+
+
+def _client_run(token: str) -> dict:
+    rid = approvals.run_for_token(token)
+    if not rid:
+        raise HTTPException(404, "This review link is not valid.")
+    return _run_or_404(rid)
+
+
+@api.get("/review/{token}")
+def client_page(token: str, request: Request):
+    _client_run(token)
+    r = FileResponse(ROOT / "static" / "review.html")
+    # its pictures load without signing in (sign-in on): only while this link is valid
+    https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+    r.set_cookie(auth.COOKIE, token, httponly=True, samesite="lax", path="/files", max_age=7 * 24 * 3600, secure=https)
+    return r
+
+
+@api.get("/api/review/{token}")
+def client_get(token: str):
+    return _approval_payload(_client_run(token), for_client=True)
+
+
+class ClientActReq(BaseModel):
+    action: str = Field(pattern="^(client_approve|request_changes)$")
+    who: str = Field(max_length=60)
+    note: str = Field("", max_length=500)
+    seen: str | None = Field(None, max_length=64)      # the fingerprint of what the page showed
+
+
+@api.post("/api/review/{token}")
+def client_act(token: str, req: ClientActReq, request: Request):
+    run = _client_run(token)
+    # staff signed in can't sign off in the client's name: any maker could, with the link and a typed name (2026-12-11)
+    if auth.mode() != "off" and getattr(request.state, "user", None):
+        raise HTTPException(403, "Signed-in staff can't sign off for the client; the client uses their link.")
+    if approvals.view(run)["stage"] != "client_review":
+        raise HTTPException(400, "This isn't waiting for your review right now.")
+    if req.seen and req.seen != approvals.fingerprint(run):
+        raise HTTPException(409, "The work changed since you opened this page. Reload to see the new version.")
+    try:
+        via = f"{request.client.host if request.client else ''} · {request.headers.get('user-agent', '')[:120]}"
+        approvals.act(run, req.action, req.who, "client", req.note, via=via)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return _approval_payload(run, for_client=True)
+
+
+class ClientCommentReq(BaseModel):
+    who: str = Field(max_length=60)
+    text: str = Field(max_length=500)
+    slot: str | None = None
+    at: float | None = Field(None, ge=0, le=36000)
+    pin: Pin | None = None
+
+
+@api.post("/api/review/{token}/comments")
+def client_comment(token: str, req: ClientCommentReq):
+    run = _client_run(token)
+    try:
+        approvals.comment(run, req.who, "client", req.text, req.slot, req.at, req.pin.model_dump() if req.pin else None)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return _approval_payload(run, for_client=True)
+
+
+# ---------- a single video to sign off: a timeline edit, a canvas result, a generated clip ----------
+class ReviewReq(BaseModel):
+    title: str = Field("", max_length=80)
+
+
+@api.post("/api/jobs/{jid}/review")
+def send_video_for_review(jid: str, req: ReviewReq, request: Request):
+    """Put a finished video through sign-off. A newer cut of the same timeline edit becomes the next version of its
+    review (the old one kept for before-and-after) instead of a second review."""
+    j = store.get_job(jid)
+    if not j or j["status"] != "succeeded" or not str(j.get("output_path") or "").endswith(".mp4"):
+        raise HTTPException(400, "Only a finished video can be sent for review.")
+    tid = (j.get("params") or {}).get("timeline")
+    of = f"timeline:{tid}" if tid else f"job:{jid}"
+    title = req.title.strip() or (j.get("params") or {}).get("prompt") or "Video"
+    out = {"slot": "video", "label": "Video", "url": f"/files/outputs/{j['output_path']}", "job": jid}
+    run = next((r for r in recipes.list_runs(500) if r["recipe"] == "review" and (r.get("fields") or {}).get("_review_of") == of), None)
+    if run:
+        run = recipes.get_run(run["id"])
+        run["outputs"] = [out]
+    else:
+        now_ = store.now()
+        run = {"id": "run_" + uuid.uuid4().hex[:10], "created_at": now_, "updated_at": now_, "recipe": "review",
+               "status": "done", "fields": {"product_name": title[:80], "_review_of": of}, "steps": [], "outputs": [out],
+               "error": None, "project_code": None}
+    recipes._save(run)
+    approvals.ensure(run["id"])
+    return _approval_payload(run, request=request)

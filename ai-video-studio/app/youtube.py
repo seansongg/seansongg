@@ -2,7 +2,7 @@
 on this computer when faster-whisper is installed), chapters for the description, thumbnail candidates and a
 vertical Short.
 
-Each function works on files and returns plain data, so the recipe in recipes.py only arranges the steps.
+Each function works on files and returns plain data, so the recipe in recipes/ only arranges the steps.
 """
 import re
 import subprocess

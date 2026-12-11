@@ -2,7 +2,7 @@
 
 Turns product photos, generated scenes and the brand kit into finished 2000 x 2000 listing images,
 plus a compliance report. Everything here is Pillow + OpenCV, so it is free and repeatable; the
-template in recipes.py decides which pictures to generate first.
+template in recipes/ decides which pictures to generate first.
 
 Layouts (one function each, all return a PIL image):
 - main_image   product on pure white, filling about 85% of the frame (Amazon's main image)

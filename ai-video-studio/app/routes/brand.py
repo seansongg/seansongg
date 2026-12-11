@@ -1,0 +1,265 @@
+"""Brand kits and product cards."""
+import json
+import threading
+import uuid
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
+from .. import assets, listing, products
+from .. import review as picreview
+from ..config import BRAND, DATA
+
+api = APIRouter()
+
+
+class BrandReq(BaseModel):
+    name: str | None = Field(None, max_length=60)
+    tagline: str | None = Field(None, max_length=80)
+    primary: str | None = Field(None, pattern="^#[0-9a-fA-F]{6}$")
+    accent: str | None = Field(None, pattern="^#[0-9a-fA-F]{6}$")
+    end_card_text: str | None = Field(None, max_length=80)
+    disclosure_text: str | None = Field(None, max_length=40)
+    listing_paper: str | None = Field(None, pattern="^#[0-9a-fA-F]{6}$")
+    listing_ink: str | None = Field(None, pattern="^#[0-9a-fA-F]{6}$")
+    font_display: str | None = None    # asset id of a .ttf/.otf; "" = bundled
+    font_text: str | None = None
+    people_gender: str | None = Field(None, pattern="^(any|men|women|mixed)$")
+    people_age: str | None = Field(None, pattern="^(any|20s|30s-40s|50\\+)$")
+    people_style: str | None = Field(None, pattern="^(|refined|casual|sporty|rugged|minimal)$")
+    people_notes: str | None = Field(None, max_length=300)
+    scene_look: str | None = Field(None, max_length=600)
+    pronunciations: str | None = Field(None, max_length=2000)   # "Thorne & Vale = Thorn and Vale", one per line
+    auto_review: bool | None = None   # check every new picture with Claude before it is used (costs a few cents each)
+    logo: str | None = None           # asset id; "" removes it
+    # the brand guide every ad is checked against (all optional)
+    guide_colors: str | None = Field(None, max_length=300)     # "#1f2123 #f6f6f4 #c9a24b"
+    guide_banned: str | None = Field(None, max_length=1000)    # words never to use, one per line or comma
+    guide_required: str | None = Field(None, max_length=80)    # a line every ad must carry
+    guide_logo_min: float | None = Field(None, ge=0, le=50)    # % of the ad's width
+    guide_logo_clear: float | None = Field(None, ge=0, le=50)  # % of the ad's width around the logo
+
+
+
+# ---------- brand kit ----------
+BRAND_FILE = DATA / "brand.json"
+
+
+STUDIO_NAMES = {"Aurum", "Studio Desk"}     # the platform's own names, now and before 2026-12-08
+
+
+def studio() -> dict:
+    """The platform itself: its name in the app and in a file's "made with" record, and the app's own colours."""
+    return {"name": BRAND["name"], "tagline": BRAND["tagline"], "primary": BRAND["primary"], "accent": BRAND["accent"]}
+
+
+KITS_FILE = DATA / "brands.json"     # the other brand kits: {"active": id, "kits": {id: kit}}; brand.json is the one in use
+_kits_lock = threading.Lock()
+
+
+def _kits() -> dict:
+    try:
+        d = json.loads(KITS_FILE.read_text())
+    except (FileNotFoundError, ValueError):
+        d = {}
+    d.setdefault("active", "bk_main")
+    d.setdefault("kits", {})
+    return d
+
+
+def _kit_data(kit: str | None = None) -> dict:
+    """A kit's own settings: the one in use from brand.json, any other from brands.json."""
+    d = _kits()
+    if not kit or kit == d["active"]:
+        return json.loads(BRAND_FILE.read_text()) if BRAND_FILE.exists() else {}
+    if kit not in d["kits"]:
+        raise HTTPException(404, "No such brand kit.")
+    return dict(d["kits"][kit])
+
+
+def brand(kit: str | None = None) -> dict:
+    """A brand kit: a client brand the films are made for (name, logo, colours, fonts, people, pronunciations); the
+    one in use unless kit names another. It used to hold the platform's name too, so a kit with Thorne & Vale's
+    logo was named "Aurum", and naming it Thorne & Vale would have renamed the app (2026-12-09). The platform is
+    studio(); a kit never takes its name. An agency has many clients, so there are many kits and each run keeps
+    the one it was made with."""
+    b = {k: v for k, v in BRAND.items() if k in ("primary", "accent")}
+    b.update({"name": "", "end_card_text": "", "disclosure_text": "AI-generated", "logo": None})
+    b.update({k: v for k, v in _kit_data(kit).items() if v is not None})
+    b["id"] = kit or _kits()["active"]
+    for k in ("name", "end_card_text"):           # the platform's name left in a kit was a default, not a brand
+        if b.get(k) in STUDIO_NAMES:
+            b[k] = ""
+    b.pop("tagline", None)
+    b["end_card_text"] = b.get("end_card_text") or b.get("name") or ""
+    return b
+
+
+WORDS_MAX = 200
+
+
+def learn_words(kit: str | None, words: list[str]) -> list[str]:
+    """Words a caption correction taught, kept on the brand kit for speech recognition to hear next time."""
+    with _kits_lock:
+        d = _kits()
+        cur = _kit_data(kit)
+        got = list(dict.fromkeys((cur.get("words") or []) + [w for w in words if w]))[-WORDS_MAX:]
+        if not kit or kit == d["active"]:
+            BRAND_FILE.write_text(json.dumps({**cur, "words": got}))
+        else:
+            d["kits"][kit] = {**cur, "words": got}
+            KITS_FILE.write_text(json.dumps(d))
+    return got
+
+
+@api.get("/api/brand")
+def get_brand(kit: str | None = None):
+    b = brand(kit)
+    if b.get("logo"):
+        try:
+            b["logo_url"] = assets.get(b["logo"])["url"]
+        except HTTPException:
+            b["logo"] = None
+    for k in ("font_display", "font_text"):
+        if b.get(k):
+            try:
+                b[k + "_name"] = assets.get(b[k]).get("family")
+            except HTTPException:
+                b[k] = None
+    b["people_summary"] = listing.people_summary(b)
+    b["people_prompt"] = listing.people_prompt(b)
+    b["brand_prompt"] = listing.brand_prompt(b)
+    b["brand_prompt_short"] = listing.brand_prompt(b, short=True)
+    b["default_look"] = listing.DEFAULT_LOOK
+    b["review_available"] = picreview.available()
+    return b
+
+
+@api.put("/api/brand")
+def put_brand(req: BrandReq):
+    cur = json.loads(BRAND_FILE.read_text()) if BRAND_FILE.exists() else {}
+    upd = req.model_dump(exclude_none=True)
+    if upd.get("logo"):
+        if assets.get(upd["logo"])["kind"] != "image":
+            raise HTTPException(400, "The logo must be an image (PNG with transparency works best).")
+    elif "logo" in upd:
+        upd["logo"] = None
+    for k in ("font_display", "font_text"):
+        if upd.get(k) and assets.get(upd[k])["kind"] != "font":
+            raise HTTPException(400, "Fonts must be .ttf or .otf files.")
+    BRAND_FILE.write_text(json.dumps({**cur, **upd}))
+    return get_brand()
+
+
+class KitReq(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+
+
+def _kit_list() -> dict:
+    d = _kits()
+    ids = [d["active"]] + [k for k in d["kits"] if k != d["active"]]
+    out = []
+    for k in ids:
+        b = brand(k)
+        out.append({"id": k, "name": b.get("name") or "No brand set up yet", "logo": b.get("logo")})
+    return {"active": d["active"], "kits": out}
+
+
+def _brand_and_logo(kit: str | None = None) -> tuple[dict, Path | None]:
+    """A run's brand kit and logo file; a kit removed since falls back to the one in use."""
+    try:
+        b = brand(kit)
+    except HTTPException:
+        b = brand()
+    try:
+        return b, (Path(assets.get(b["logo"])["path"]) if b.get("logo") else None)
+    except HTTPException:
+        return b, None
+
+
+@api.get("/api/brands")
+def list_kits():
+    """Every client brand kit, the one in use first."""
+    return _kit_list()
+
+
+def _use_kit(kit: str) -> None:
+    """Make a kit the one in use: brand.json holds it, the one before goes back to brands.json."""
+    with _kits_lock:
+        d = _kits()
+        if kit == d["active"]:
+            return
+        if kit not in d["kits"]:
+            raise HTTPException(404, "No such brand kit.")
+        d["kits"][d["active"]] = json.loads(BRAND_FILE.read_text()) if BRAND_FILE.exists() else {}
+        BRAND_FILE.write_text(json.dumps(d["kits"].pop(kit)))
+        d["active"] = kit
+        KITS_FILE.write_text(json.dumps(d))
+
+
+@api.post("/api/brands")
+def new_kit(req: KitReq):
+    """A new client brand kit, in use from now on. People and look start from the kit in use."""
+    cur = _kit_data()
+    keep = {k: v for k, v in cur.items() if k.startswith("people_") or k in ("scene_look", "auto_review")}
+    kid = "bk_" + uuid.uuid4().hex[:10]
+    with _kits_lock:
+        d = _kits()
+        d["kits"][kid] = {**keep, "name": req.name.strip()}
+        KITS_FILE.write_text(json.dumps(d))
+    _use_kit(kid)
+    return _kit_list()
+
+
+@api.post("/api/brands/{kit}/use")
+def use_kit(kit: str):
+    _use_kit(kit)
+    return _kit_list()
+
+
+@api.delete("/api/brands/{kit}")
+def delete_kit(kit: str):
+    """Remove a kit that isn't in use (runs made with it keep their outputs; later steps use the kit in use)."""
+    with _kits_lock:
+        d = _kits()
+        if kit == d["active"]:
+            raise HTTPException(400, "Switch to another brand before removing this one.")
+        if d["kits"].pop(kit, None) is None:
+            raise HTTPException(404, "No such brand kit.")
+        KITS_FILE.write_text(json.dumps(d))
+    return _kit_list()
+
+
+class ProductPhoto(BaseModel):
+    asset: str
+    part: str = Field("", max_length=60)
+
+
+class ProductReq(BaseModel):
+    id: str | None = None
+    name: str = Field(min_length=1, max_length=80)
+    size: str = Field("", max_length=60)
+    facts: list[str] = Field(default_factory=list, max_length=20)
+    avoid: list[str] = Field(default_factory=list, max_length=20)
+    photos: list[ProductPhoto] = Field(default_factory=list, max_length=6)
+    colours: list[str] = Field(default_factory=list, max_length=8)    # "lid lining = #89817b"
+
+
+@api.get("/api/products")
+async def list_products():
+    return products.all_cards()
+
+
+@api.post("/api/products")
+async def save_product(req: ProductReq):
+    try:
+        return products.save(req.model_dump())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@api.delete("/api/products/{pid}")
+async def delete_product(pid: str):
+    products.delete(pid)
+    return {"ok": True}
