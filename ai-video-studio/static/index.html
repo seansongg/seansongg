@@ -4,8 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Aurum</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Instrument+Serif&display=swap" rel="stylesheet">
+<link href="/static/fonts.css" rel="stylesheet">
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
@@ -177,6 +176,14 @@
           <button type="button" class="linkbtn" id="m3BgMake">Make a background in New images</button>
         </div>
         <p class="sub m3-cam" id="m3Cam" hidden><span id="m3CamText"></span> <button type="button" class="linkbtn" id="m3CamMatch">Match the camera height</button></p>
+        <p class="sub m3-cam" id="m3LightLine" hidden><span id="m3LightText"></span> <button type="button" class="linkbtn" id="m3LightMatch">Match the light</button></p>
+        <p class="sub m3-cam" id="m3ReflHint" hidden><span id="m3ReflHintText"></span> <button type="button" class="linkbtn" id="m3ReflYes">Add a faint reflection</button></p>
+        <div class="m3-row">
+          <label class="inline">Light from <select id="m3LightFrom"><option value="auto">Auto (as read)</option></select></label>
+          <label class="inline">Contrast <select id="m3Contrast"><option value="soft">Soft</option><option value="natural" selected>Natural</option><option value="strong">Strong</option></select></label>
+          <label class="inline">Brightness <select id="m3Bright"><option value="-0.67">Darker</option><option value="-0.33">A little darker</option><option value="0" selected>As the studio still</option><option value="0.33">A little brighter</option><option value="0.67">Brighter</option></select></label>
+          <label class="inline">Reflection <select id="m3Refl"><option value="none" selected>None</option><option value="faint">Faint</option><option value="clear">Strong</option></select></label>
+        </div>
         <div class="m3-place-view"><img id="m3PlaceImg" alt="Product placed in the scene"></div>
         <div class="m3-row">
           <label class="inline">Size <input type="range" id="m3Size" min="0.1" max="0.9" step="0.01" value="0.42"></label>

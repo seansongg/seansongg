@@ -15,9 +15,12 @@ const frame = () => new Promise(r => requestAnimationFrame(() => requestAnimatio
 
 function loadViewer() {          // the viewer library is about 1 MB: only fetched when the 3D screen is opened
   if (!M3.loaded) M3.loaded = new Promise((res, rej) => {
-    if (customElements.get('model-viewer')) return res();
+    // full-size captures: the viewer drops its render scale on slow frames (to 0.5), and toBlob then saved small,
+    // cropped pictures (seen in software rendering, 2026-12-11)
+    const ready = () => { try { customElements.get('model-viewer').minimumRenderScale = 1; } catch {} res(); };
+    if (customElements.get('model-viewer')) return ready();
     const s = document.createElement('script'); s.type = 'module'; s.src = '/static/vendor/model-viewer.min.js';
-    s.onload = () => customElements.whenDefined('model-viewer').then(res); s.onerror = () => rej(new Error(t('The 3D viewer could not load.')));
+    s.onload = () => customElements.whenDefined('model-viewer').then(ready); s.onerror = () => rej(new Error(t('The 3D viewer could not load.')));
     document.head.appendChild(s);
   });
   return M3.loaded;
@@ -89,6 +92,64 @@ function busy(on, msg) {
   $('m3Status').textContent = msg || '';
 }
 
+/* ---------- the scene's light: four renders of one angle (app/scenelight.py, app/relight.py) ---------- */
+const ZOOM = 2.2;                       // the mirror camera's lens is this much wider, so the reflection fits
+const q5 = v => Math.round(v / 5) * 5;
+M3.lights = {};                         // lit still id -> {lightset, choice, base: the still it was lit from}
+function envReady(v, url) {
+  if (v.environmentImage === url) return Promise.resolve();
+  return new Promise((res, rej) => {
+    const done = () => { clearTimeout(tm); v.removeEventListener('environment-change', done); res(); };
+    const tm = setTimeout(() => { v.removeEventListener('environment-change', done); rej(new Error(t('The light could not be loaded.'))); }, 15000);
+    v.addEventListener('environment-change', done);
+    v.environmentImage = url;
+  });
+}
+function emissive(v, off) {             // a glowing part would be counted twice when the two renders are mixed
+  for (const m of v.model?.materials || []) {
+    try {
+      if (off) { m._keepEmissive = m.emissiveFactor; m.setEmissiveFactor([0, 0, 0]); }
+      else if (m._keepEmissive) m.setEmissiveFactor(m._keepEmissive);
+    } catch {}
+  }
+}
+async function renderLightSet(theta, phi, az, el) {
+  const v = viewer();
+  const keep = { orbit: v.cameraOrbit, target: v.cameraTarget, fov: v.fieldOfView, maxFov: v.maxFieldOfView, maxOrbit: v.maxCameraOrbit };
+  const out = {};
+  let pinned = null;
+  try {
+    v.cameraOrbit = `${theta}deg ${phi}deg auto`; v.jumpCameraToGoal(); await frame();
+    const o = v.getCameraOrbit(), fov = v.getFieldOfView(), c = v.getBoundingBoxCenter(), dm = v.getDimensions(), tg = v.getCameraTarget();
+    pinned = { orbit: `${o.theta}rad ${o.phi}rad ${o.radius}m`, fov: `${fov}deg`, target: `${tg.x}m ${tg.y}m ${tg.z}m` };
+    v.cameraOrbit = pinned.orbit; v.fieldOfView = pinned.fov; v.cameraTarget = pinned.target; v.jumpCameraToGoal();
+    await envReady(v, 'neutral'); v.exposure = 1;
+    out.today = await snap();
+    const keyUrl = az == null ? null : `/api/place/light/${q5(az)}/${q5(el)}/${q5(theta)}.hdr`;
+    if (keyUrl) { emissive(v, true); await envReady(v, keyUrl); out.key = await snap(); }
+    // the camera mirrored in the surface the product stands on, with a wider lens: flipped, it lines up underneath
+    const ground = c.y - dm.y / 2;
+    v.maxCameraOrbit = 'Infinity 180deg auto'; v.maxFieldOfView = '120deg';
+    v.cameraTarget = `${tg.x}m ${2 * ground - tg.y}m ${tg.z}m`;
+    v.fieldOfView = `${2 * Math.atan(ZOOM * Math.tan(fov * Math.PI / 360)) * 180 / Math.PI}deg`;
+    v.cameraOrbit = `${o.theta}rad ${Math.PI - o.phi}rad ${o.radius}m`; v.jumpCameraToGoal();
+    if (keyUrl) { out.mirror_key = await snap(); emissive(v, false); await envReady(v, 'neutral'); }
+    out.mirror_today = await snap();
+    return out;
+  } finally {
+    emissive(v, false);
+    if (pinned) { v.cameraOrbit = pinned.orbit; v.fieldOfView = pinned.fov; v.cameraTarget = pinned.target; }
+    v.maxCameraOrbit = keep.maxOrbit; v.maxFieldOfView = keep.maxFov;
+    v.cameraTarget = keep.target; v.fieldOfView = keep.fov; v.cameraOrbit = keep.orbit;
+    // the mirror pass's wider lens limit left the automatic distance shorter: the next light set was rendered zoomed in
+    // and cropped (2026-12-11). Frame the model again from scratch
+    try { await v.updateFraming(); } catch {}
+    v.jumpCameraToGoal();
+    try { await envReady(v, 'neutral'); } catch {}
+    v.exposure = 1;
+  }
+}
+
 function addResults(items) {
   $('m3Out').insertAdjacentHTML('afterbegin', items.map(a => a.kind === 'video'
     ? `<figure><video src="${esc(a.url)}" controls muted loop playsinline></video><figcaption>${esc(t('Turntable'))} · <a href="${esc(a.url)}" download>${esc(t('Download'))}</a></figcaption></figure>`
@@ -152,6 +213,7 @@ async function plCamera() {
 }
 $('m3CamMatch').addEventListener('click', async () => {
   const saved = M3.orbits[PL.product]; if (!saved || !PL.cam || M3.busy) return;
+  if (lit()) { await matchLight({ theta: saved.theta, phi: PL.cam.phi }); plCamera(); return; }
   const v = viewer(), keep = v.cameraOrbit;
   busy(true, t('Saving the angle from the matching height…'));
   try {
@@ -160,6 +222,66 @@ $('m3CamMatch').addEventListener('click', async () => {
     addResults(r.stills);
     PL.product = r.stills[0].id; plPreview(); plCamera();
   } catch (x) { plMsg(x.message); } finally { v.cameraOrbit = keep; busy(false); }
+});
+const lit = () => M3.lights[PL.product];
+async function plLight() {
+  PL.light = null; $('m3LightLine').hidden = true; $('m3ReflHint').hidden = true;
+  if (!PL.bg) return;
+  try { PL.light = await api(`/api/place/light?background=${encodeURIComponent(PL.bg)}&x=${PL.x.toFixed(3)}&y=${PL.y.toFixed(3)}`); } catch { return; }
+  const L = PL.light, sel = $('m3LightFrom'), was = sel.value;
+  sel.innerHTML = L.options.map(o => `<option value="${esc(o.value)}"${o.value === 'auto' && !L.clear ? ' disabled' : ''}>${esc(t(o.label))}</option>`).join('');
+  if ([...sel.options].some(o => o.value === was && !o.disabled)) sel.value = was;
+  else sel.value = L.clear ? 'auto' : ({ left: 'left', right: 'right', behind: 'behind-left', above: 'above' }[L.light_word] || 'front-left');
+  let txt = L.clear ? `${t(L.says)} ${t('(read from the background).')}` : t('No clear light direction in this picture: choose where the light comes from.');
+  if (!L.clear && L.light_word) txt += ` ${t('The description says from the')} ${t(L.light_word)}.`;
+  $('m3LightText').textContent = txt;
+  $('m3LightMatch').disabled = !M3.model;
+  $('m3LightMatch').title = M3.model ? '' : t('Open the 3D file to match the light');
+  $('m3LightLine').hidden = false;
+  if (L.gloss?.suggest && $('m3Refl').value === 'none') {
+    const w = L.gloss.why, why = w.endsWith(' in the description') ? `${t('the description says')} "${w.split(' ')[0]}"` : t(w);
+    $('m3ReflHintText').textContent = `${t('This surface looks polished')} (${why}): ${t('add a faint reflection?')}`;
+    $('m3ReflHint').hidden = false;
+  }
+  plControls();
+}
+function plControls() {                 // the reflection is rendered from below the surface: only on a lit still
+  $('m3Refl').disabled = !lit();
+  $('m3Refl').title = lit() ? '' : t('Match the light first');
+}
+async function matchLight(orbit) {
+  if (!M3.model || M3.busy || !PL.light) return;
+  const base = lit()?.base || PL.product;
+  const saved = orbit || M3.orbits[PL.product] || M3.orbits[base];
+  if (!saved) { plMsg(t('Save the angle from the 3D view first.')); return; }
+  const choice = $('m3LightFrom').value;
+  if (choice === 'studio') {            // back to the still as it was saved: its exact pixels
+    PL.product = base; plControls(); plPreview(); return;
+  }
+  const opt = choice === 'auto' ? PL.light.auto : PL.light.options.find(o => o.value === choice);
+  if (!opt) { plMsg(t('No clear light direction in this picture: choose where the light comes from.')); return; }
+  busy(true, t('Rendering the scene\'s light…')); plMsg('');
+  try {
+    const r = await renderLightSet(saved.theta, saved.phi, opt.az, opt.el);
+    const fd = new FormData();
+    for (const k of ['today', 'key', 'mirror_today', 'mirror_key']) if (r[k]) fd.append(k, r[k], `${k}.png`);
+    const f = { theta: saved.theta, phi: saved.phi, zoom: ZOOM, choice, contrast: $('m3Contrast').value, light: $('m3Light').value,
+      background: PL.bg, x: PL.x, y: PL.y, az: opt.az, el: opt.el };
+    for (const [k, val] of Object.entries(f)) fd.append(k, val);
+    const res = await api(`/api/models3d/${M3.model.id}/lightset`, { method: 'POST', body: fd });
+    const still = res.still;
+    addResults([{ ...still, angle: still.angle }]);
+    M3.orbits[still.id] = saved; M3.lights[still.id] = { lightset: res.lightset, choice, base };
+    PL.product = still.id; plControls(); plPreview();
+    const notes = (res.info?.notes || []).map(n => t(n)).join(' · ');
+    plMsg(`${t('Lit to match the background')} · ${t(res.says)}${notes ? ' · ' + notes : ''}`);
+  } catch (x) { plMsg(x.message); } finally { busy(false); }
+}
+$('m3LightMatch').addEventListener('click', () => matchLight());
+$('m3LightFrom').addEventListener('change', () => { if (lit()) matchLight(); });
+$('m3ReflYes').addEventListener('click', () => {
+  if (!lit()) { plMsg(t('Match the light first')); return; }
+  $('m3Refl').value = 'faint'; $('m3ReflHint').hidden = true; plPreview();
 });
 function drawBgs() {
   $('m3Bgs').innerHTML = PL.bgs.map(b => `<button type="button" data-bg="${esc(b.id)}" aria-pressed="${b.id === PL.bg}" title="${esc(t(b.name || 'Picture'))}"><img src="${esc(b.url)}" alt="${esc(t(b.name || 'Picture'))}"></button>`).join('');
@@ -175,8 +297,10 @@ async function loadBgs() {
   drawBgs();
 }
 function plBody(preview) {
+  const L = lit();
   return { product: PL.product, background: PL.bg, x: PL.x, y: PL.y, height: Number($('m3Size').value),
-    shadow: $('m3Shadow').value, light: $('m3Light').value, preview };
+    shadow: $('m3Shadow').value, light: $('m3Light').value, preview, lightset: L ? L.lightset : null,
+    contrast: $('m3Contrast').value, stops: Number($('m3Bright').value), reflection: L ? $('m3Refl').value : 'none' };
 }
 function plPreview() {
   clearTimeout(PL.timer);
@@ -189,20 +313,21 @@ function plPreview() {
 }
 window.m3Place = async id => {
   PL.product = id; $('m3Place').hidden = false; plMsg(t('Loading backgrounds…'));
-  try { await loadBgs(); plMsg(''); plPreview(); plCamera(); } catch (x) { plMsg(x.message); }
+  try { await loadBgs(); plMsg(''); plPreview(); plCamera(); plLight(); } catch (x) { plMsg(x.message); }
   $('m3Place').scrollIntoView({ behavior: 'smooth', block: 'start' });
 };
 $('m3Out').addEventListener('click', e => { const b = e.target.closest('button[data-place]'); if (b) window.m3Place(b.dataset.place); });
-$('m3Bgs').addEventListener('click', e => { const b = e.target.closest('button[data-bg]'); if (!b) return; PL.bg = b.dataset.bg; drawBgs(); plPreview(); plCamera(); });
+$('m3Bgs').addEventListener('click', e => { const b = e.target.closest('button[data-bg]'); if (!b) return; PL.bg = b.dataset.bg; drawBgs(); plPreview(); plCamera(); plLight(); });
 $('m3PlaceImg').addEventListener('click', e => {
   const r = e.currentTarget.getBoundingClientRect();
   PL.x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); PL.y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
-  plPreview(); plCamera();          // the camera height is read at the spot where the product stands
+  plPreview(); plCamera(); plLight();     // the camera height and the light are read where the product stands
 });
-for (const id of ['m3Size', 'm3Shadow', 'm3Light']) $(id).addEventListener('input', plPreview);
+// these only change how the stored renders are mixed and placed: no re-render
+for (const id of ['m3Size', 'm3Shadow', 'm3Light', 'm3Contrast', 'm3Bright', 'm3Refl']) $(id).addEventListener('input', plPreview);
 $('m3BgFile').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  try { const a = await uploadFile(f); PL.bgs.unshift({ id: a.id, url: a.url, name: f.name, uploaded: true }); PL.bg = a.id; drawBgs(); plPreview(); plCamera(); }
+  try { const a = await uploadFile(f); PL.bgs.unshift({ id: a.id, url: a.url, name: f.name, uploaded: true }); PL.bg = a.id; drawBgs(); plPreview(); plCamera(); plLight(); }
   catch (x) { plMsg(x.message); }
 });
 $('m3BgMake').addEventListener('click', () => {

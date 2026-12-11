@@ -1835,3 +1835,16 @@ def test_every_screen_takes_the_shared_helpers_it_calls():
         called = {n for n in shared - {"S", "$"} if re.search(rf"(?<![\w.$]){re.escape(n)}\(", src)}
         missing = called - taken - defined
         assert not missing, (f.name, missing)
+
+
+def test_the_pages_load_nothing_from_other_sites():
+    """The studio and the client's review page loaded their fonts from Google: blocked on a company network, and each
+    page open told an outside service who opened the studio (2026-12-11). Pages and styles only use this server."""
+    import pathlib, re
+    static = pathlib.Path(__file__).resolve().parents[1] / "static"
+    for f in list(static.glob("*.html")) + list(static.glob("*.css")):
+        src = f.read_text()
+        outside = re.findall(r"""(?:src|href)\s*=\s*["'](?:https?:)?//[^"']+|url\(\s*["']?(?:https?:)?//[^)"']+""", src)
+        assert not outside, (f.name, outside)
+    for name in ("geist-latin-400-normal.woff2", "instrument-serif-latin-400-normal.woff2"):
+        assert (static / "fonts" / name).stat().st_size > 5000

@@ -9,6 +9,14 @@ from PIL import Image, ImageDraw, ImageFilter
 
 LIGHT = {"off": 0.0, "subtle": 0.18}
 SHADOWS = ("auto", "left", "right", "back", "none")
+REFLECT = {"none": 0.0, "faint": 0.6, "clear": 1.0}
+
+
+def schlick(phi_deg: float, f0: float = 0.04) -> float:
+    """How much a polished (dielectric) surface reflects seen phi degrees from straight above (90 = grazing):
+    about 0.34 at eye level (78), 0.05 from well above (50)."""
+    c = np.cos(np.radians(phi_deg))
+    return float(f0 + (1 - f0) * (1 - c) ** 5)
 
 
 def light_side(bg: Image.Image) -> float:
@@ -31,12 +39,20 @@ def _base(alpha: np.ndarray) -> tuple[int, int, int]:
 
 
 def place(product: Image.Image, bg: Image.Image, x: float = 0.5, y: float = 0.8, height: float = 0.45,
-          shadow: str = "auto", light: str = "subtle", width: int | None = None) -> tuple[Image.Image, dict]:
+          shadow: str = "auto", light: str = "subtle", width: int | None = None, mirror: Image.Image | None = None,
+          reflection: str = "none", phi: float = 75.0, zoom: float = 2.2,
+          light_az: float | None = None) -> tuple[Image.Image, dict]:
     """The product with its foot at (x, y) of the frame (fractions), `height` of the frame tall.
 
+    mirror: the viewer's render of the same angle from the camera mirrored in the surface (wider lens by `zoom`); with
+    reflection "faint" or "clear" it is laid on the surface under the product, as a polished top reflects (stronger
+    seen from eye level, fading and blurring with distance). light_az: the light's azimuth when the product was
+    relit to match the scene; the automatic shadow then falls away from that light.
     Returns the picture and what was done (box, light side, tint), so a check or a person can see it."""
-    if shadow not in SHADOWS or light not in LIGHT:
-        raise ValueError("Unknown shadow or light setting.")
+    if shadow not in SHADOWS or light not in LIGHT or reflection not in REFLECT:
+        raise ValueError("Unknown shadow, light or reflection setting.")
+    if reflection != "none" and mirror is None:
+        raise ValueError("Match the light first: the reflection is rendered from below the surface.")
     bg = bg.convert("RGB")
     if width and width < bg.width:
         bg = bg.resize((width, round(bg.height * width / bg.width)), Image.LANCZOS)
@@ -46,6 +62,8 @@ def place(product: Image.Image, bg: Image.Image, x: float = 0.5, y: float = 0.8,
     ys, xs = np.where(a > 8)
     if not len(ys):
         raise ValueError("The product picture is empty: save the angle again.")
+    still_w, still_h = p.size
+    x0, y0 = int(xs.min()), int(ys.min())
     p = p.crop((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
     sc = max(0.02, min(0.95, height)) * H / p.height
     p = p.resize((max(1, round(p.width * sc)), max(1, round(p.height * sc))), Image.LANCZOS)
@@ -53,7 +71,12 @@ def place(product: Image.Image, bg: Image.Image, x: float = 0.5, y: float = 0.8,
     bottom, fl, fr = _base(pa)
     ox = round(x * W - (fl + fr) / 2)
     oy = round(y * H - bottom)
-    side = light_side(bg) if shadow == "auto" else {"left": -1.0, "right": 1.0, "back": 0.0, "none": 0.0}[shadow]
+    fwd = 0.0
+    if shadow == "auto" and light_az is not None:
+        side = float(np.sin(np.radians(light_az)))
+        fwd = max(0.0, -float(np.cos(np.radians(light_az))))      # backlight throws the shadow toward the camera
+    else:
+        side = light_side(bg) if shadow == "auto" else {"left": -1.0, "right": 1.0, "back": 0.0, "none": 0.0}[shadow]
 
     canvas = bg.copy()
     if shadow != "none":
@@ -64,7 +87,7 @@ def place(product: Image.Image, bg: Image.Image, x: float = 0.5, y: float = 0.8,
         shift = -side * foot_w * 0.35
         hgt = foot_w * 0.11
         ImageDraw.Draw(cast).ellipse([ox + fl - foot_w * 0.12 + shift, oy + bottom - hgt * 1.2,
-                                      ox + fr + foot_w * 0.12 + shift, oy + bottom + hgt * 0.6], fill=105)
+                                      ox + fr + foot_w * 0.12 + shift, oy + bottom + hgt * (0.6 + 1.4 * fwd)], fill=105)
         cast = cast.filter(ImageFilter.GaussianBlur(max(3, foot_w * 0.09)))
         # contact shadow: the product's own lowest band, nudged down and blurred, so it follows a curved or
         # uneven foot (a flat ellipse at the lowest point left a round base looking afloat at its sides)
@@ -77,6 +100,11 @@ def place(product: Image.Image, bg: Image.Image, x: float = 0.5, y: float = 0.8,
         dark = np.maximum(np.asarray(cast, dtype=np.float32), np.asarray(ct, dtype=np.float32)) / 255
         c = np.asarray(canvas, dtype=np.float32) * (1 - dark[:, :, None] * 0.85)
         canvas = Image.fromarray(np.clip(c, 0, 255).astype(np.uint8))
+
+    refl = {}
+    if reflection != "none":
+        canvas, refl = _reflect(canvas, mirror, still_w, still_h, x0, y0, sc, ox, oy, oy + bottom, p.height,
+                                REFLECT[reflection], phi, zoom)
 
     tint = [1.0, 1.0, 1.0]
     k = LIGHT[light]
@@ -93,7 +121,42 @@ def place(product: Image.Image, bg: Image.Image, x: float = 0.5, y: float = 0.8,
             p = Image.fromarray(rgb.astype(np.uint8), "RGBA")
     canvas.paste(p, (ox, oy), p)
     return canvas, {"box": [ox, oy, p.width, p.height], "light_side": round(side, 2), "tint": [round(t, 3) for t in tint],
-                    "size": [W, H]}
+                    "size": [W, H], **refl}
+
+
+def _reflect(canvas, mirror, still_w, still_h, x0, y0, sc, ox, oy, contact, ph, level, phi, zoom):
+    """The mirror render flipped and laid under the product: it lines up with the product along the surface because it
+    was rendered from the camera's mirror image with a lens `zoom` times wider, about the same canvas centre."""
+    W, H = canvas.size
+    r = mirror.convert("RGBA")
+    if r.size != (still_w, still_h):
+        r = r.resize((still_w, still_h), Image.LANCZOS)
+    r = r.transpose(Image.FLIP_TOP_BOTTOM)
+    k = zoom * sc
+    big = r.resize((max(1, round(r.width * k)), max(1, round(r.height * k))), Image.LANCZOS)
+    px = round(ox + (-(zoom - 1) * still_w / 2 - x0) * sc)
+    py = round(oy + (-(zoom - 1) * still_h / 2 - y0) * sc)
+    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    layer.paste(big, (px, py), big)
+    edge = py + big.height
+    rows = np.arange(H, dtype=np.float32)[:, None]
+    d = np.clip((rows - contact) / max(1, ph), 0, None)
+    below = (rows >= contact - 0.25 * ph).astype(np.float32)     # the product itself covers the rest
+    blurs = [np.asarray(layer, np.float32) / 255]
+    for rad in (max(1.0, ph * 0.01), max(2.0, ph * 0.03)):      # sharp at the contact, softer further away
+        blurs.append(np.asarray(layer.filter(ImageFilter.GaussianBlur(rad)), np.float32) / 255)
+    wnear = np.exp(-d / 0.08)
+    wmid = np.clip(np.exp(-d / 0.25) - wnear, 0, 1)
+    wfar = np.clip(1 - wnear - wmid, 0, 1)
+    mix = blurs[0] * wnear[..., None] + blurs[1] * wmid[..., None] + blurs[2] * wfar[..., None]
+    cut = np.clip((edge - rows) / max(1.0, 0.12 * ph), 0, 1)       # fade out before the rendered canvas ends
+    strength = min(0.6, level * schlick(phi))
+    alpha = mix[..., 3] * below * np.exp(-d / 0.45) * strength * cut
+    rgb = mix[..., :3] / np.maximum(mix[..., 3:4], 1e-4)
+    b = np.asarray(canvas, np.float32) / 255
+    out = b * (1 - alpha[..., None]) + rgb * alpha[..., None]
+    return (Image.fromarray(np.clip(out * 255 + 0.5, 0, 255).astype(np.uint8)),
+            {"reflection": round(strength, 3), "fresnel": round(schlick(phi), 3)})
 
 
 def demo_backgrounds(size=(1600, 1200)) -> list[tuple[str, Image.Image]]:
