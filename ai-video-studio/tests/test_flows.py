@@ -3101,3 +3101,10 @@ def test_exports_cant_run_as_formulas_and_sign_in_must_be_named_exactly(monkeypa
     monkeypatch.setenv("STUDIO_AUTH", "heder")
     with pytest.raises(RuntimeError):
         auth.mode()
+
+
+def test_voice_and_music_quotes_answer(client):
+    """Every voice and music quote failed with a server error: a speech-check line from the video quote had been
+    pasted into the audio quote, naming things that don't exist there (found in the code split, 2026-12-11)."""
+    r = client.post("/api/audio", json={"kind": "music", "prompt": "calm piano", "duration": 10, "quote": True})
+    assert r.status_code == 200 and "usd" in r.json()

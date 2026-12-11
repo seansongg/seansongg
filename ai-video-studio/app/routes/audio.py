@@ -113,8 +113,9 @@ async def make_audio(req: AudioReq):
             params["duration"] = 30
     est = prov.estimate(req.kind, params, {})
     if req.quote:
-        return {"credits": _times(est.credits, req.takes), "usd": _times(est.usd, req.takes), "provider": prov.name, "note": est.note,
-                "speech": speechcheck.preflight(text, duration, bool(audio))}
+        # a voiceover reads its script as written, so it has no speech check: this line was copied from the video
+        # quote and named things that don't exist here, so every voice and music quote failed (2026-12-11)
+        return {"credits": _times(est.credits, req.takes), "usd": _times(est.usd, req.takes), "provider": prov.name, "note": est.note}
     return _launch(req.takes, task_type=req.kind, provider=prov.id, model=prov.model, params=params, inputs={},
                    est_seconds=est.seconds, est_credits=est.credits, est_usd=est.usd, project_code=req.project_code or None)
 
