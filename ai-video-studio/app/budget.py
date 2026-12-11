@@ -67,8 +67,11 @@ def _limits(s: dict, project: str, who: str) -> list[tuple[str, str, float, call
     if s["monthly_usd"]:
         out.append(("studio", "The studio", s["monthly_usd"], lambda r: True))
     lim = s["projects"].get(project) if project in s["projects"] else s["project_usd"]
-    if project and lim:
-        out.append(("project", f"Project {project}", lim, lambda r: r["project"] == project))
+    # work with no project code counts as one project of its own: leaving the code blank used to skip every project
+    # limit (2026-12-11)
+    if lim:
+        out.append(("project", f"Project {project}" if project else "Work with no project code", lim,
+                    lambda r: (r["project"] or "") == (project or "")))
     if who and s["person_usd"]:
         out.append(("person", who, s["person_usd"], lambda r: r["who"] == who))
     return out

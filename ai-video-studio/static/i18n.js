@@ -756,6 +756,10 @@
     'Free on this computer': '이 컴퓨터에서 무료',
     'edits, renders, face hiding: $0': '편집·렌더·얼굴 가림: $0',
     'By person': '사람별',
+    'New link': '새 링크',
+    'The art director sends the client link.': '클라이언트 링크는 AD가 보냅니다.',
+    'Make a new client link? The old one stops working.': '클라이언트 링크를 새로 만들까요? 예전 링크는 바로 막힙니다.',
+    'This review has too many comments; resolve some or start a new version.': '코멘트가 너무 많습니다. 일부를 해결하거나 새 버전을 보내 주세요.',
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',
   };
@@ -770,16 +774,17 @@
     return x;
   }).join('; ');
   const PATTERNS = [
+    [/^Works for (\d+) days\.$/, (m, a) => `${a}일 동안 열립니다.`],
     [/^Free disk space: (\d+) GB$/, (m, a) => `남은 디스크 공간: ${a}GB`],
     [/^Fonts for Korean, Japanese and Chinese \(missing: (.+)\)$/, (m, a) => `한국어·일본어·중국어 글꼴 (없음: ${a})`],
-    [/^(.+) has \$([\d.]+) of its \$([\d.]+) monthly budget used; this would add an amount the provider doesn't publish\. Nothing was sent\. An admin can raise the budget under Spend\.$/, (m, a, b, c) => `${a === 'The studio' ? '스튜디오 전체' : a.replace(/^Project /, '프로젝트 ')}의 월 예산 $${c} 중 $${b}를 이미 썼어요. 이 작업은 가격이 공개되지 않아 보내지 않았어요. 관리자가 비용 패널에서 예산을 늘릴 수 있어요.`],
+    [/^(.+) has \$([\d.]+) of its \$([\d.]+) monthly budget used; this would add an amount the provider doesn't publish\. Nothing was sent\. An admin can raise the budget under Spend\.$/, (m, a, b, c) => `${a === 'The studio' ? '스튜디오 전체' : a === 'Work with no project code' ? '프로젝트 코드 없는 작업' : a.replace(/^Project /, '프로젝트 ')}의 월 예산 $${c} 중 $${b}를 이미 썼어요. 이 작업은 가격이 공개되지 않아 보내지 않았어요. 관리자가 비용 패널에서 예산을 늘릴 수 있어요.`],
     [/^Words with two final consonants often come out halting or wrong: (.+)\. A plainer word is safer\.$/, (m, a) => `겹받침 단어는 끊기거나 틀리게 나오기 쉬워요: ${a}. 더 쉬운 말로 바꾸면 안전해요.`],
     [/^A repeated syllable is often said wrong: (.+)\. A plainer word is safer\.$/, (m, a) => `받침 있는 음절이 반복되면 틀리게 나오기 쉬워요: ${a}. 더 쉬운 말로 바꾸면 안전해요.`],
     [/^Numbers and Latin letters in a Korean line are often read wrongly: (.+)\. Write them out in Hangul\.$/, (m, a) => `한국어 대사 속 숫자·영문은 잘못 읽히기 쉬워요: ${a}. 한글로 풀어 쓰세요.`],
     [/^(\d+) syllables is more than (\S+) s holds \(about (\d+)\): it may be rushed or cut\. Shorten it or choose a longer clip\.$/, (m, a, b, c) => `${a}음절은 ${b}초에 비해 길어요(약 ${c}음절까지). 빨라지거나 잘릴 수 있어요. 줄이거나 더 긴 영상을 고르세요.`],
     [/^(\d+) of (\d+) face\(s\) hidden( \(the main person kept\))?\. (.+)$/, (m, a, b, c, d) => `얼굴 ${b}개 중 ${a}개를 가렸어요${c ? ' (주인공은 그대로)' : ''}. ${KO[d] || (KO[d.replace(/ A lighter cover can leave a face recognisable\.$/, '')] ? KO[d.replace(/ A lighter cover can leave a face recognisable\.$/, '')] + ' 약한 가림은 얼굴을 알아볼 수 있어요.' : d)}`],
     [/^Hidden: (every face|faces except the main person|picked faces) \((blur|mosaic), (strong|normal|light)\)$/, (m, a, b, c) => `가림: ${{ 'every face': '모든 얼굴', 'picked faces': '고른 얼굴' }[a] || '주인공 빼고'} (${b === 'blur' ? '흐림' : '모자이크'}, ${{ strong: '강하게', normal: '보통', light: '약하게' }[c]})`],
-    [/^(.+) has \$([\d.]+) of its \$([\d.]+) monthly budget used; this would add about \$([\d.]+)\. Nothing was sent\. An admin can raise the budget under Spend\.$/, (m, a, b, c, d) => `${a === 'The studio' ? '스튜디오 전체' : a.replace(/^Project /, '프로젝트 ')}의 월 예산 $${c} 중 $${b}를 썼어요. 이 작업은 약 $${d}가 더 들어서 보내지 않았어요. 관리자가 비용 패널에서 예산을 늘릴 수 있어요.`],
+    [/^(.+) has \$([\d.]+) of its \$([\d.]+) monthly budget used; this would add about \$([\d.]+)\. Nothing was sent\. An admin can raise the budget under Spend\.$/, (m, a, b, c, d) => `${a === 'The studio' ? '스튜디오 전체' : a === 'Work with no project code' ? '프로젝트 코드 없는 작업' : a.replace(/^Project /, '프로젝트 ')}의 월 예산 $${c} 중 $${b}를 썼어요. 이 작업은 약 $${d}가 더 들어서 보내지 않았어요. 관리자가 비용 패널에서 예산을 늘릴 수 있어요.`],
     [/^(.+) shows a person's face, and the studio's rules keep faces from being sent to outside AI services\. An admin can change this under Data sent out\.$/, (m, a) => `${a}에 사람 얼굴이 있어요. 규칙상 얼굴이 있는 파일은 외부 AI로 보내지 않아요. 관리자가 '외부로 보낸 데이터'에서 바꿀 수 있어요.`],
     [/^The brand font has no (\w+) letters; the words use (.*)\.$/, (m, a, b) => `브랜드 폰트에 ${KO[a] || a} 글자가 없어서 문구는 ${b} 폰트를 써요.`],
     [/^The claim check reads English: have someone who reads (.+) check this version before it runs\.$/, (m, a) => `표현 검사는 영어만 읽어요: 이 버전은 ${KO[a] || a}를 아는 사람이 게재 전에 확인해 주세요.`],

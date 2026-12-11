@@ -265,6 +265,7 @@ def locate(scene: Path, product_photo: Path, name: str) -> tuple[float, float, f
         return tuple(hit["box"]) if hit.get("box") else None
     import anthropic
 
+    egress.attach(scene)        # the scene may show a person: the face rule and the log must see it (2026-12-11)
     im = Image.open(scene).convert("RGB")
     im.thumbnail((1024, 1024))                       # small enough that Claude does not resize it
     W, H = im.size

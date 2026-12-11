@@ -3,6 +3,11 @@
    English. To add another language, copy this file. */
 (() => {
   const ES = {
+  'New link': 'Nuevo enlace',
+  'The art director sends the client link.': 'El director de arte envía el enlace al cliente.',
+  'Make a new client link? The old one stops working.': '¿Crear un nuevo enlace para el cliente? El anterior dejará de funcionar.',
+  'This review has too many comments; resolve some or start a new version.': 'Esta revisión tiene demasiados comentarios; resuelve algunos o envía una nueva versión.',
+  'This review link is not valid.': 'Este enlace de revisión no es válido.',
   'ffmpeg': 'ffmpeg',
   'This month': 'Este mes',
   'paid jobs': 'trabajos de pago',
@@ -1461,16 +1466,17 @@
   const why = { 'lively voice': 'voz con energía', 'a lot said': 'mucho texto', 'a question or exclamation': 'una pregunta o exclamación', 'the strongest stretch left': 'el mejor tramo restante' };
   const kinds = { 'Shorts, TikTok, Reels 9:16': 'Shorts, TikTok, Reels 9:16', 'Instagram feed 4:5': 'feed de Instagram 4:5', 'Reels cover': 'portada de Reels' };
   const PATTERNS = [
+    [/^Works for (\d+) days\.$/, (m, a) => `Funciona durante ${a} días.`],
     [/^Free disk space: (\d+) GB$/, (m, a) => `Espacio libre en disco: ${a} GB`],
     [/^Fonts for Korean, Japanese and Chinese \(missing: (.+)\)$/, (m, a) => `Fuentes para coreano, japonés y chino (faltan: ${a})`],
-    [/^(.+) has \$([\d.]+) of its \$([\d.]+) monthly budget used; this would add an amount the provider doesn't publish\. Nothing was sent\. An admin can raise the budget under Spend\.$/, (m, a, b, c) => `${a === 'The studio' ? 'El estudio' : a.replace(/^Project /, 'El proyecto ')} ya ha usado $${b} de su presupuesto mensual de $${c}; esta tarea tiene un precio no publicado y no se envió. Un administrador puede subir el presupuesto en Gasto.`],
+    [/^(.+) has \$([\d.]+) of its \$([\d.]+) monthly budget used; this would add an amount the provider doesn't publish\. Nothing was sent\. An admin can raise the budget under Spend\.$/, (m, a, b, c) => `${a === 'The studio' ? 'El estudio' : a === 'Work with no project code' ? 'El trabajo sin código de proyecto' : a.replace(/^Project /, 'El proyecto ')} ya ha usado $${b} de su presupuesto mensual de $${c}; esta tarea tiene un precio no publicado y no se envió. Un administrador puede subir el presupuesto en Gasto.`],
     [/^Words with two final consonants often come out halting or wrong: (.+)\. A plainer word is safer\.$/, (m, a) => `Las palabras con doble consonante final suelen salir trabadas o mal: ${a}. Una palabra más sencilla es más segura.`],
     [/^A repeated syllable is often said wrong: (.+)\. A plainer word is safer\.$/, (m, a) => `Una sílaba repetida suele decirse mal: ${a}. Una palabra más sencilla es más segura.`],
     [/^Numbers and Latin letters in a Korean line are often read wrongly: (.+)\. Write them out in Hangul\.$/, (m, a) => `Los números y letras latinas en una frase coreana suelen leerse mal: ${a}. Escríbalos en hangul.`],
     [/^(\d+) syllables is more than (\S+) s holds \(about (\d+)\): it may be rushed or cut\. Shorten it or choose a longer clip\.$/, (m, a, b, c) => `${a} sílabas son más de lo que caben en ${b} s (unas ${c}): puede salir apresurada o cortada. Acórtela o elija un clip más largo.`],
     [/^(\d+) of (\d+) face\(s\) hidden( \(the main person kept\))?\. (.+)$/, (m, a, b, c, d) => `${a} de ${b} cara(s) ocultas${c ? ' (la persona principal se mantiene)' : ''}. ${ES[d] || d}`],
     [/^Hidden: (every face|faces except the main person|picked faces) \((blur|mosaic), (strong|normal|light)\)$/, (m, a, b, c) => `Oculto: ${{ 'every face': 'todas las caras', 'picked faces': 'caras elegidas' }[a] || 'todas salvo la principal'} (${b === 'blur' ? 'desenfoque' : 'mosaico'}, ${{ strong: 'fuerte', normal: 'medio', light: 'suave' }[c]})`],
-    [/^(.+) has \$([\d.]+) of its \$([\d.]+) monthly budget used; this would add about \$([\d.]+)\. Nothing was sent\. An admin can raise the budget under Spend\.$/, (m, a, b, c, d) => `${a === 'The studio' ? 'El estudio' : a.replace(/^Project /, 'El proyecto ')} ha usado $${b} de su presupuesto mensual de $${c}; esto añadiría unos $${d}. No se envió nada. Un administrador puede subir el presupuesto en Gasto.`],
+    [/^(.+) has \$([\d.]+) of its \$([\d.]+) monthly budget used; this would add about \$([\d.]+)\. Nothing was sent\. An admin can raise the budget under Spend\.$/, (m, a, b, c, d) => `${a === 'The studio' ? 'El estudio' : a === 'Work with no project code' ? 'El trabajo sin código de proyecto' : a.replace(/^Project /, 'El proyecto ')} ha usado $${b} de su presupuesto mensual de $${c}; esto añadiría unos $${d}. No se envió nada. Un administrador puede subir el presupuesto en Gasto.`],
     [/^(.+) shows a person's face, and the studio's rules keep faces from being sent to outside AI services\. An admin can change this under Data sent out\.$/, (m, a) => `${a} muestra la cara de una persona, y las reglas no permiten enviar caras a servicios de IA externos. Un administrador puede cambiarlo en Datos enviados fuera.`],
     [/^The brand font has no (\w+) letters; the words use (.*)\.$/, (m, a, b) => `La fuente de la marca no tiene letras en ${(ES[a] || a).toLowerCase()}; los textos usan ${b}.`],
     [/^The claim check reads English: have someone who reads (.+) check this version before it runs\.$/, (m, a) => `La revisión de afirmaciones lee inglés: que alguien que lea ${(ES[a] || a).toLowerCase()} revise esta versión antes de publicarla.`],

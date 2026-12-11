@@ -65,8 +65,31 @@ def _same(snap: dict, run: dict) -> bool:
 
 
 def _blank(rid: str) -> dict:
-    return {"run": rid, "stage": "draft", "token": secrets.token_urlsafe(16), "history": [], "comments": [],
-            "approved": None, "people": {}}
+    return {"run": rid, "stage": "draft", "token": secrets.token_urlsafe(16), "token_t": time.time(), "history": [],
+            "comments": [], "approved": None, "people": {}}
+
+
+def link_days() -> int:
+    """How long a client link works: a forwarded or leaked link used to work for good (2026-12-11)."""
+    import os
+    try:
+        return max(1, int(os.getenv("STUDIO_REVIEW_DAYS", "30")))
+    except ValueError:
+        return 30
+
+
+def rotate(rid: str) -> dict:
+    """A new client link; the old one stops working at once."""
+    with _lock:
+        d = _load()
+        a = d.get(rid) or _blank(rid)
+        a["token"], a["token_t"] = secrets.token_urlsafe(16), time.time()
+        d[rid] = a
+        _save(d)
+        return a
+
+
+MAX_COMMENTS = 300
 
 
 def get(rid: str) -> dict:
@@ -99,7 +122,7 @@ def view(run: dict) -> dict:
             "open_comments": sum(1 for c in a["comments"] if not c.get("resolved"))}
 
 
-def act(run: dict, action: str, who: str, role: str, note: str = "") -> dict:
+def act(run: dict, action: str, who: str, role: str, note: str = "", via: str = "") -> dict:
     if action not in ACTIONS:
         raise ValueError("Unknown step.")
     frm, to, need = ACTIONS[action]
@@ -123,6 +146,8 @@ def act(run: dict, action: str, who: str, role: str, note: str = "") -> dict:
         a["people"][role] = who
         entry = {"t": time.time(), "who": who, "role": role, "action": action, "from": stage, "to": to,
                  "note": (note or "").strip()[:500]}
+        if via:                            # where a client's decision came from (address, browser), for the record
+            entry["via"] = via[:200]
         a["history"].append(entry)
         if action == "submit":            # each version sent for review is kept, for before-and-after
             a.setdefault("versions", []).append({"t": entry["t"], "outputs": deliverables(run), "urls": urls(run)})
@@ -173,6 +198,12 @@ def comment(run: dict, who: str, role: str, text: str, slot: str | None = None, 
     with _lock:
         d = _load()
         a = d.get(run["id"]) or _blank(run["id"])
+        # a client comments only while it waits for them, and there is a ceiling: anyone with a link could post
+        # without end, and every post rewrites the whole approvals file (2026-12-11)
+        if role == "client" and view_stage(a, run) != "client_review":
+            raise ValueError("This isn't waiting for your review right now.")
+        if len(a["comments"]) >= MAX_COMMENTS:
+            raise ValueError("This review has too many comments; resolve some or start a new version.")
         a["comments"].append({"id": secrets.token_hex(4), "t": time.time(), "who": who, "role": role, "slot": slot,
                               "text": text, "resolved": False, "at": at, "pin": pin,
                               "asset": deliverables(run).get(slot) if slot else None})
@@ -215,7 +246,27 @@ def files_for_token(token: str) -> set[str]:
 
 
 def run_for_token(token: str) -> str | None:
-    return next((rid for rid, a in _load().items() if secrets.compare_digest(a.get("token", ""), token or "")), None)
+    """The run a client link is for, while the link is valid (made within link_days; older records have no date and
+    count from their first check)."""
+    if not token:
+        return None
+    for rid, a in _load().items():
+        if secrets.compare_digest(a.get("token", ""), token):
+            t = a.get("token_t")
+            if t and time.time() - t > link_days() * 86400:
+                return None
+            return rid
+    return None
+
+
+def client_view(v: dict) -> dict:
+    """What a client sees: the stage and their own comments. Staff notes, the history and people's names used to go
+    to anyone holding the link (2026-12-11)."""
+    comments = [c for c in v["comments"] if c.get("role") == "client"]
+    return {"stage": v["stage"], "label": v["label"], "changed_since_approval": v["changed_since_approval"],
+            "before": v["before"], "versions": v["versions"], "comments": comments, "history": [], "people": {},
+            "approved": {"t": v["approved"]["t"], "by": v["approved"]["by"]} if v.get("approved") else None,   # the client's own name
+            "open_comments": sum(1 for c in comments if not c.get("resolved"))}
 
 
 def ensure(rid: str) -> dict:

@@ -3011,3 +3011,93 @@ def test_new_scene_pictures_arriving_dont_undo_a_change_made_meanwhile(client, m
     f = recipes.get_run("run_takes1")["fields"]
     assert f["_scenes"]["step0"] == "a_picked"
     assert f["_takes"]["life"]["assets"] == ["a_new1", "a_new2"] and not f["_busy"].get("life")
+
+
+def test_a_client_link_shows_only_client_comments_and_goes_out_from_the_art_director(client, photos, monkeypatch):
+    """Security review: a client link showed staff notes ("margin is thin"), the history and people's names; a maker
+    could copy the link and sign off as the client from a private window; links never expired (2026-12-11)."""
+    from app import approvals
+    run = _social(client, photos, scene_photo=photos["scene"]["id"])
+    rid, base = run["id"], f"/api/runs/{run['id']}/approval"
+    tok = client.get(base).json()["approval"]["token"]
+    client.post(f"{base}/comments", json={"who": "Mina", "role": "maker", "text": "INTERNAL: margin is thin"})
+    client.post(base, json={"action": "submit", "who": "Mina", "role": "maker"})
+    client.post(base, json={"action": "request_changes", "who": "Alex", "role": "ad", "note": "INTERNAL: reused stock"})
+    client.post(base, json={"action": "submit", "who": "Mina", "role": "maker"})
+    client.post(base, json={"action": "ad_approve", "who": "Alex", "role": "ad"})
+    assert client.post(f"/api/review/{tok}/comments", json={"who": "Kim", "text": "Logo bigger"}).status_code == 200
+    seen = client.get(f"/api/review/{tok}").json()["approval"]
+    assert [c["text"] for c in seen["comments"]] == ["Logo bigger"]
+    assert seen["history"] == [] and seen["people"] == {} and "token" not in seen
+    assert "INTERNAL" not in str(client.get(f"/api/review/{tok}").json())
+    # sign-in on: only an art director gets the link, and a new link stops the old one
+    monkeypatch.setenv("STUDIO_AUTH", "header")
+    monkeypatch.setenv("STUDIO_ADS", "ad@co.test")
+    H = lambda e: {"X-Forwarded-Email": e}
+    try:
+        assert client.get(base, headers=H("min@co.test")).json()["approval"]["token"] is None
+        assert client.get(base, headers=H("ad@co.test")).json()["approval"]["token"] == tok
+        assert client.post(f"{base}/link", headers=H("min@co.test")).status_code == 403
+        new = client.post(f"{base}/link", headers=H("ad@co.test")).json()["approval"]["token"]
+        assert new != tok and client.get(f"/api/review/{tok}").status_code == 404
+        assert client.get(f"/api/review/{new}").status_code == 200
+    finally:
+        monkeypatch.delenv("STUDIO_AUTH", raising=False)
+    # an old link stops working
+    with approvals._lock:
+        d = approvals._load(); d[rid]["token_t"] -= 31 * 86400; approvals._save(d)
+    assert client.get(f"/api/review/{new}").status_code == 404
+
+
+def test_the_open_review_api_takes_only_small_requests_and_comments_while_it_waits(client, photos):
+    """Anyone could post 200 MB of JSON to the review API with a made-up link, and comment without end at any stage
+    (2026-12-11)."""
+    run = _social(client, photos, scene_photo=photos["scene"]["id"])
+    tok = client.get(f"/api/runs/{run['id']}/approval").json()["approval"]["token"]
+    r = client.post("/api/review/made-up/comments", content=b"{" + b" " * (70 << 10) + b"}",
+                    headers={"content-type": "application/json"})
+    assert r.status_code == 413
+    assert client.post(f"/api/review/{tok}/comments", json={"who": "Kim", "text": "hi"}).status_code == 400   # still a draft
+
+
+def test_a_signed_in_person_is_always_the_one_charged_and_blank_projects_have_a_limit(client, monkeypatch):
+    """A maker over their limit could type another name; a blank project code skipped every project limit (2026-12-11)."""
+    from app import budget, egress, store
+    tok = egress._user.set("min@co.test")
+    try:
+        j = store.create_job(task_type="image", provider="local", model="x", params={}, inputs={}, est_seconds=1,
+                             est_credits=0, est_usd=0, user_name="someone-new", project_code=None)
+        assert j["user_name"] == "min@co.test"
+    finally:
+        egress._user.reset(tok)
+    s = {"monthly_usd": 0, "project_usd": 5, "person_usd": 0, "projects": {}}
+    assert [k for k, *_ in budget._limits(s, "", "")] == ["project"]
+
+
+def test_finding_the_product_in_a_scene_goes_through_the_face_rule(monkeypatch, tmp_path):
+    """The scene picture was encoded by hand, so a scene with a person went to Claude past the face rule and the
+    log listed only the product photo (2026-12-11)."""
+    from PIL import Image
+    from app import egress, review
+    scene, prod = tmp_path / "scene.jpg", tmp_path / "prod.jpg"
+    Image.new("RGB", (64, 64), "white").save(scene); Image.new("RGB", (64, 64), "gray").save(prod)
+    sent = []
+    monkeypatch.setattr(review, "available", lambda: True)
+    monkeypatch.setattr(egress, "attach", lambda p: sent.append(str(p)))
+    monkeypatch.setattr(review, "_load", lambda: {})
+    def stop(*a, **k):
+        raise egress.Blocked("stop here")
+    monkeypatch.setattr(egress, "claude", stop)
+    assert review.locate(scene, prod, "a mug") is None
+    assert str(scene) in sent and str(prod) in sent
+
+
+def test_exports_cant_run_as_formulas_and_sign_in_must_be_named_exactly(monkeypatch):
+    """A project code like =HYPERLINK(...) ran when the usage export was opened in Excel; STUDIO_AUTH with a typo turned
+    sign-in off without a word (2026-12-11)."""
+    import pytest
+    from app import auth, recipes
+    assert recipes.cell("=HYPERLINK(1)") == "'=HYPERLINK(1)" and recipes.cell("@x") == "'@x" and recipes.cell("AB12") == "AB12"
+    monkeypatch.setenv("STUDIO_AUTH", "heder")
+    with pytest.raises(RuntimeError):
+        auth.mode()

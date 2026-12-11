@@ -22,7 +22,12 @@ COOKIE = "aurum_review"      # set by a client's review page, so its pictures lo
 
 
 def mode() -> str:
-    return "header" if os.getenv("STUDIO_AUTH", "off").lower() == "header" else "off"
+    """Only "off" and "header" are accepted: a typo (or the settings file not loaded) used to turn sign-in off without a
+    word, leaving the admin settings open (2026-12-11)."""
+    v = os.getenv("STUDIO_AUTH", "off").strip().lower()
+    if v not in ("off", "header"):
+        raise RuntimeError(f"STUDIO_AUTH must be off or header, not {v!r}. The studio won't start with sign-in unclear.")
+    return v
 
 
 def _header() -> str:

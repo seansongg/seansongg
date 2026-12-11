@@ -2229,6 +2229,14 @@ def perf_view(run: dict) -> dict | None:
     return {**{k: p[k] for k in ("rows", "matched", "unmatched", "notes")}, **a, "next": perf.next_batch(a, run["fields"])}
 
 
+def cell(v):
+    """A spreadsheet cell that can't run as a formula: text starting = + - @ (or a tab) is opened by Excel as one, so a
+    project code like =HYPERLINK(...) ran when someone opened the export (2026-12-11)."""
+    if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + v
+    return v
+
+
 def ad_batch_manifest(run: dict) -> str:
     """CSV naming every ad in the ZIP: file, scene, headline, format. For ad-manager uploads and reports."""
     import csv
@@ -2238,7 +2246,8 @@ def ad_batch_manifest(run: dict) -> str:
     w.writerow(["file", "ad_name", "scene", "hook", "headline", "format"])
     for o in run["outputs"]:
         if (o.get("slot") or "").startswith("ad_") and o.get("asset"):
-            w.writerow([batch_file(o), o.get("ad_name"), o.get("scene_n"), o.get("hook_n"), o.get("hook"), o.get("format")])
+            w.writerow([cell(x) for x in (batch_file(o), o.get("ad_name"), o.get("scene_n"), o.get("hook_n"), o.get("hook"),
+                                         o.get("format"))])
     return buf.getvalue()
 
 

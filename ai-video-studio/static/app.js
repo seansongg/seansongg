@@ -2299,8 +2299,10 @@ function renderApproval() {
   $('apSteps').innerHTML = AP_STEPS.map(([k, l], i) => `<li class="${i < at ? 'past' : i === at ? 'now' : ''}">${esc(l)}</li>`).join('');
   $('apChanged').hidden = !a.changed_since_approval.length;
   $('apChanged').textContent = a.changed_since_approval.length ? `Changed since the client approved it (${a.changed_since_approval.length} picture(s)): it needs approval again.` : '';
-  const link = location.origin + '/review/' + a.token;
-  $('apLink').value = link;
+  $('apLink').value = a.token ? location.origin + '/review/' + a.token : '';
+  $('apLink').placeholder = a.token ? '' : 'The art director sends the client link.';
+  $('apCopy').hidden = $('apNewLink').hidden = !a.token;
+  $('apLinkNote').textContent = a.token ? `Works for ${a.link_days} days.` : '';
   $('apActs').innerHTML = (AP_ACTIONS[a.stage] || []).map(([act, label, need]) =>
     `<button type="button" class="btn ${act === 'request_changes' || act === 'reopen' ? 'ghost' : ''}" data-act="${act}" ${need && need !== role ? 'disabled title="' + esc(label) + '"' : ''}>${esc(label)}</button>`).join('')
     + ((AP_ACTIONS[a.stage] || []).some(([, , need]) => need && need !== role) ? `<span class="sub">Switch “I am” to act as that person.</span>` : '');
@@ -2330,6 +2332,11 @@ const AP_DONE = { submit: 'sent it to the art director', ad_approve: 'passed it 
 const apWho = () => { const v = $('apWho').value.trim(); if (!v) throw new Error('Say who you are.'); try { localStorage.setItem('ap-who', v); localStorage.setItem('ap-role', $('apRole').value); } catch {} return v; };
 const apErr = x => { $('apErr').textContent = x.message; $('apErr').hidden = false; };
 $('apRole').onchange = renderApproval;
+$('apNewLink').onclick = async () => {
+  if (!confirm('Make a new client link? The old one stops working.')) return;
+  try { S.ap = await api(`/api/runs/${S.ap.run}/approval/link`, { method: 'POST' }); renderApproval(); }
+  catch (e) { $('apErr').textContent = e.message; $('apErr').hidden = false; }
+};
 $('apCopy').onclick = async () => { try { await navigator.clipboard.writeText($('apLink').value); $('apCopy').textContent = 'Copied'; setTimeout(() => { $('apCopy').textContent = 'Copy'; }, 1500); } catch { $('apLink').select(); } };
 $('apDlg').addEventListener('click', async e => {
   const pic = e.target.closest('#apGrid .ap-pic.pinnable');

@@ -8,6 +8,7 @@ Flow (what the first real job taught us to do, now one screen):
      side-by-side when the video comes back
 """
 import asyncio
+import re
 import time
 import csv
 import io
@@ -34,6 +35,7 @@ from .providers import PROVIDERS, pick
 
 @asynccontextmanager
 async def lifespan(_app):
+    auth.mode()            # stops the start when STUDIO_AUTH is neither off nor header
     store.init()
     recipes.init()
     loop_task = asyncio.create_task(worker.run())
@@ -57,6 +59,13 @@ async def body_size(request: Request, call_next):
         n = 0
     if n > (MAX_UPLOAD_MB + 20) << 20:
         return JSONResponse({"detail": f"That is over {MAX_UPLOAD_MB} MB."}, status_code=413)
+    # the client review API is open without sign-in and only ever takes a name and a comment: anyone could post
+    # 200 MB of JSON with a made-up link and fill the server's memory (2026-12-11)
+    if request.url.path.startswith("/api/review/") and request.method not in ("GET", "HEAD"):
+        if not request.headers.get("content-length"):
+            return JSONResponse({"detail": "Send the size of the request."}, status_code=411)
+        if n > 64 << 10:
+            return JSONResponse({"detail": "That is too long."}, status_code=413)
     return await call_next(request)
 
 
@@ -755,9 +764,9 @@ def usage_csv():
     buf = io.StringIO()
     cols = ["event_id", "created_at", "job_id", "user_name", "project_code", "provider", "model",
             "task_type", "output_seconds", "credits", "cost_usd", "status"]
-    w = csv.DictWriter(buf, fieldnames=cols)
+    w = csv.DictWriter(buf, fieldnames=cols, extrasaction="ignore")
     w.writeheader()
-    w.writerows(rows)
+    w.writerows({k: recipes.cell(v) for k, v in dict(r).items()} for r in rows)
     return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv",
                              headers={"Content-Disposition": "attachment; filename=usage_events.csv"})
 
@@ -2106,11 +2115,19 @@ def setup_check():
 
 
 # ---------- agency sign-off ----------
-def _approval_payload(run: dict, for_client: bool = False) -> dict:
+def _approval_payload(run: dict, for_client: bool = False, request: Request | None = None) -> dict:
     run = recipes.refresh_guide(run)
     a = approvals.view(run)
     if for_client:
-        a.pop("token", None)
+        a = approvals.client_view(a)
+    elif auth.mode() != "off":
+        # the client link goes out from the art director: a maker holding it could sign off in the client's name from
+        # a private window (2026-12-11)
+        u = getattr(request.state, "user", None) if request else None
+        if not (u and "ad" in u["roles"]):
+            a["token"] = None
+    if a.get("token"):
+        a["link_days"] = approvals.link_days()
     outs = [{"slot": approvals._key(o), "label": o.get("label", approvals._key(o)), "url": o["url"],
              "video": o["url"].lower().endswith(".mp4"), "before": a["before"].get(approvals._key(o))}
             for o in run["outputs"] if approvals._key(o) and (o.get("asset") or o.get("job"))]
@@ -2141,10 +2158,19 @@ class CommentReq(BaseModel):
 
 
 @app.get("/api/runs/{rid}/approval")
-def approval_get(rid: str):
+def approval_get(rid: str, request: Request):
     run = _run_or_404(rid)
     approvals.ensure(rid)
-    return _approval_payload(run)
+    return _approval_payload(run, request=request)
+
+
+@app.post("/api/runs/{rid}/approval/link")
+def approval_new_link(rid: str, request: Request):
+    """A new client link (art director); the old one stops working."""
+    run = _run_or_404(rid)
+    auth.require(request, "ad")
+    approvals.rotate(rid)
+    return _approval_payload(run, request=request)
 
 
 @app.post("/api/runs/{rid}/approval")
@@ -2155,7 +2181,7 @@ def approval_act(rid: str, req: ApprovalReq, request: Request):
         approvals.act(run, req.action, who, role, req.note)
     except ValueError as e:
         raise HTTPException(400, str(e))
-    return _approval_payload(run)
+    return _approval_payload(run, request=request)
 
 
 @app.post("/api/runs/{rid}/approval/comments")
@@ -2166,7 +2192,7 @@ def approval_comment(rid: str, req: CommentReq, request: Request):
         approvals.comment(run, who, role, req.text, req.slot, req.at, req.pin.model_dump() if req.pin else None)
     except ValueError as e:
         raise HTTPException(400, str(e))
-    return _approval_payload(run)
+    return _approval_payload(run, request=request)
 
 
 class ResolveReq(BaseModel):
@@ -2174,13 +2200,13 @@ class ResolveReq(BaseModel):
 
 
 @app.post("/api/runs/{rid}/approval/comments/{cid}/resolve")
-def approval_resolve(rid: str, cid: str, req: ResolveReq):
+def approval_resolve(rid: str, cid: str, req: ResolveReq, request: Request):
     run = _run_or_404(rid)
     try:
         approvals.resolve(run, cid, req.who)
     except ValueError as e:
         raise HTTPException(400, str(e))
-    return _approval_payload(run)
+    return _approval_payload(run, request=request)
 
 
 def _client_run(token: str) -> dict:
@@ -2191,11 +2217,12 @@ def _client_run(token: str) -> dict:
 
 
 @app.get("/review/{token}")
-def client_page(token: str):
+def client_page(token: str, request: Request):
     _client_run(token)
     r = FileResponse(ROOT / "static" / "review.html")
     # its pictures load without signing in (sign-in on): only while this link is valid
-    r.set_cookie(auth.COOKIE, token, httponly=True, samesite="lax", path="/files", max_age=7 * 24 * 3600)
+    https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+    r.set_cookie(auth.COOKIE, token, httponly=True, samesite="lax", path="/files", max_age=7 * 24 * 3600, secure=https)
     return r
 
 
@@ -2222,7 +2249,8 @@ def client_act(token: str, req: ClientActReq, request: Request):
     if req.seen and req.seen != approvals.fingerprint(run):
         raise HTTPException(409, "The work changed since you opened this page. Reload to see the new version.")
     try:
-        approvals.act(run, req.action, req.who, "client", req.note)
+        via = f"{request.client.host if request.client else ''} · {request.headers.get('user-agent', '')[:120]}"
+        approvals.act(run, req.action, req.who, "client", req.note, via=via)
     except ValueError as e:
         raise HTTPException(400, str(e))
     return _approval_payload(run, for_client=True)
@@ -2252,7 +2280,7 @@ class ReviewReq(BaseModel):
 
 
 @app.post("/api/jobs/{jid}/review")
-def send_video_for_review(jid: str, req: ReviewReq):
+def send_video_for_review(jid: str, req: ReviewReq, request: Request):
     """Put a finished video through sign-off. A newer cut of the same timeline edit becomes the next version of its
     review (the old one kept for before-and-after) instead of a second review."""
     j = store.get_job(jid)
@@ -2273,7 +2301,7 @@ def send_video_for_review(jid: str, req: ReviewReq):
                "error": None, "project_code": None}
     recipes._save(run)
     approvals.ensure(run["id"])
-    return _approval_payload(run)
+    return _approval_payload(run, request=request)
 
 
 # ---------- listing review ----------
@@ -3053,5 +3081,9 @@ def run_zip(rid: str):
             z.writestr("ads.csv", recipes.ad_batch_manifest(run))
     buf.seek(0)
     name = (run.get("project_code") or "listing").replace(" ", "_")
+    # a project code in Korean broke the download (the header takes Latin-1 only): ASCII name plus the real one
+    from urllib.parse import quote
+    plain = re.sub(r"[^A-Za-z0-9._-]", "_", name) or "listing"
     return StreamingResponse(buf, media_type="application/zip",
-                             headers={"Content-Disposition": f'attachment; filename="{name}_{rid}.zip"'})
+                             headers={"Content-Disposition": f'attachment; filename="{plain}_{rid}.zip"; '
+                                                             f"filename*=UTF-8''{quote(name)}_{rid}.zip"})
