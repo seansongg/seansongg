@@ -945,3 +945,4 @@ body[data-mode=timeline] .monitor,body[data-mode=timeline] .runs,body[data-mode=
 #startDlg label.start-hide{display:flex;flex-direction:row;gap:8px;align-items:center;justify-content:flex-start;text-align:left;margin-top:10px}
 #startDlg label.start-hide input{width:auto;margin:0}
 #startDlg>header{align-items:flex-start;justify-content:space-between}
+.retry-note{font-weight:400;opacity:.75;margin-left:4px}

@@ -84,6 +84,10 @@ def _video_prompt(sh: dict, f: dict) -> str:
         facts.pop()
     if facts:
         bits.append("The real product: " + "; ".join(facts) + ".")
+    # what the name says (a matte body, gold only on the rim), when there is room: a clip can drift too
+    named = products.from_name(f.get("product_name"))
+    if named and len(" ".join(bits + [named])) <= VIDEO_PROMPT_MAX:
+        bits.append(named)
     return " ".join(bits)[:VIDEO_PROMPT_MAX]
 
 
@@ -200,7 +204,8 @@ def _keyframe_prompt(i: int, f: dict, brand: dict) -> str:
             + (("open-state", "state-physics") if state == "closed" else ()))      # the closed sentence above says it
     look = PACE.sub("", look).strip().rstrip(";,").rstrip(".") + "."
     return _fit_prompt([(0, head), (0, look), (4 if pr else 2, people), (1, lessons.guards(f.get("product_card"), skip, _about(f))), (0, person),
-                        (0, products.prompt(card, _sent_parts(i, f, card), closed=state == "closed") if card else "")])
+                        (0, products.facts_for(card, f.get("product_name"), with_refs=_sent_parts(i, f, card) if card else None,
+                                               closed=state == "closed"))])
 
 
 def _sent_parts(i: int, f: dict, card: dict) -> list[dict]:
@@ -371,7 +376,20 @@ async def new_keyframes(rid: str, i: int, count: int = 1) -> dict:
     return get_run(rid)
 
 
-async def _collect_keyframes(rid: str, i: int, job_ids: list[str]) -> None:
+def _review_keyframe(f: dict, i: int, aid: str) -> dict | None:
+    """A new still checked against the real product and the shot (Claude), when the brand kit turns automatic
+    checks on and Claude is set up; None otherwise."""
+    brand, _ = ACT["brand"](f.get("brand_kit"))
+    if not (brand.get("auto_review") and review.available()):
+        return None
+    pid = f.get("product_card")
+    try:
+        return review.review(aid, f.get("product_photo"), products.get(pid), pid, f["_shots"][i]["text"], f.get("person_ref"))
+    except (RuntimeError, ValueError) as e:
+        return {"verdict": None, "summary": str(e)}
+
+
+async def _collect_keyframes(rid: str, i: int, job_ids: list[str], retry: bool = False) -> None:
     waited, done = 0, []
     while waited < 1800:
         done = [store.get_job(j) for j in job_ids]
@@ -392,6 +410,38 @@ async def _collect_keyframes(rid: str, i: int, job_ids: list[str]) -> None:
         if i:
             await asyncio.to_thread(recipes._flag_echo, aid, f)
         await asyncio.to_thread(recipes.auto_mark, aid, f["product_photo"], f["product_name"].strip(), _auto_claude())
+    verdicts = {aid: await asyncio.to_thread(recipes._review_keyframe, f, i, aid) for aid in got}
+    failed_all = bool(got) and all((v or {}).get("verdict") == "fail" for v in verdicts.values())
+    brand, _ = ACT["brand"](f.get("brand_kit"))
+    if failed_all and not retry and brand.get("auto_retry"):
+        # every new still failed its check: made once more, kept with the others for the person to pick (2026-12-11)
+        try:
+            _check_credits(SCENE_CREDITS)
+            _, aspect = SHOT_RATIOS.get(f.get("ratio") or "Vertical 9:16", SHOT_RATIOS["Vertical 9:16"])
+            j = await ACT["images"](_keyframe_prompt(i, f, brand), refs=_keyframe_refs(i, f), aspect=aspect,
+                                    project_code=f.get("project_code", ""), board=f.get("board") or None)
+            t = asyncio.create_task(_collect_keyframes(rid, i, [j["id"]], retry=True))
+            _tasks.add(t)
+            t.add_done_callback(_tasks.discard)
+            job_ids = [j["id"]]
+        except ValueError as e:
+            failed_all, job_ids = False, []
+            with _run_lock(rid):
+                run = get_run(rid)
+                run["error"] = f"The new still failed its check and couldn't be made again: {e}"[:300]
+                _save(run)
+        else:
+            with _run_lock(rid):
+                run = get_run(rid)
+                f2 = run["fields"]
+                f2.setdefault("_kbusy", {})[str(i)] = job_ids
+                for aid in got:
+                    if aid not in f2["_shots"][i]["takes"]:
+                        f2["_shots"][i]["takes"].append(aid)
+                f2["_shots"][i].setdefault("checks", {}).update({a: v for a, v in verdicts.items() if v})
+                run["error"] = "The new still failed its check; making it once more."
+                _save(run)
+            return
     with _run_lock(rid):
         run = get_run(rid)
         f = run["fields"]
@@ -402,6 +452,7 @@ async def _collect_keyframes(rid: str, i: int, job_ids: list[str]) -> None:
         for aid in got:
             if aid not in sh["takes"]:
                 sh["takes"].append(aid)
+        sh.setdefault("checks", {}).update({a: v for a, v in verdicts.items() if v})
         if not got:
             run["error"] = "None of the new keyframes came through."
         _save(run)

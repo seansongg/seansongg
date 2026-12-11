@@ -67,6 +67,7 @@ from .film import (
     VIDEO_PROMPT_MAX, OPEN_RX, CLOSED_RX, shot_state, _state_photos, _shot_state, PLACE_LIT, _place, shot_warnings,
     parse_shots, PACE, _keyframe_prompt, _sent_parts, _keyframe_refs, run_storyboard, _asset_path, ECHO_LIMIT,
     _flag_echo, auto_mark, _auto_claude, _shot, new_keyframes, _collect_keyframes, find_product, clear_interrupted,
+    _review_keyframe,
     resume_collectors, track_shot_fix, _collect_shot_fix, shot_update, _animate_plan, FREE_WHY, FILM_CUT, _shot_route,
     QUOTE_NONE_APPROVED, QUOTE_ALL_DONE, animate_quote, animate, _refresh_videos, assemble, _end_card, _with_card,
     _shot_fades,

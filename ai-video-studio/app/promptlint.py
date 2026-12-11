@@ -75,7 +75,9 @@ def check(prompt: str, own: str, product: str | None = None) -> list[str]:
         if not re.search(need, side, re.I):
             continue
         # a clashing word the person wrote themselves (a glossy counter in their shot) is their choice
-        hits = [m.group(0) for m in re.finditer(bad, prompt, re.I)]
+        # a word ruled out in its own clause ("no gloss, sheen or wet look") is not asked for
+        hits = [m.group(0) for m in re.finditer(bad, prompt, re.I)
+                if not re.search(r"\b(no|not|never|without|nor)\b[^.;:]*$", prompt[max(0, m.start() - 60):m.start()], re.I)]
         if product is not None:
             hits = [h for h in hits if not re.search(rf"\b{re.escape(h)}\b", own, re.I)]
         if hits:

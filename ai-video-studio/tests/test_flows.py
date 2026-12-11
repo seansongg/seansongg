@@ -3316,3 +3316,141 @@ def test_a_client_on_a_phone_sees_the_pictures_and_can_comment(client):
     phone = html[html.index("@media (max-width:600px)"):]
     assert ".bar{position:static" in phone and "font-size:16px" in phone and "min-height:44px" in phone
     assert html.index('id="who"') < html.index('id="grid"')            # the name comes before the pictures
+
+
+def test_a_products_name_becomes_rules_for_the_picture():
+    """Runs without a product card relied on the name alone, and a "matte teal mug with a thin gold rim" came out
+    glossy (2026-12-11). The name's finish and part colours become plain rules in every picture and clip prompt."""
+    from app import products, recipes
+    r = products.from_name("a matte teal ceramic coffee mug with a thin gold rim")
+    assert "matte" in r and "Gold only on the rim" in r
+    assert "The dropper is black" in products.from_name("an amber glass serum bottle with a black dropper")
+    assert products.from_name("plain box") == ""
+    f = {"product_name": "a matte teal ceramic coffee mug with a thin gold rim", "product_photo": None, "product_card": None,
+         "steps": "Pour in.", "look": "", "_shots": [{"text": "Wide shot: on a table", "camera": "Push in"}]}
+    for p in (recipes._scene_prompt("life", f, {}), recipes._keyframe_prompt(0, f, {}), recipes._video_prompt(f["_shots"][0], f),
+              recipes._ad_scene_prompt("life", f, {})):
+        assert "Gold only on the rim" in p and "surface is matte" in p
+    card = {"facts": ["Lid: closes flush"], "colours": []}
+    assert "surface is matte" in products.facts_for(card, "a matte black box")       # the card says nothing of finish
+
+
+def test_a_scene_that_fails_its_check_is_made_once_more_when_the_kit_says_so(client, photos, monkeypatch):
+    """Delivered pictures should all be right, not 4 of 6 (paid mug experiment, 2026-12-11). With the brand kit's
+    "make it again once" on, a remade scene that fails its check is made once more and only a passing one goes in;
+    never more than one retry."""
+    from app import recipes, store
+    run = client.post("/api/templates/amazon_listing/run", json={"fields": {
+        "product_photo": photos["product"]["id"], "product_name": "a matte teal ceramic mug", "generate_scenes": False,
+        "steps": "Pour in your coffee."}}).json()
+    rid = wait_until(lambda: (lambda r: r if r["status"] != "running" else None)(client.get(f"/api/runs/{run['id']}").json()))["id"]
+    monkeypatch.setitem(recipes.ACT, "brand", lambda kit=None: ({"auto_review": True, "auto_retry": True}, None))
+    seen = []
+
+    def review(run, key, aid):            # only this run's pictures: other tests' background work may call it too
+        if run["id"] != rid:
+            return None
+        seen.append(aid)
+        return {"verdict": "fail", "summary": "glossy, not matte"} if len(seen) == 1 else {"verdict": "pass"}
+    monkeypatch.setattr(recipes, "_auto_review", review)
+    import json
+    made_assets = []
+
+    async def fake_images(prompt, **k):      # paid pictures stand in as finished at once: the retry logic is the subject
+        j = store.create_job(task_type="image_gen", provider="mock", model="mock-1", params={"prompt": prompt}, inputs={},
+                             est_seconds=1, est_credits=7, est_usd=0.07)
+        aid = photos["scene"]["id"] if not made_assets else photos["product"]["id"]
+        made_assets.append(aid)
+        store.update_job(j["id"], status="succeeded", inputs=json.dumps({"result_asset": {"id": aid}}))
+        return store.get_job(j["id"])
+    monkeypatch.setitem(recipes.ACT, "images", fake_images)
+    old = {j["id"] for j in store.list_jobs(500) if j["task_type"] == "image_gen"}
+    assert client.post(f"/api/runs/{rid}/scenes/life", json={"count": 1}).status_code == 200
+    try:
+        f = wait_until(lambda: (lambda x: x if not (x.get("_busy") or {}).get("life") and (x.get("_scenes") or {}).get("life") else None)(
+            recipes.get_run(rid)["fields"]), timeout=180)
+    except AssertionError:
+        r = recipes.get_run(rid)
+        raise AssertionError(f"error={r.get('error')!r} busy={r['fields'].get('_busy')} takes={r['fields'].get('_takes')} seen={seen}")
+    new = {j["inputs"]["result_asset"]["id"] for j in store.list_jobs(500) if j["task_type"] == "image_gen" and j["id"] not in old}
+    assert len(new) == 2                                                  # the first try and one retry
+    failed = (f.get("_takes") or {}).get("life", {}).get("assets") or []
+    assert len(failed) == 1 and failed[0] in new                          # the failed one waits under Pick
+    assert f["_scenes"]["life"] in new and f["_scenes"]["life"] != failed[0]   # the passing retry is in use
+
+
+def _instant_images(monkeypatch, photos):
+    """Paid pictures stand in as finished at once (the retry logic is what these tests check)."""
+    import json
+    from app import recipes, store
+    made = []
+
+    async def fake(prompt, **k):
+        j = store.create_job(task_type="image_gen", provider="mock", model="mock-1", params={"prompt": prompt}, inputs={},
+                             est_seconds=1, est_credits=7, est_usd=0.07)
+        aid = [photos["scene"]["id"], photos["product"]["id"]][len(made) % 2]
+        made.append(aid)
+        store.update_job(j["id"], status="succeeded", inputs=json.dumps({"result_asset": {"id": aid}}))
+        return store.get_job(j["id"])
+    monkeypatch.setitem(recipes.ACT, "images", fake)
+    return made
+
+
+def test_storyboard_stills_and_ad_versions_that_fail_their_check_are_made_once_more(client, photos, monkeypatch):
+    """The "make it once more" setting reaches storyboard stills and ad versions too: when every new one fails its
+    check, one more is made; never more than once (2026-12-11)."""
+    from app import recipes
+    f = {"product_photo": photos["product"]["id"], "product_name": "a matte teal ceramic mug",
+         "shots": "Wide shot: the mug on a table // Push in\nHero shot: the mug centred // Pull back"}
+    rid = wait_run(client, client.post("/api/templates/storyboard_film/run", json={"fields": f}).json()["id"])["id"]
+    made = _instant_images(monkeypatch, photos)
+    monkeypatch.setitem(recipes.ACT, "brand", lambda kit=None: ({"auto_review": True, "auto_retry": True}, None))
+    calls = []
+
+    def review(fl, i, aid):
+        if aid not in made:                  # only the pictures this test made
+            return None
+        calls.append(aid)
+        return {"verdict": "fail" if len(calls) == 1 else "pass", "summary": "x"}
+    monkeypatch.setattr(recipes, "_review_keyframe", review)
+    assert client.post(f"/api/runs/{rid}/shots/1/keyframes", json={"count": 1}).status_code == 200
+    try:
+        sh = wait_until(lambda: (lambda x: x if not (x["fields"].get("_kbusy") or {}).get("1") and len(made) >= 2 else None)(
+            recipes.get_run(rid)), timeout=60)["fields"]["_shots"][1]
+    except AssertionError:
+        r = recipes.get_run(rid)
+        raise AssertionError(f"made={made} calls={calls} kbusy={r['fields'].get('_kbusy')} err={r.get('error')!r} takes={r['fields']['_shots'][1].get('takes')}")
+    assert len(made) == 2 and len(calls) == 2                       # one try, one retry, no more
+    assert set(made) <= set(sh["takes"])                           # both kept for the person to pick
+
+
+def test_one_stuck_or_orphaned_job_does_not_stop_the_others_finishing(client, photos, monkeypatch):
+    """Jobs were checked one after another: a running job whose service had gone raised on every tick, so every job
+    behind it stayed "running" for good, and one hung service call held up the rest (2026-12-11)."""
+    import asyncio, time
+    from app import store, worker
+    from app.providers import PROVIDERS
+    from app.providers.base import PollResult
+
+    class Hangs:
+        async def poll(self, task_id):
+            await asyncio.sleep(3600)
+            return PollResult(status="running", progress=0)
+    monkeypatch.setitem(PROVIDERS, "hangs", Hangs())
+    monkeypatch.setattr(worker, "POLL_TIMEOUT", 1, raising=False)
+    def running(provider):
+        j = store.create_job(task_type="text_to_image", provider=provider, model="x", params={"prompt": "a mug"},
+                             inputs={}, est_seconds=0, est_credits=0, est_usd=0, project_code=None)
+        store.update_job(j["id"], status="running", provider_task_id="t1")
+        return j["id"]
+    gone, hung = running("no_such_service"), running("hangs")
+    r = client.post("/api/images", json={"prompt": "a mug on a table", "refs": [{"asset": photos["product"]["id"], "tag": "product"}],
+                                          "aspect": "1:1", "provider": "mock"})
+    assert r.status_code == 200, r.text
+    jid = r.json()["id"] if "id" in r.json() else r.json()[0]["id"]
+    end = time.time() + 60
+    while time.time() < end and store.get_job(jid)["status"] in ("queued", "running"):
+        time.sleep(0.5)
+    assert store.get_job(jid)["status"] == "succeeded"
+    assert store.get_job(gone)["status"] == "failed" and "no longer set up" in store.get_job(gone)["error"]
+    store.update_job(hung, status="failed", error="test over")

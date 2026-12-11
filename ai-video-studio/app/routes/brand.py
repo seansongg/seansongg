@@ -32,6 +32,7 @@ class BrandReq(BaseModel):
     scene_look: str | None = Field(None, max_length=600)
     pronunciations: str | None = Field(None, max_length=2000)   # "Thorne & Vale = Thorn and Vale", one per line
     auto_review: bool | None = None   # check every new picture with Claude before it is used (costs a few cents each)
+    auto_retry: bool | None = None    # when a new picture fails that check, make it once more (one more picture's credits)
     logo: str | None = None           # asset id; "" removes it
     # the brand guide every ad is checked against (all optional)
     guide_colors: str | None = Field(None, max_length=300)     # "#1f2123 #f6f6f4 #c9a24b"
@@ -202,7 +203,7 @@ def _use_kit(kit: str) -> None:
 def new_kit(req: KitReq):
     """A new client brand kit, in use from now on. People and look start from the kit in use."""
     cur = _kit_data()
-    keep = {k: v for k, v in cur.items() if k.startswith("people_") or k in ("scene_look", "auto_review")}
+    keep = {k: v for k, v in cur.items() if k.startswith("people_") or k in ("scene_look", "auto_review", "auto_retry")}
     kid = "bk_" + uuid.uuid4().hex[:10]
     with _kits_lock:
         d = _kits()

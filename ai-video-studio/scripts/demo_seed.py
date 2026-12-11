@@ -88,6 +88,42 @@ def main() -> None:
         r = wait(rid)
         print(f"{name}: {r['status']}" + (f" ({r['error']})" if r.get("error") else ""))
 
+    # the mug storyboard taken all the way: stills approved, turned into clips (free here), cut on the timeline with
+    # music and captions, so the timeline in a demo isn't an empty screen
+    sb = runs["storyboard:mug"]
+    shots = call("GET", f"/api/runs/{sb}")["fields"].get("_shots") or []
+    for i in range(len(shots)):
+        call("POST", f"/api/runs/{sb}/shots/{i}", {"approve": True})
+    call("POST", f"/api/runs/{sb}/animate", {"takes": 1})
+    clips, end = [], time.time() + 300
+    while time.time() < end:
+        sh = call("GET", f"/api/runs/{sb}")["fields"].get("_shots") or []
+        jobs = [v["job"] for s_ in sh for v in s_.get("videos") or []]
+        if jobs and all(call("GET", f"/api/jobs/{j}")["status"] in ("succeeded", "failed") for j in jobs):
+            clips = [j for j in jobs if call("GET", f"/api/jobs/{j}")["status"] == "succeeded"]
+            break
+        time.sleep(3)
+    if clips:
+        music = folder / "demo_music.wav"
+        import subprocess
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "anoisesrc=color=pink:amplitude=0.05:duration=14",
+                        *[a for fq in (220, 277, 330) for a in ("-f", "lavfi", "-i", f"sine=frequency={fq}:duration=14")],
+                        "-filter_complex", "[1][2][3]amix=inputs=3,volume=0.5[ch];[0][ch]amix=inputs=2,afade=t=in:d=0.5,afade=t=out:st=12.5:d=1.5",
+                        str(music)], check=True, timeout=60)
+        edge = "----aurummusic"
+        body = (f"--{edge}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"demo_music.wav\"\r\n"
+                "Content-Type: audio/wav\r\n\r\n").encode() + music.read_bytes() + f"\r\n--{edge}--\r\n".encode()
+        mid = call("POST", "/api/assets", raw=body, ctype=f"multipart/form-data; boundary={edge}")["id"]
+        tl = call("POST", "/api/timelines", {"name": "Demo: teal mug, 9:16"})
+        doc = {"format": "9:16", "crossfade": 0.4, "keep_sound": False, "transition": "fade", "cap_style": "box",
+               "clips": [{"source": j, "in": 0, "out": 3.5, "label": f"Shot {n + 1}"} for n, j in enumerate(clips)],
+               "music": {"asset": mid, "volume": 0.5, "label": "Demo music"},
+               "captions": [{"start": 0.2, "end": 3.2, "text": "A slower morning."},
+                            {"start": 3.4, "end": 6.6, "text": "A thin gold rim."},
+                            {"start": 6.8, "end": 10.0, "text": "Made to be held."}]}
+        call("PUT", f"/api/timelines/{tl['id']}", {"rev": tl.get("rev", 0), "doc": doc})
+        print(f"timeline: {len(clips)} clips with music and captions")
+
     # one piece of work already through the art director, waiting on the client, with a client comment
     rid = runs["ads:serum"]
     base = f"/api/runs/{rid}/approval"

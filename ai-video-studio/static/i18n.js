@@ -775,6 +775,8 @@
     'Editing a video you shot?': '직접 찍은 영상을 편집하나요?',
     'Open the timeline': '타임라인 열기',
     "Don't open this by itself again": '다음부터 자동으로 열지 않기',
+    'When a new scene picture fails that check, make it once more (one more picture: about 7 credits)': '새 장면 그림이 검수에서 떨어지면 한 번 더 만들기 (그림 한 장 더: 약 7크레딧)',
+    '+7 if it fails the check': '검수에서 떨어지면 +7',
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',
   };

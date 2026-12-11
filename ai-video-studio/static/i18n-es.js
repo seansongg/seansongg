@@ -3,6 +3,8 @@
    English. To add another language, copy this file. */
 (() => {
   const ES = {
+  '+7 if it fails the check': '+7 si no pasa la revisión',
+  'When a new scene picture fails that check, make it once more (one more picture: about 7 credits)': 'Si una imagen de escena nueva no pasa la revisión, crearla una vez más (una imagen más: unos 7 créditos)',
   'Three steps from a product photo to a client sign-off. Nothing costs money until you press a button that shows a price.': 'Tres pasos de una foto de producto a la aprobación del cliente. Nada cuesta dinero hasta que pulsas un botón que muestra un precio.',
   'Set up the brand kit': 'Configura el kit de marca',
   'Logo, colours, fonts, words to avoid. Every picture, subtitle and ad uses it; one kit per client.': 'Logo, colores, fuentes, palabras que evitar. Todas las imágenes, subtítulos y anuncios lo usan; un kit por cliente.',

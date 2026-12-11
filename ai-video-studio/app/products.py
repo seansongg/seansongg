@@ -282,3 +282,51 @@ def colour_warnings(card: dict | None) -> list[str]:
             out.append(f"\"{m.group(0)}\" in \"{f[:60]}\": words like gold, champagne or beige make image models paint "
                        "far too yellow (a warm-grey lining came out tan, 2026-12-08). Add the colour measured from the photo.")
     return out
+
+
+# ---------------------------------------------------------------- facts read from the product's own name
+
+FINISHES = [
+    (r"\b(matte|matt|unglazed|chalky|velvety)\b", "Its surface is matte: soft, even light on it, no gloss, sheen or wet look."),
+    (r"\bsatin\b", "Its surface has a soft satin sheen: neither mirror-glossy nor flat."),
+    (r"\b(glossy|high-gloss|lacquered|lacquer|enamel(?:led)?)\b", "Its surface is glossy: crisp highlights from the light."),
+    (r"\bbrushed\b", "Its metal is brushed: fine parallel lines and a soft sheen, not a mirror."),
+    (r"\b(polished|mirror)\b", "Its metal is polished: it mirrors the light around it."),
+    (r"\bfrosted\b", "Its glass is frosted: soft and translucent, not clear."),
+]
+COLOURS = (r"gold|golden|silver|black|white|red|blue|green|teal|navy|amber|brass|copper|chrome|rose gold|cream|grey|gray|"
+           r"brown|tan|pink|yellow|orange|purple|beige|clear|wooden|wood|linen|leather|cork|bamboo|marble|glass|ceramic")
+PARTS = (r"rim|handle|lid|cap|dropper|label|band|buckle|clasp|strap|straps|base|spout|knob|zip|zipper|pump|stopper|"
+         r"cord|trim|edge|lining|sole|laces|frame|hinge|latch|ring|wick|cork|seal")
+_PART_RX = re.compile(rf"\b(?:a |an |the )?(?:thin |thick |small |slim |wide |narrow )?((?:{COLOURS})(?: (?:{COLOURS}))?) ({PARTS})\b", re.I)
+
+
+def from_name(name: str | None) -> str:
+    """What the product's own name says about it, as plain rules for the picture: its finish, and which colour belongs
+    to which part. Runs without a product card relied on the name alone; a "matte teal mug with a thin gold rim" came
+    out glossy, and gold can spread from the rim to the body (paid experiments, 2026-12-11)."""
+    n = (name or "").strip()
+    if not n:
+        return ""
+    out = [why for rx, why in FINISHES if re.search(rx, n, re.I)][:2]
+    for colour, part in _PART_RX.findall(n):
+        c = colour.lower()
+        if c in ("gold", "golden", "silver", "brass", "copper", "chrome", "rose gold"):
+            out.append(f"{c.capitalize()} only on the {part.lower()}; nowhere else on the product.")
+        else:
+            out.append(f"The {part.lower()} is {c}.")
+    return ("From the product's name: " + " ".join(out)) if out else ""
+
+
+def facts_for(card: dict | None, name: str | None, **kw) -> str:
+    """The card's sentences when there is a card, plus what the name says about the finish when the card doesn't;
+    the name's facts alone when there is no card."""
+    if not card:
+        return from_name(name)
+    text = prompt(card, **kw)
+    said = " ".join(str(x) for x in (card.get("facts") or []))
+    if not any(re.search(rx, said, re.I) for rx, _ in FINISHES):
+        finish = [why for rx, why in FINISHES if re.search(rx, name or "", re.I)][:1]
+        if finish:
+            text = (text + " " + finish[0]).strip()
+    return text

@@ -70,6 +70,8 @@ const MODES = {
   video_edit: { form: 'editForm', title: 'Edit a video', hash: 'edit',
     hint: 'Change an existing clip with a written instruction: time of day, objects, clothes, style.' },
 };
+// with automatic checks and "make it once more" on in the brand kit, a paid picture can cost one more: say so on the button
+const retryNote = () => { const b = S.brand || S.cfg?.brand || {}; return b.auto_review && b.auto_retry ? ' <small class="retry-note">+7 if it fails the check</small>' : ''; };
 function setMode(mode) {
   const m = MODES[mode]; if (!m) return;
   for (const [k, v] of Object.entries(MODES)) $(v.form).hidden = k !== mode;
@@ -1362,7 +1364,7 @@ function renderListing() {
   $('lkScenes').innerHTML = keys.length ? `<h3>Pictures</h3>${gapsHtml}<div class="lk-scenes">${keys.map(k => {
       const a = (r.scene_urls || {})[k]; const label = k === 'life' ? 'Scene' : 'Step ' + (Number(k.slice(-1)) + 1);
       return `<div class="lk-sc ${S.lkCmp === k ? 'on' : ''}">${a ? `<button type="button" class="lk-cmpbtn" data-k="${esc(k)}" title="Compare with your product photo"><img src="${esc(a)}" alt=""></button>` : '<span class="ph">none</span>'}
-        <span>${esc(label)} ${rvBadge((r.scene_reviews || {})[k])}${setBadge(r, k)}</span>${busy[k] ? '<em>Making…</em>' : `<span class="lk-row">${a ? `<button type="button" class="btn ghost lk-fix" data-k="${esc(k)}">Fix part</button>` : ''}<span class="lk-newrow"><select class="lk-n" data-k="${esc(k)}" aria-label="How many new pictures"><option value="1">1</option><option value="2">2</option><option value="4">4</option></select><button type="button" class="btn ghost lk-new" data-k="${esc(k)}">New picture · ~7 cr</button></span>${(r.scene_takes || {})[k] ? `<button type="button" class="btn lk-takes" data-k="${esc(k)}">Pick from ${r.scene_takes[k].length} new</button>` : ''}${(r.scene_undo || {})[k] ? `<button type="button" class="btn ghost lk-undo" data-k="${esc(k)}">Undo · free</button>` : ''}${a ? `<button type="button" class="btn ghost lk-report" data-k="${esc(k)}">Report a problem</button>` : ''}${a && k !== 'life' ? (f.person_ref === r.fields._scenes[k] ? '<em class="sub">Person for the set</em>' : `<button type="button" class="linkbtn lk-person" data-k="${esc(k)}">Use this person for the set</button>`) : ''}${a && r.review_available && !(r.scene_reviews || {})[k] ? `<button type="button" class="btn ghost lk-check" data-k="${esc(k)}">Check · ~$0.08</button>` : ''}${a ? ((f._ad_busy || {})[k] ? '<em>Making ad version…</em>' : `<button type="button" class="btn ghost lk-ad" data-k="${esc(k)}">Ad version 9:16 · ~7 cr</button>`) : ''}</span>`}${adVersions(r, k)}</div>`;
+        <span>${esc(label)} ${rvBadge((r.scene_reviews || {})[k])}${setBadge(r, k)}</span>${busy[k] ? '<em>Making…</em>' : `<span class="lk-row">${a ? `<button type="button" class="btn ghost lk-fix" data-k="${esc(k)}">Fix part</button>` : ''}<span class="lk-newrow"><select class="lk-n" data-k="${esc(k)}" aria-label="How many new pictures"><option value="1">1</option><option value="2">2</option><option value="4">4</option></select><button type="button" class="btn ghost lk-new" data-k="${esc(k)}">New picture · ~7 cr${retryNote()}</button></span>${(r.scene_takes || {})[k] ? `<button type="button" class="btn lk-takes" data-k="${esc(k)}">Pick from ${r.scene_takes[k].length} new</button>` : ''}${(r.scene_undo || {})[k] ? `<button type="button" class="btn ghost lk-undo" data-k="${esc(k)}">Undo · free</button>` : ''}${a ? `<button type="button" class="btn ghost lk-report" data-k="${esc(k)}">Report a problem</button>` : ''}${a && k !== 'life' ? (f.person_ref === r.fields._scenes[k] ? '<em class="sub">Person for the set</em>' : `<button type="button" class="linkbtn lk-person" data-k="${esc(k)}">Use this person for the set</button>`) : ''}${a && r.review_available && !(r.scene_reviews || {})[k] ? `<button type="button" class="btn ghost lk-check" data-k="${esc(k)}">Check · ~$0.08</button>` : ''}${a ? ((f._ad_busy || {})[k] ? '<em>Making ad version…</em>' : `<button type="button" class="btn ghost lk-ad" data-k="${esc(k)}">Ad version 9:16 · ~7 cr${retryNote()}</button>`) : ''}</span>`}${adVersions(r, k)}</div>`;
     }).join('')}</div>` : '';
   clearTimeout(lkTimer);
   if ((Object.keys(busy).length || vb || Object.keys(f._ad_busy || {}).length) && $('lkDlg').open) lkTimer = setTimeout(async () => { try { S.lk = await api('/api/runs/' + S.lk.id); renderListing(); refreshRuns(); } catch {} }, 3000);
@@ -1446,7 +1448,7 @@ $('lkScenes').addEventListener('click', async e => {
 $('lkScenes').addEventListener('change', e => {
   const sel = e.target.closest('.lk-n'); if (!sel) return;
   const n = Number(sel.value), b = sel.parentElement.querySelector('.lk-new');
-  b.textContent = n > 1 ? `New pictures ×${n} · ~${n * 7} cr` : 'New picture · ~7 cr';
+  b.innerHTML = esc(n > 1 ? `New pictures ×${n} · ~${n * 7} cr` : 'New picture · ~7 cr') + retryNote();
 });
 
 /* ---------- compare the whole set ---------- */
@@ -2019,6 +2021,7 @@ async function loadKit() {
   $('kGuideLogoMin').value = b.guide_logo_min || ''; $('kGuideLogoClear').value = b.guide_logo_clear || '';
   $('kPeoplePrompt').textContent = b.people_prompt ? 'Added to scene prompts: ' + b.people_prompt : '';
   $('kReview').checked = !!b.auto_review; $('kReview').disabled = !b.review_available;
+  $('kRetry').checked = !!b.auto_retry; $('kRetry').disabled = !b.review_available;
   $('kReviewNote').textContent = b.review_available ? '' : 'Needs Claude on this computer: run "ant auth login" (or set ANTHROPIC_API_KEY) and restart the studio. Until then, the checks show as a checklist when you pick a picture.';
   S.brand = b;
 }
@@ -2043,7 +2046,7 @@ $('kSave').onclick = async () => {
       primary: $('kPrimary').value, accent: $('kAccent').value, logo: S.kitLogo || '',
       font_display: S.kitFont.display, font_text: S.kitFont.text, listing_paper: $('kPaper').value, listing_ink: $('kInk').value,
       people_gender: $('kGender').value, people_age: $('kAge').value, people_style: $('kStyle').value,
-      people_notes: $('kPeopleNotes').value.trim(), scene_look: $('kLook').value.trim(), pronunciations: $('kPron').value.trim(), auto_review: $('kReview').checked,
+      people_notes: $('kPeopleNotes').value.trim(), scene_look: $('kLook').value.trim(), pronunciations: $('kPron').value.trim(), auto_review: $('kReview').checked, auto_retry: $('kRetry').checked,
       guide_colors: $('kGuideColors').value.trim(), guide_banned: $('kGuideBanned').value.trim(), guide_required: $('kGuideRequired').value.trim(),
       guide_logo_min: Number($('kGuideLogoMin').value) || 0, guide_logo_clear: Number($('kGuideLogoClear').value) || 0 }) });
     S.brand = b; renderPeople(); renderBrandSwitches();
@@ -2515,7 +2518,7 @@ async function renderStoryboard() {
           ${kb[String(i)] ? '<em>Making…</em>' : ''}</div>
         <div class="sb-acts">
           <button type="button" class="btn ${sh.approved ? 'ghost' : ''} sb-approve" data-i="${i}" data-v="${sh.approved ? 0 : 1}">${sh.approved ? 'Approved · undo' : 'Approve this still'}</button>
-          <button type="button" class="btn ghost sb-more" data-i="${i}" ${kb[String(i)] ? 'disabled' : ''}>Another still · ~7 cr</button>
+          <button type="button" class="btn ghost sb-more" data-i="${i}" ${kb[String(i)] ? 'disabled' : ''}>Another still · ~7 cr${retryNote()}</button>
           <button type="button" class="linkbtn sb-mark" data-i="${i}">${!sh.box ? 'Mark the product' : sh.box_by === 'person' ? 'Product marked' : 'Found automatically · check'}</button>
           ${!sh.box && S.cfg?.review_available ? `<button type="button" class="linkbtn sb-find" data-i="${i}">Find with Claude · ~$0.02</button>` : ''}
           ${sh.approved && vids.length && !vids.some(v => v.status === 'running') ? `<button type="button" class="btn ghost sb-again" data-i="${i}">Another clip</button>` : ''}

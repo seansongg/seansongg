@@ -32,8 +32,9 @@ def _social_prompt(f: dict, brand: dict) -> str:
     guards = lessons.guards(f.get("product_card"), text=_about(f))
     if guards:
         text += " " + guards
-    if card:
-        text += " " + products.prompt(card, products.refs(card))
+    facts = products.facts_for(card, f.get("product_name"), with_refs=products.refs(card) if card else None)
+    if facts:
+        text += " " + facts
     return text
 
 

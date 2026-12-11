@@ -175,7 +175,7 @@ def _scene_prompt(key: str, f: dict, brand: dict) -> str:
     person = ("Any hands or arms belong to the same person as in the person reference photo: same skin tone, build, "
               "wearing exactly what they wear there, the same sleeves or bare arms (no other clothes). Unless the step happens "
               "elsewhere, it is the same room, table and light as in that photo." if _person_for(key, f) else "")
-    facts = products.prompt(card, products.refs(card)) if card else ""
+    facts = products.facts_for(card, f.get("product_name"), with_refs=products.refs(card) if card else None)
     if key == "life":
         head = f"{name} in a calm, well-styled home setting where it would really be used, seen whole."
     else:
@@ -407,6 +407,8 @@ async def _regen(rid: str, key: str, job_id: str, source: str = "new") -> None:
                 t["assets"] = [new] + [a for a in t.get("assets", []) if a != new]
                 run["error"] = f"The new picture failed its check ({r.get('summary', '')[:160]}). Kept the current one; it is under Pick."
                 _save(run)
+            if source == "new":                       # kept under Pick either way; made once more if the kit says so
+                await _retry_once(rid, key, r)
             return
         with _run_lock(rid):
             run = get_run(rid)
@@ -434,6 +436,37 @@ async def _regen(rid: str, key: str, job_id: str, source: str = "new") -> None:
             run["fields"].setdefault("_busy", {}).pop(key, None)
             run["error"] = f"Picture change failed: {j.get('error') or j['status']}"
             _save(run)
+
+
+async def _retry_once(rid: str, key: str, verdict: dict) -> bool:
+    """With the brand kit's "make it again once" on, a new scene picture that failed its check is made once more
+    with the same prompt, and only a passing one goes in: delivered pictures should all be right, not 4 of 6 (the
+    paid mug experiment, 2026-12-11). Never more than one retry, and not past the account's credits."""
+    run = get_run(rid)
+    f = run["fields"]
+    brand, _ = ACT["brand"](f.get("brand_kit"))
+    if not brand.get("auto_retry"):
+        return False
+    try:
+        _check_credits(SCENE_CREDITS)
+        j = await ACT["images"](_scene_prompt(key, f, brand), refs=_scene_refs(f, key), aspect="1:1",
+                                project_code=f.get("project_code", ""), board=f.get("board") or None)
+    except ValueError as e:
+        with _run_lock(rid):
+            run = get_run(rid)
+            run["fields"].setdefault("_busy", {}).pop(key, None)
+            run["error"] = f"The new picture failed its check and couldn't be made again: {e}"[:300]
+            _save(run)
+        return True
+    with _run_lock(rid):
+        run = get_run(rid)
+        run["fields"].setdefault("_busy", {})[key] = j["id"]
+        run["error"] = f"The new picture failed its check ({(verdict.get('summary') or '')[:120]}); making it once more."
+        _save(run)
+    t = asyncio.create_task(_regen(rid, key, j["id"], "retry"))
+    _tasks.add(t)
+    t.add_done_callback(_tasks.discard)
+    return True
 
 
 def track_scene_job(rid: str, key: str, job_id: str, source: str = "fix") -> dict:
@@ -621,7 +654,7 @@ def _ad_scene_prompt(key: str, f: dict, brand: dict) -> str:
             "or floor with no objects, hands or text. A new photograph from a slightly higher, wider camera, not a stretched copy.")
     exact = "The product exactly as in the product reference image: same shape, colour, materials and hardware. No text, no logos."
     card = products.get(f.get("product_card"))
-    facts = products.prompt(card, products.refs(card)) if card else ""
+    facts = products.facts_for(card, f.get("product_name"), with_refs=products.refs(card) if card else None)
     return _fit_prompt([(0, head), (0, exact), (1, lessons.guards(f.get("product_card"), text=_about(f))), (0, facts)])
 
 
@@ -654,7 +687,7 @@ async def make_ad_scene(rid: str, key: str, count: int = 1) -> dict:
     return get_run(rid)
 
 
-async def _collect_ad_scenes(rid: str, key: str, src: str, job_ids: list[str]) -> None:
+async def _collect_ad_scenes(rid: str, key: str, src: str, job_ids: list[str], retry: bool = False) -> None:
     waited, done = 0, []
     while waited < 1800:
         done = [store.get_job(j) for j in job_ids]
@@ -672,6 +705,30 @@ async def _collect_ad_scenes(rid: str, key: str, src: str, job_ids: list[str]) -
         r = None if copy else await asyncio.to_thread(recipes._auto_review, get_run(rid), key, aid)
         new.append({"asset": aid, "from": key, "copy": copy, "verdict": (r or {}).get("verdict")})
         metrics.log("made", rid=rid, key=key, asset=aid, credits=metrics.job_credits(j["id"]), source="adscene")
+    f0 = get_run(rid)["fields"]
+    brand, _ = ACT["brand"](f0.get("brand_kit"))
+    if new and not retry and brand.get("auto_retry") and all(x["copy"] or x["verdict"] == "fail" for x in new):
+        # every ad version failed its check: made once more, the failed ones kept but not offered (2026-12-11)
+        try:
+            _check_credits(SCENE_CREDITS)
+            refs = [{"asset": f0["product_photo"], "tag": "product", "person": False}] + \
+                [{"asset": r["asset"], "tag": r["tag"], "person": False} for r in products.refs(products.get(f0.get("product_card")))] + \
+                [{"asset": src, "tag": "scene", "person": True}]
+            j = await ACT["images"](_ad_scene_prompt(key, f0, brand), refs=refs, aspect="9:16",
+                                    project_code=f0.get("project_code", ""), board=f0.get("board") or None)
+        except ValueError:
+            j = None
+        if j:
+            with _run_lock(rid):
+                run = get_run(rid)
+                run["fields"].setdefault("_ad_busy", {})[key] = [j["id"]]
+                run["fields"].setdefault("_ad_scenes", []).extend({**x, "copy": x["copy"] or "failed its check"} for x in new)
+                run["error"] = "The ad versions failed their check; making one more."
+                _save(run)
+            t = asyncio.create_task(_collect_ad_scenes(rid, key, src, [j["id"]], retry=True))
+            _tasks.add(t)
+            t.add_done_callback(_tasks.discard)
+            return
     with _run_lock(rid):
         run = get_run(rid)
         f = run["fields"]

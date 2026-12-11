@@ -3,6 +3,7 @@
 It "renders" for about 12 seconds and returns the reference video as the output,
 so the whole flow (upload, queue, progress, result, usage log) can be tried without a key.
 """
+import asyncio
 import subprocess
 import time
 
@@ -207,7 +208,15 @@ class MockProvider(Provider):
                         note="Demo only: a stand-in made on this computer, no credits.")
 
     async def submit(self, job):
+        """The stand-in work (ffmpeg, cutting the product out) runs off the event loop: run on it, every picture held
+        the whole studio for seconds, the offline demo froze while it rendered, and in a long run jobs piled up faster
+        than they finished (2026-12-11)."""
         tid = "mock_" + job["id"]
+        out = await asyncio.to_thread(self._make, job)
+        _tasks[tid] = {"start": time.time(), "output": out}
+        return tid
+
+    def _make(self, job):
         inp = job["inputs"]
         if job["task_type"] in ("text_to_video", "image_to_video"):
             out = _test_pattern(job)  # a generated clip, not the still image
@@ -224,8 +233,7 @@ class MockProvider(Provider):
             out = inp.get("video")
         else:
             out = inp.get("image") or inp.get("reference") or inp.get("character")
-        _tasks[tid] = {"start": time.time(), "output": out}
-        return tid
+        return out
 
     async def poll(self, task_id):
         t = _tasks.get(task_id)

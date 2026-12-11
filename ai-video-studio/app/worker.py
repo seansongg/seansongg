@@ -21,6 +21,8 @@ from .providers.runway import RunwayProvider
 
 log = logging.getLogger("studio.worker")
 _busy: set[str] = set()
+_polling: set[str] = set()      # jobs whose check is in flight, so a slow one isn't started twice
+POLL_TIMEOUT = 90               # a check that hangs longer is dropped and tried again next tick
 
 
 async def submit(job: dict) -> None:
@@ -164,6 +166,9 @@ async def _finish(job: dict, src: str) -> tuple[str, dict]:
 async def poll(job: dict) -> None:
     if not job.get("provider_task_id") or job["id"] in _busy:
         return
+    if job["provider"] not in PROVIDERS:     # e.g. a service removed from the install: say so instead of raising forever
+        store.update_job(job["id"], status="failed", error=f"The service {job['provider']!r} is no longer set up")
+        return
     res = await PROVIDERS[job["provider"]].poll(job["provider_task_id"])
     if res.status == "running":
         store.update_job(job["id"], progress=res.progress)
@@ -242,7 +247,23 @@ async def run() -> None:
     while True:
         try:
             for j in store.jobs_in(("running",)):
-                await poll(j)
+                if j["id"] not in _polling:
+                    _polling.add(j["id"])
+                    asyncio.create_task(_poll_one(j))
         except Exception:  # noqa: BLE001 - keep the loop alive; the next tick retries
             log.exception("poll tick failed")
         await asyncio.sleep(POLL_SECONDS)
+
+
+async def _poll_one(job: dict) -> None:
+    """One job's check, on its own: jobs used to be checked one after another, so a job whose service had gone
+    raised on every tick and every job behind it was never checked again, and one slow service call held up all
+    the rest (2026-12-11)."""
+    try:
+        await asyncio.wait_for(poll(job), POLL_TIMEOUT)
+    except asyncio.TimeoutError:
+        log.warning("checking %s took over %ss; trying again next tick", job["id"], POLL_TIMEOUT)
+    except Exception:  # noqa: BLE001 - this job only; the next tick retries it
+        log.exception("checking %s failed", job["id"])
+    finally:
+        _polling.discard(job["id"])
