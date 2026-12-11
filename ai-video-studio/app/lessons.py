@@ -73,7 +73,8 @@ BUILTIN = [
      "check": "Are props and surfaces clean and premium (no dust, scratches, dirty cars or worn tables)?",
      "from": "A grimy car and a worn table in a premium listing."},
     {"id": "stray-text", "title": "Stray text or logos",
-     "guard": "Unbranded props: no logos on keys, watches, cars or phones.",
+     # the prompt sentence names no objects: a word in a prompt invites the thing (a car beside a mug, 2026-12-11)
+     "guard": "Unbranded props: no logos or writing on anything in the scene.",
      "check": "Is the picture free of text, logos, watermarks and labels that shouldn't be there, including brand logos on car keys, watches, cars and phones?",
      "from": "Generated scenes can carry invented text; a car key came out with a logo like a real car maker's (2026-12-08)."},
     {"id": "pasted-look", "title": "Pasted-on look",

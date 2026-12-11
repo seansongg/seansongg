@@ -911,10 +911,11 @@ def people_prompt(b: dict) -> str:
     return out + "."
 
 
+# no objects named here: this goes into every product's scenes, and "polished car paint" (left from a key box's
+# scenes) put a car beside a coffee mug in 4 of 6 pictures (2026-12-11)
 DEFAULT_LOOK = ("Premium brand photography for an online store: styled, calm and aspirational. Everything in frame "
-                "is clean, new and well kept: spotless surfaces, freshly washed and polished car paint, tidy room, "
-                "neat, well-kept hands, no clutter, dust, scratches or wear. Soft natural light, restrained neutral "
-                "colours, shallow depth of field")
+                "is clean, new and well kept: spotless surfaces, tidy room, neat, well-kept hands, no clutter, dust, "
+                "scratches or wear. Soft natural light, restrained neutral colours, shallow depth of field")
 SHORT_LOOK = "Clean, premium and well kept: spotless surfaces, tidy rooms, soft natural light, restrained colours"
 
 

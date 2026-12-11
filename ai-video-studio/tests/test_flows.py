@@ -1033,7 +1033,7 @@ def test_a_storyboard_still_can_be_fixed_in_part_and_the_fix_waits_to_be_picked(
     s2 = done["fields"]["_shots"][0]
     assert len(s2["takes"]) == 2 and s2["key"] == sh["key"]                 # offered, not swapped in
     from app import lessons
-    assert "no logos on keys" in lessons.guards(None)
+    assert "no logos or writing" in lessons.guards(None)
 
 
 def test_auto_picks_a_model_per_shot_says_why_and_can_compare(client, photos, monkeypatch):
@@ -3140,3 +3140,13 @@ def test_offline_demo_stills_cut_the_product_onto_a_set(tmp_path):
         # none of the photo's backdrop came along, and the top rows are wall, not product
         assert (np.abs(a - back).sum(axis=2) < 6).mean() < 0.01
         assert a[:20].std() < 30
+
+
+def test_what_every_product_gets_in_its_prompt_names_no_objects():
+    """A coffee mug's scenes showed a car in 4 of 6 pictures (paid experiment, 2026-12-11): the default look said
+    "polished car paint" and a guard said "no logos on keys, watches, cars or phones", both left from a key box. Words
+    in a prompt invite the thing, so what goes to every product names no objects."""
+    import re
+    from app import lessons, listing
+    general = listing.DEFAULT_LOOK + " " + listing.SHORT_LOOK + " " + lessons.guards(None, text="a ceramic coffee mug")
+    assert not re.search(r"\b(cars?|keys?|watch(es)?|phones?|wallets?|bags?)\b", general, re.I), general
