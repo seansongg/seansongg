@@ -45,6 +45,60 @@ def _ref_path(job: dict) -> str | None:
     return None
 
 
+# wall and tabletop colours for demo scenes: calm interiors, so the offline demo looks like a set, not a test card
+ROOMS = [((232, 226, 216), (196, 170, 140)), ((214, 224, 222), (120, 132, 128)), ((238, 230, 222), (172, 120, 96)),
+         ((40, 44, 52), (88, 76, 66)), ((226, 232, 238), (210, 206, 200)), ((246, 238, 226), (150, 160, 140))]
+
+
+def _studio_scene(ref: str, prompt: str, seed: int, w: int, h: int, out) -> str:
+    """The product cut from its photo, standing on a table against a wall, with a soft shadow and window light: the
+    offline demo's stills looked like a photo pasted on a grey card, which undersold the studio in a pitch."""
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFilter
+    from ..listing import cutout
+    im, mask, _ = cutout(ref)
+    ys, xs = np.nonzero(mask > 128)
+    if len(xs) < 50:
+        raise ValueError("nothing cut out")
+    box = (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1)
+    prod, alpha = im.crop(box), Image.fromarray(mask).crop(box)
+    wall, table = ROOMS[seed % len(ROOMS)]
+    horizon = int(h * (0.58 + (seed // 5 % 9) / 100))
+    y = np.linspace(0, 1, h)[:, None]
+    x = np.linspace(0, 1, w)[None, :]
+    light = 1.08 - 0.22 * np.hypot(x - (0.25 if seed % 2 else 0.75), y - 0.2)     # window light from one side
+    rows = np.where(y < horizon / h, 1.0, 0.92 - 0.12 * (y - horizon / h))
+    base = np.where((y < horizon / h)[..., None], np.array(wall, float), np.array(table, float))
+    bg = Image.fromarray(np.clip(base * (light * rows)[..., None], 0, 255).astype("uint8"), "RGB")
+    head = prompt.split(":", 2)[1] if prompt.count(":") >= 2 else prompt
+    frac = next((f for k, f in SIZES if k in head), 0.6)
+    pw = int(w * min(frac, 0.9))
+    ph = max(1, int(prod.height * pw / prod.width))
+    if ph > h * 0.8:                                  # a tall product keeps to the frame
+        ph = int(h * 0.8)
+        pw = max(1, int(prod.width * ph / prod.height))
+    prod, alpha = prod.resize((pw, ph), Image.LANCZOS), alpha.resize((pw, ph), Image.LANCZOS)
+    cx = w // 2 + (seed // 7 % 41 - 20) * w // 300
+    foot = min(h - 8, horizon + int((h - horizon) * 0.45))
+    if foot - ph < h * 0.06 and frac <= 1:            # a tall product is never cut off at the top
+        k = (foot - h * 0.06) / ph
+        pw, ph = max(1, int(pw * k)), max(1, int(ph * k))
+        prod, alpha = prod.resize((pw, ph), Image.LANCZOS), alpha.resize((pw, ph), Image.LANCZOS)
+    x0, y0 = cx - pw // 2, foot - ph
+    shadow = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(shadow).ellipse((x0 + pw * 0.08, foot - ph * 0.04, x0 + pw * 0.92, foot + ph * 0.06), fill=120)
+    shadow = shadow.filter(ImageFilter.GaussianBlur(max(4, pw // 18)))
+    bg.paste(Image.new("RGB", (w, h), (20, 16, 12)), (0, 0), shadow)
+    bg.paste(prod, (x0, y0), alpha.filter(ImageFilter.GaussianBlur(0.8)))
+    if frac > 1:                                      # macro: a crop around the product's middle
+        cw, ch = int(w / frac * 1.4), int(h / frac * 1.4)
+        left = min(max(0, cx - cw // 2), w - cw)
+        top = min(max(0, foot - ph // 2 - ch // 2), h - ch)
+        bg = bg.crop((left, top, left + cw, top + ch)).resize((w, h), Image.LANCZOS)
+    bg.save(out)
+    return str(out)
+
+
 def _test_image(job: dict) -> str:
     """A stand-in still. With a product photo: the product placed at the size the shot asks for, on a tone of its own,
     so a storyboard's shots differ the way real stills do (one test card for every shot was flagged as a copy of
@@ -55,6 +109,11 @@ def _test_image(job: dict) -> str:
     seed = int(hashlib.sha1(f"{prompt}|{job.get('take') or 1}".encode()).hexdigest(), 16)
     ref = _ref_path(job)
     if ref:
+        try:
+            w, h = ASPECTS.get(str(job["params"].get("aspect") or "9:16"), (720, 1280))
+            return _studio_scene(ref, prompt, seed, w, h, out)
+        except Exception:  # noqa: BLE001 - a product that won't cut out gets the plain paste below
+            pass
         try:
             from PIL import Image, ImageFilter
             w, h = ASPECTS.get(str(job["params"].get("aspect") or "9:16"), (720, 1280))

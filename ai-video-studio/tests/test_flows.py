@@ -3108,3 +3108,35 @@ def test_voice_and_music_quotes_answer(client):
     pasted into the audio quote, naming things that don't exist there (found in the code split, 2026-12-11)."""
     r = client.post("/api/audio", json={"kind": "music", "prompt": "calm piano", "duration": 10, "quote": True})
     assert r.status_code == 200 and "usd" in r.json()
+
+
+def test_a_dropper_is_not_a_drop():
+    """A serum shot "the dropper and the label" got the dropped-object warning: the rule took any word starting with
+    "drop" (seen in the demo data, 2026-12-11). Only the action words warn."""
+    from app import recipes
+    drop = lambda t: any("Dropped or tossed" in w for w in recipes.shot_warnings(t))
+    assert not drop("Close-up: the dropper and the label, crisp")
+    assert not drop("Macro detail: the brush tips, soft light")
+    assert not drop("Hero shot: the box centred, the background falling into soft shadow")   # light, not an object
+    assert drop("A hand drops the key inside") and drop("The key falls into the tray") and drop("The cup tips over")
+
+
+def test_offline_demo_stills_cut_the_product_onto_a_set(tmp_path):
+    """Offline demo stills pasted the whole product photo, backdrop and all, on a grey card; they now cut the product
+    out and stand it on a table, whole and inside the frame (2026-12-11). Synthetic product only."""
+    import importlib.util
+    from pathlib import Path
+    import numpy as np
+    from PIL import Image
+    from app.providers import mock
+    spec = importlib.util.spec_from_file_location("demo_products", Path(__file__).parent.parent / "scripts" / "demo_products.py")
+    dp = importlib.util.module_from_spec(spec); spec.loader.exec_module(dp)
+    made = dp.make(tmp_path)
+    for k, (p, _) in made.items():
+        out = tmp_path / f"s_{k}.png"
+        mock._studio_scene(str(p), "hero shot: on a table", 4242, 720, 1280, out)
+        a = np.asarray(Image.open(out).convert("RGB")).astype(int)
+        back = np.array(dp.BACK)
+        # none of the photo's backdrop came along, and the top rows are wall, not product
+        assert (np.abs(a - back).sum(axis=2) < 6).mean() < 0.01
+        assert a[:20].std() < 30

@@ -9,6 +9,8 @@ bad result into a guard and a test, prices shown before anything is spent, editi
 - First time using it: [docs/사용안내.md](docs/사용안내.md) (Korean, one page).
 - Preparing the pitch: [docs/발표준비.md](docs/발표준비.md) (demo order, expected questions).
 - Server setup (a company VM, sign-in through the company's SSO): [deploy/README.md](deploy/README.md).
+- Moving it to the company (order of steps, what security will ask): [docs/회사이전.md](docs/회사이전.md).
+- Example work for an offline demo (made-up products, no cost): `python scripts/demo_seed.py` with the studio running offline.
 - What went wrong and what stops it now: [QUALITY.md](QUALITY.md). Rules for working on it: [CLAUDE.md](CLAUDE.md).
 
 This is a personal prototype with dummy data and a neutral product (a mug). A company build belongs in

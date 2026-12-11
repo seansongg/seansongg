@@ -51,7 +51,10 @@ SHOT_RULES = [
      "AI video can't work small mechanisms: a hand 'pressing the latch' slid the whole latch as one block "
      "(2026-12-08). Let the hand rest still on the fastened latch, or cut from open to closed; don't ask the clip "
      "to move the hardware."),
-    (r"\b(drop\w*|toss\w*|throw\w*|lets? go|falls?|tips?)\b",
+    # the action words only: "drop\w*" also took "the dropper" (a serum bottle's part) and "tips" took "brush tips"
+    # (2026-12-11)
+    (r"\b(drop|drops|dropped|dropping|toss|tosses|tossed|tossing|throw|throws|threw|thrown|throwing|lets? go|"
+     r"falls?|fell|tips over|tipped over|tipping over)\b",
      "Dropped or tossed small objects stick to the fingers or float in AI video: a car key hung under the fingers "
      "(2026-12-08). Start with the object already in place, or have the hand lower it all the way down and set it "
      "down before letting go."),
