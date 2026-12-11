@@ -15,7 +15,7 @@
     <nav class="tasks" id="taskTabs" aria-label="Task type"></nav>
     <div class="rail-foot">
       <div class="langsw" role="group" aria-label="Language" data-no-i18n><button type="button" data-lang-set="ko" aria-pressed="false">한국어</button><button type="button" data-lang-set="en" aria-pressed="false">English</button></div>
-      <button type="button" class="kit-btn" id="qBtn">Quality</button><button type="button" class="kit-btn" id="kitBtn">Brand kit</button><button type="button" class="kit-btn" id="egBtn">Data sent out</button><button type="button" class="kit-btn" id="setupBtn">Setup check</button>
+      <button type="button" class="kit-btn" id="qBtn">Quality</button><button type="button" class="kit-btn" id="kitBtn">Brand kit</button><button type="button" class="kit-btn" id="egBtn">Data sent out</button><button type="button" class="kit-btn" id="setupBtn">Setup check</button><button type="button" class="kit-btn" id="startBtn">Start here</button>
       <p class="sub me-line" id="meLine" hidden></p>
     </div>
   </div>
@@ -850,6 +850,16 @@
   </form>
 </dialog>
 
+<dialog id="startDlg" aria-labelledby="startTitle">
+  <header class="inline gap"><div><h2 id="startTitle">Start here</h2><p class="sub">Three steps from a product photo to a client sign-off. Nothing costs money until you press a button that shows a price.</p></div><form method="dialog"><button class="btn ghost">Close</button></form></header>
+  <ol class="start-steps" id="startSteps">
+    <li data-step="kit"><b class="start-n" aria-hidden="true">1</b><div><h3>Set up the brand kit</h3><p class="sub">Logo, colours, fonts, words to avoid. Every picture, subtitle and ad uses it; one kit per client.</p><button type="button" class="btn ghost" data-go="kit">Open the brand kit</button></div></li>
+    <li data-step="run"><b class="start-n" aria-hidden="true">2</b><div><h3>Run a template</h3><p class="sub">Pick one (a storyboard film, a listing set, social ads), add a product photo and a few lines. The price shows before you run it; the video is made only after you approve the stills.</p><button type="button" class="btn ghost" data-go="templates">Open templates</button></div></li>
+    <li data-step="signoff"><b class="start-n" aria-hidden="true">3</b><div><h3>Send it for sign-off</h3><p class="sub">In the run list, Sign-off sends it to the art director, who sends the client a link. Comments sit on the picture or the moment in the video.</p><button type="button" class="btn ghost" data-go="runs">See the run list</button></div></li>
+  </ol>
+  <p class="sub start-more"><span>First time on this computer?</span> <button type="button" class="linkbtn" data-go="setup">Check the setup</button> · <span>Editing a video you shot?</span> <button type="button" class="linkbtn" data-go="timeline">Open the timeline</button></p>
+  <label class="start-hide sub"><input type="checkbox" id="startHide"><span>Don't open this by itself again</span></label>
+</dialog>
 <dialog id="setupDlg" aria-labelledby="setupTitle">
   <header class="inline gap"><div><h2 id="setupTitle">Setup check</h2><p class="sub">What this computer has for the studio, and what to do about anything missing.</p></div><form method="dialog"><button class="btn ghost">Close</button></form></header>
   <ul class="setup-list" id="setupList"></ul>

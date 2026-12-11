@@ -927,6 +927,14 @@ body[data-mode=timeline] .monitor,body[data-mode=timeline] .runs,body[data-mode=
 .lk-thumbs,.lk-side,.take-grid,.take-ref,.sa-sets,.set-grid,.cap-list,.cv-libgrid{grid-auto-rows:max-content}
 
 #setupDlg{max-width:720px;width:92vw}
+#startDlg{max-width:680px;width:92vw}
+.start-steps{list-style:none;margin:16px 0;padding:0;display:grid;gap:14px}
+.start-steps li{display:flex;gap:14px;align-items:flex-start;padding:14px;border:1px solid var(--line);border-radius:12px}
+.start-steps h3{margin:0 0 4px;font-size:16px}
+.start-steps .start-n{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--line);color:var(--ink);font-size:14px}
+.start-steps li.done .start-n{background:#3fb27f;color:#08140e}
+.start-steps li.done h3::after{content:" ✓";color:#3fb27f}
+.start-steps .btn{margin-top:8px}
 .setup-list{list-style:none;margin:12px 0;padding:0;display:grid;gap:10px}
 .setup-list li{display:flex;gap:12px;align-items:flex-start}
 .setup-list li>b{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;flex:none;font-size:13px}
@@ -934,3 +942,6 @@ body[data-mode=timeline] .monitor,body[data-mode=timeline] .runs,body[data-mode=
 .setup-list li.bad>b{background:#e5534b;color:#fff}
 .setup-list li.opt>b{background:var(--line);color:var(--ink)}
 .setup-list code{font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+#startDlg label.start-hide{display:flex;flex-direction:row;gap:8px;align-items:center;justify-content:flex-start;text-align:left;margin-top:10px}
+#startDlg label.start-hide input{width:auto;margin:0}
+#startDlg>header{align-items:flex-start;justify-content:space-between}

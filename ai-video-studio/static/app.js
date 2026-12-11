@@ -2762,6 +2762,35 @@ $('finGo').onclick = async () => {
 $('finDlg').addEventListener('close', () => clearTimeout(finTimer));
 window.studio = { $, esc, api, post, uploadFile, S, openAds, openApproval };   // for canvas.js
 
+/* ---------- start here: three steps for someone new, ticked off as they are done ---------- */
+async function openStart() {
+  if (!$('startDlg').open) $('startDlg').showModal();
+  const done = { kit: false, run: false, signoff: false };
+  try {
+    const b = S.cfg?.brand || {};
+    done.kit = !!(b.logo || (b.name && b.name !== 'Aurum'));
+    const runs = await api('/api/runs');
+    done.run = runs.some(r => r.status === 'done');
+  } catch {}
+  for (const li of $('startSteps').children) li.classList.toggle('done', !!done[li.dataset.step]);
+  try { $('startHide').checked = localStorage.getItem('aurum.start') === 'hide'; } catch {}
+}
+$('startBtn').onclick = openStart;
+$('startHide').onchange = () => { try { localStorage.setItem('aurum.start', $('startHide').checked ? 'hide' : 'seen'); } catch {} };
+$('startDlg').addEventListener('click', e => {
+  const g = e.target.closest('[data-go]')?.dataset.go; if (!g) return;
+  $('startDlg').close();
+  if (g === 'kit') $('kitBtn').click();
+  else if (g === 'setup') $('setupBtn').click();
+  else if (g === 'templates' || g === 'runs') { setMode('templates'); if (g === 'runs') document.getElementById('runsTitle')?.scrollIntoView({ block: 'start' }); }
+  else if (g === 'timeline') setMode('timeline');
+});
+// opens by itself on a first visit to this computer (not again once seen or turned off)
+setTimeout(() => {
+  let seen = null; try { seen = localStorage.getItem('aurum.start'); } catch {}
+  if (!seen) { try { localStorage.setItem('aurum.start', 'seen'); } catch {} openStart(); }
+}, 600);
+
 /* ---------- setup check: what this computer has, and what to do about what's missing ---------- */
 $('setupBtn').onclick = async () => {
   $('setupList').innerHTML = `<li class="sub">${esc(tr('Checking…'))}</li>`; $('setupSum').textContent = '';

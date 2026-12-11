@@ -3,6 +3,21 @@
    English. To add another language, copy this file. */
 (() => {
   const ES = {
+  'Three steps from a product photo to a client sign-off. Nothing costs money until you press a button that shows a price.': 'Tres pasos de una foto de producto a la aprobación del cliente. Nada cuesta dinero hasta que pulsas un botón que muestra un precio.',
+  'Set up the brand kit': 'Configura el kit de marca',
+  'Logo, colours, fonts, words to avoid. Every picture, subtitle and ad uses it; one kit per client.': 'Logo, colores, fuentes, palabras que evitar. Todas las imágenes, subtítulos y anuncios lo usan; un kit por cliente.',
+  'Open the brand kit': 'Abrir el kit de marca',
+  'Run a template': 'Ejecuta una plantilla',
+  'Pick one (a storyboard film, a listing set, social ads), add a product photo and a few lines. The price shows before you run it; the video is made only after you approve the stills.': 'Elige una (película de storyboard, set de ficha, anuncios sociales), añade una foto del producto y unas líneas. El precio aparece antes de ejecutarla; el vídeo se hace solo después de aprobar las imágenes.',
+  'Open templates': 'Abrir plantillas',
+  'Send it for sign-off': 'Envíalo a aprobación',
+  'In the run list, Sign-off sends it to the art director, who sends the client a link. Comments sit on the picture or the moment in the video.': 'En la lista de ejecuciones, Sign-off lo envía al director de arte, que envía un enlace al cliente. Los comentarios van sobre la imagen o el momento del vídeo.',
+  'See the run list': 'Ver la lista de ejecuciones',
+  'First time on this computer?': '¿Primera vez en este ordenador?',
+  'Check the setup': 'Comprobar la instalación',
+  'Editing a video you shot?': '¿Editas un vídeo que grabaste?',
+  'Open the timeline': 'Abrir la línea de tiempo',
+  "Don't open this by itself again": 'No abrir esto solo otra vez',
   'New link': 'Nuevo enlace',
   'The art director sends the client link.': 'El director de arte envía el enlace al cliente.',
   'Make a new client link? The old one stops working.': '¿Crear un nuevo enlace para el cliente? El anterior dejará de funcionar.',
