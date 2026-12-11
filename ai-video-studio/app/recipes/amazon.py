@@ -8,7 +8,8 @@ import traceback
 import tempfile
 from pathlib import Path
 
-from .. import aplus, assets, direction, lessons, listing, products, regions, review, store, metrics
+from .. import aplus, assets, direction, lessons, listing, products, promptlint, regions, review, store, metrics
+from .core import _own_text  # noqa: F401 - kept here for the experiment code
 from .. import recipes  # the package: names other parts or tests may swap are read from it when used
 from .core import ACT, _tasks, _save, Ctx, _run_lock, _once, get_run
 
@@ -172,8 +173,8 @@ def _scene_prompt(key: str, f: dict, brand: dict) -> str:
     look = (f.get("look") or brand.get("scene_look") or LISTING_LOOK).strip().rstrip(".") + "."
     exact = "The product exactly as in the reference image: same shape, colour, materials and hardware. No text, no logos, no watermarks."
     person = ("Any hands or arms belong to the same person as in the person reference photo: same skin tone, build, "
-              "wristwatch on the same wrist, and the same sleeves or bare arms (no other clothes). Unless the step happens "
-              "elsewhere (outdoors, at a car), it is the same room, table and light as in that photo." if _person_for(key, f) else "")
+              "wearing exactly what they wear there, the same sleeves or bare arms (no other clothes). Unless the step happens "
+              "elsewhere, it is the same room, table and light as in that photo." if _person_for(key, f) else "")
     facts = products.prompt(card, products.refs(card)) if card else ""
     if key == "life":
         head = f"{name} in a calm, well-styled home setting where it would really be used, seen whole."
@@ -614,7 +615,7 @@ def _ad_scene_prompt(key: str, f: dict, brand: dict) -> str:
     name = f["product_name"].strip()
     what = _scene_what(key, f)
     head = (f"One vertical 9:16 photograph for a social ad, the same moment as the scene reference photo ({what}): the same "
-            f"person, hands, watch and sleeves, the same room, table and light. Composed for words: the whole {name} sits in "
+            f"person, hands and sleeves, wearing what they wear there, the same room, table and light. Composed for words: the whole {name} sits in "
             "the upper half of the frame with space around it, and the lower third is a calm, empty stretch of the same table "
             "or floor with no objects, hands or text. A new photograph from a slightly higher, wider camera, not a stretched copy.")
     exact = "The product exactly as in the product reference image: same shape, colour, materials and hardware. No text, no logos."
@@ -694,8 +695,31 @@ def _plain_prompt(key: str, f: dict, brand: dict) -> str:
     return _fit_prompt([(0, head), (0, look), (0, "The product as in the reference image.")])
 
 
-async def start_experiment(rid: str, keys: list[str], per_arm: int) -> dict:
-    """Make each scene the studio way and the plain way, per_arm pictures each. They never replace pictures in use."""
+def experiment_preview(rid: str, keys: list[str]) -> list[dict]:
+    """The exact prompts an experiment would send, each with the prompt checks' notes. Free: nothing is sent. A car
+    appeared in 4 of 6 paid pictures from sentences that could have been read first (2026-12-11)."""
+    run = get_run(rid)
+    f = run["fields"]
+    steps = _lines(f.get("steps"))
+    keys = [k for k in keys if k in SCENE_SLOT and (k == "life" or int(k[-1]) < len(steps))]
+    brand, _ = ACT["brand"](f.get("brand_kit"))
+    own = _own_text(f)
+    out = []
+    for k in keys:
+        for arm in ("studio", "plain"):
+            prompt = _scene_prompt(k, f, brand) if arm == "studio" else _plain_prompt(k, f, brand)
+            out.append({"key": k, "arm": arm, "prompt": prompt, "notes": promptlint.check(prompt, own)})
+    return out
+
+
+async def start_experiment(rid: str, keys: list[str], per_arm: int, force: bool = False) -> dict:
+    """Make each scene the studio way and the plain way, per_arm pictures each. They never replace pictures in use.
+    Refused while a prompt has a problem the checks find, unless force: the money goes only on prompts read first."""
+    if not force:
+        bad = [p for p in experiment_preview(rid, keys) if p["notes"]]
+        if bad:
+            raise ValueError("Nothing was sent: a prompt has a problem. " + "; ".join(
+                f"{p['key']} ({p['arm']}): {p['notes'][0]}" for p in bad[:3]))
     run = get_run(rid)
     f = run["fields"]
     steps = _lines(f.get("steps"))

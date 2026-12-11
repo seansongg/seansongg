@@ -1,5 +1,6 @@
 """Runs: storage, locks, the step log (Ctx), starting a run and the shared run view (get_run)."""
 import asyncio
+import contextvars
 import json
 import threading
 import traceback
@@ -15,8 +16,50 @@ POLL = 3                  # parts read it as recipes.POLL, where tests set it
 _tasks: set = set()
 
 
+# what the person wrote for the run being worked on, so a paid prompt naming something nobody asked for is caught
+# before it is sent (a car in 4 of 6 paid mug pictures, 2026-12-11)
+OWN = contextvars.ContextVar("own_text", default=None)
+CHECKED = ("images", "generate")      # the paid actions whose prompt the studio writes
+
+
+class PromptProblem(ValueError):
+    pass
+
+
+def _checked(name: str, fn):
+    def call(prompt, *a, **k):
+        own = OWN.get()
+        if own is not None and isinstance(prompt, str):
+            from .. import promptlint
+            notes = promptlint.check(prompt, own)
+            if notes:
+                import os
+                if os.getenv("STUDIO_DEBUG_PROMPTS"):
+                    print("PROMPT REFUSED:", notes, "\nOWN:", own[:400], "\nPROMPT:", prompt)
+                raise PromptProblem(f"Nothing was sent: the prompt for this {'picture' if name == 'images' else 'clip'} "
+                                    f"has a problem. {notes[0]}")
+        return fn(prompt, *a, **k)
+    call.__wrapped__ = fn
+    return call
+
+
 def bind(actions: dict) -> None:
-    ACT.update(actions)
+    ACT.update({k: (_checked(k, v) if k in CHECKED else v) for k, v in actions.items()})
+
+
+def _own_text(f: dict) -> str:
+    """Everything the person wrote for this run: what a prompt may name without inviting something nobody asked for."""
+    card = products.get(f.get("product_card")) or {}
+    bits = [str(v) for k, v in f.items() if not k.startswith("_") and isinstance(v, str)]
+    bits += [sh.get("text") or "" for sh in f.get("_shots") or []]
+    bits += [str(x) for x in card.get("facts") or []] + [str(card.get("name") or "")]
+    try:                                  # the brand kit's look and words are the person's too
+        brand = ACT["brand"](f.get("brand_kit"))[0] if "brand" in ACT else {}
+        bits += [str(v) for v in brand.values() if isinstance(v, str)]
+    except Exception:  # noqa: BLE001 - a missing kit adds nothing
+        pass
+    return " ".join(bits)
+
 
 
 def now() -> str:
@@ -137,6 +180,7 @@ _heavy: dict[int, asyncio.Semaphore] = {}       # one queue per event loop (test
 
 async def _go(run: dict, recipe: dict) -> None:
     ctx = Ctx(run)
+    OWN.set(_own_text(run["fields"]))
     try:
         if recipe.get("heavy"):
             sem = _heavy.setdefault(id(asyncio.get_running_loop()), asyncio.Semaphore(1))
@@ -197,6 +241,10 @@ def _once(what):
         @functools.wraps(fn)
         async def wrapped(rid, *a, **k):
             key = (rid, what(rid, *a, **k) if callable(what) else what)
+            try:
+                OWN.set(_own_text(get_run(rid)["fields"]))
+            except KeyError:
+                pass
             with _inflight_lock:
                 if key in _inflight:
                     raise ValueError("This is already being made: wait for it to finish.")

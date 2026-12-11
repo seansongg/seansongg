@@ -44,6 +44,19 @@ class ExperimentReq(BaseModel):
     rid: str
     keys: list[str] = Field(min_length=1, max_length=4)
     per_arm: int = Field(1, ge=1, le=4)
+    force: bool = False          # send even though a prompt check found a problem (the person read it and accepts)
+
+
+class PreviewReq(BaseModel):
+    rid: str
+    keys: list[str] = Field(min_length=1, max_length=4)
+
+
+@api.post("/api/experiments/preview")
+def experiment_preview(req: PreviewReq):
+    """The exact prompts an experiment would send, with what the prompt checks found. Free: nothing is sent."""
+    _run_or_404(req.rid)
+    return {"prompts": recipes.experiment_preview(req.rid, req.keys)}
 
 
 @api.post("/api/experiments")
@@ -51,7 +64,7 @@ async def experiment_start(req: ExperimentReq):
     """Make the same pictures the studio way and the plain way (about 7 credits each), to judge blind."""
     _run_or_404(req.rid)
     try:
-        return await recipes.start_experiment(req.rid, req.keys, req.per_arm)
+        return await recipes.start_experiment(req.rid, req.keys, req.per_arm, req.force)
     except ValueError as e:
         raise HTTPException(400, str(e))
 

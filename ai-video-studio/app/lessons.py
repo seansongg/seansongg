@@ -154,6 +154,11 @@ def guards(product: str | None, skip: tuple = (), text: str | None = None) -> st
     """The lessons' prompt sentences; skip: lesson ids that can't apply to this picture (hands in a shot with no one
     in it), so the prompt keeps room for the ones that can; text: what the product is (see about)."""
     g = [x["guard"] for x in applicable(product, text) if x.get("guard") and x["id"] not in skip]
+    if text is not None:
+        # a lesson learned on another product can name its things ("the car key hung under the fingers"): it would
+        # invite them into this product's pictures, so it is left out where this product has none of them (2026-12-11)
+        from . import promptlint
+        g = [x for x in g if not promptlint.strays(x, text)]
     return ("Known mistakes to avoid: " + " ".join(g)) if g else ""
 
 

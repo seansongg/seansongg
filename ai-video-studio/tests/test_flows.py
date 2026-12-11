@@ -3165,3 +3165,81 @@ def test_a_matte_product_is_told_to_stay_matte_and_step_scenes_name_no_examples(
     f = {"product_name": "a matte teal ceramic coffee mug", "product_photo": None, "steps": "Pour in your coffee."}
     p = recipes._scene_prompt("step0", f, {})
     assert not re.search(r"\b(cars?|phones?|doors?)\b", p, re.I), p
+
+
+PROMPT_PRODUCTS = [
+    ("a matte teal ceramic coffee mug with a thin gold rim", "Pour in your coffee.\nHold it by the handle.\nWash it after."),
+    ("a glossy red lacquer jewellery box with a brass clasp", "Lift the lid.\nLay a ring inside.\nClose the lid."),
+    ("an amber glass serum bottle with a black dropper", "Shake the bottle.\nSqueeze the dropper.\nPress it into your skin."),
+    ("a tan leather tote with a brass buckle", "Open the buckle.\nPut your laptop inside.\nCarry it on your shoulder."),
+]
+
+
+def test_every_prompt_the_studio_builds_is_clean_for_any_product():
+    """A car in 4 of 6 paid mug pictures, a glossy "matte" mug, a watch in an ad scene: all from shared sentences
+    nobody read before paying (2026-12-11). Every prompt builder, for four quite different products, passes the prompt
+    checks: nothing named that the person didn't write, no sentence fighting the product, no placeholders."""
+    from app import promptlint, recipes
+    for name, steps in PROMPT_PRODUCTS:
+        f = {"product_name": name, "product_photo": None, "product_card": None, "steps": steps, "look": "",
+             "life_headline": "A slower moment.",
+             "_shots": [{"text": "Wide shot: it on a table, soft window light", "camera": "Push in"},
+                        {"text": "Macro detail: the finish up close", "camera": "Static"},
+                        {"text": "Hero shot: it centred and large", "camera": "Pull back"}]}
+        own = recipes._own_text(f)
+        built = {}
+        for k in ("life", "step0", "step1", "step2"):
+            built[f"scene {k}"] = recipes._scene_prompt(k, f, {})
+            built[f"plain {k}"] = recipes._plain_prompt(k, f, {})
+        built["ad scene"] = recipes._ad_scene_prompt("life", f, {})
+        # later shots take the first still as their place, and steps may follow a person reference: the sentences
+        # that only appear then are checked too ("(outdoors, at a car)" hid in them, 2026-12-11)
+        f["_shots"][0]["key"] = "as_placeholder00"
+        f["_shots"][0]["approved"] = True
+        f["person_ref"] = "as_person0000"
+        f["_scenes"] = {"life": "as_person0000"}
+        for k in ("step0", "step1"):
+            built[f"scene {k} with person"] = recipes._scene_prompt(k, f, {})
+        for i, sh in enumerate(f["_shots"]):
+            built[f"keyframe {i}"] = recipes._keyframe_prompt(i, f, {})
+            built[f"video {i}"] = recipes._video_prompt(sh, f)
+        for what, p in built.items():
+            assert not promptlint.check(p, own), (name, what, promptlint.check(p, own), p)
+
+
+def test_an_experiment_shows_its_prompts_free_and_wont_send_one_with_a_problem(client, photos, monkeypatch):
+    """The paid experiment could be read first and wasn't (2026-12-11): now it can be previewed for nothing, and it
+    refuses to send while a prompt has a problem."""
+    from app import recipes, listing
+    run = client.post("/api/templates/amazon_listing/run", json={"fields": {
+        "product_photo": photos["product"]["id"], "product_name": "a matte teal ceramic mug",
+        "steps": "Pour in your coffee.", "generate_scenes": False}}).json()
+    rid = wait_until(lambda: (lambda r: r if r["status"] != "running" else None)(client.get(f"/api/runs/{run['id']}").json()))["id"]
+    pv = client.post("/api/experiments/preview", json={"rid": rid, "keys": ["life", "step0"]}).json()["prompts"]
+    assert len(pv) == 4 and all(p["prompt"] and p["notes"] == [] for p in pv)
+    monkeypatch.setattr(listing, "DEFAULT_LOOK", listing.DEFAULT_LOOK + ", polished car paint")
+    monkeypatch.setattr(recipes, "LISTING_LOOK", listing.DEFAULT_LOOK, raising=False)
+    import app.recipes.amazon as amazon
+    monkeypatch.setattr(amazon, "LISTING_LOOK", listing.DEFAULT_LOOK)
+    sent = []
+    monkeypatch.setitem(recipes.ACT, "images", lambda *a, **k: sent.append(1))
+    r = client.post("/api/experiments", json={"rid": rid, "keys": ["life"], "per_arm": 1})
+    assert r.status_code == 400 and "car" in r.json()["detail"] and not sent
+
+
+def test_a_template_wont_pay_for_a_prompt_naming_what_nobody_asked_for(client, photos, monkeypatch):
+    """Every paid picture and clip a template or scene action sends goes through the prompt checks first: a shared
+    sentence like "polished car paint" stops the run before anything is paid for (2026-12-11)."""
+    from app import listing, store
+    import app.recipes.amazon as amazon
+    import app.recipes.film as film
+    bad = listing.DEFAULT_LOOK + ", polished car paint"
+    monkeypatch.setattr(amazon, "LISTING_LOOK", bad)
+    monkeypatch.setattr(film, "LISTING_LOOK", bad)
+    before = len([j for j in store.list_jobs(500) if j["task_type"] == "image_gen"])
+    run = client.post("/api/templates/storyboard_film/run", json={"fields": {
+        "product_photo": photos["product"]["id"], "product_name": "a matte teal ceramic mug",
+        "shots": "Wide shot: the mug on a table // Push in\nHero shot: the mug centred // Pull back"}}).json()
+    r = wait_until(lambda: (lambda x: x if x["status"] != "running" else None)(client.get(f"/api/runs/{run['id']}").json()))
+    assert r["status"] == "failed" and "Nothing was sent" in (r.get("error") or "") and "car" in r["error"]
+    assert len([j for j in store.list_jobs(500) if j["task_type"] == "image_gen"]) == before

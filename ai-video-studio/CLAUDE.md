@@ -38,6 +38,11 @@ change the user did not ask for):
   `app/config.py` (`MEASURED_CREDITS`), and only spend after the user accepts an unknown cost. A guess of
   "2-5 credits, at most 10" for voice design was really 50 (2026-12-08). Record every newly measured price there.
 - Run a cheap short test before a long or expensive job.
+- Before any paid generation, read the exact prompts it will send (free: `/api/experiments/preview`, or build them
+  with the recipe's prompt function) and run `app.promptlint.check` on each; send only when they are clean. A car
+  showed up in 4 of 6 paid mug pictures from shared sentences ("polished car paint", "(a car door, a phone)") that
+  could have been read first, and the second run still had a "never turns matte" sentence on a matte mug (2026-12-11).
+  Shared prompt text (default looks, guards, step and shot templates) names no objects: a word invites the thing.
 - Check a rendered video's duration before sending it.
 
 ## Data

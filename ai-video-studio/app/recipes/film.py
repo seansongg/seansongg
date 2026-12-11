@@ -185,11 +185,11 @@ def _keyframe_prompt(i: int, f: dict, brand: dict) -> str:
     elif state == "open":
         head += " In this shot the product is open, exactly as in the open product photo; its hardware stays as in that photo."
     pr = f.get("person_ref") and f.get("person_ref") != sh.get("key")    # never a shot's own still as its reference
-    person = ("Any hands or arms belong to the same person as in the person reference photo: same skin, watch and sleeves "
-              "(or bare forearm)." if pr else "")
+    person = ("Any hands or arms belong to the same person as in the person reference photo: same skin and sleeves "
+              "(or bare forearm), wearing exactly what they wear there." if pr else "")
     place = _place(i, f)
     if place:
-        person += (" Unless this shot happens somewhere else (outdoors, at a car), it is the same room, the same table "
+        person += (" Unless this shot clearly happens somewhere else, it is the same room, the same table "
                    "surface and the same light as the place reference photo. Take only the room, surface and light from "
                    "it: this shot has its own camera distance and angle, never the place photo's framing.")
     # with a person reference the photo shows who it is, so the written people line goes first when space runs out
@@ -591,6 +591,9 @@ def animate_quote(rid: str, takes: int = 1, only: list[int] | None = None, compa
         if a := motion_stats.advice(o["model"], shots[i]["camera"], table):
             warnings.append({"shot": i + 1, **a})
         warnings += [{"shot": i + 1, "text": w} for w in shot_warnings(shots[i]["text"])]   # spent credits on these once
+        # what the prompt checks would stop at the send, shown before the button is pressed
+        from .. import promptlint
+        warnings += [{"shot": i + 1, "text": w} for w in promptlint.check(_video_prompt(shots[i], f), recipes._own_text(f))]
     models = sorted({p["model"] for p in plan})
     # why there is nothing to animate: "approve a still" is wrong advice once every approved shot has its clip
     note = "" if todo else (QUOTE_ALL_DONE if any(sh["approved"] for sh in shots) else QUOTE_NONE_APPROVED)

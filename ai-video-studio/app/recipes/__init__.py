@@ -58,7 +58,7 @@ from .amazon import (
     SLOT_FIELDS, SCENE_SLOT, _style, _person_for, _scene_prompt, PROMPT_MAX, _fit_prompt, _scene_refs, _checks,
     _slot_texts, compose, _store_slot, run_amazon_listing, recompose, _regen, track_scene_job, _scene_label, check_set,
     _set_review_view, set_person_ref, undo_scene, regenerate_scene, _collect_takes, SCENE_CREDITS, _copy_of,
-    _check_credits, _ad_scene_prompt, make_ad_scene, _collect_ad_scenes, _plain_prompt, start_experiment,
+    _check_credits, _ad_scene_prompt, make_ad_scene, _collect_ad_scenes, _plain_prompt, start_experiment, experiment_preview, _own_text,
     _collect_experiment, _scene_what, _auto_review, review_scene, pick_take, LISTING_MUSIC, _make_video,
     _video_durations, video_plan, make_video, reorder,
 )
