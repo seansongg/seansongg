@@ -18,7 +18,8 @@
   finish.py      finishing: voiceover, music, captions, tuning
   storyboard.py  storyboard film: shots, keyframes, animating, assembling
   quality.py     quality numbers, experiments, lessons
+  model3d.py     3D product files: rendered angles as product photos, turntable clips
   models.py      request models used by several files
 """
 from . import (ads, approvals, assets, audio, boards, brand, canvas, direction, finish, generate, jobs, media,  # noqa: F401
-               quality, runs, spend, storyboard, system, timeline)
+               model3d, quality, runs, spend, storyboard, system, timeline)

@@ -946,3 +946,16 @@ body[data-mode=timeline] .monitor,body[data-mode=timeline] .runs,body[data-mode=
 #startDlg label.start-hide input{width:auto;margin:0}
 #startDlg>header{align-items:flex-start;justify-content:space-between}
 .retry-note{font-weight:400;opacity:.75;margin-left:4px}
+
+/* 3D */
+.m3 model-viewer { display: block; width: 100%; height: min(60vh, 440px); border: 1px solid var(--line, #ddd); border-radius: 10px;
+  background: repeating-conic-gradient(#0000000a 0 25%, #0000 0 50%) 0 0 / 20px 20px; }
+.m3-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+.m3-out { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; margin-top: 14px; }
+.m3-out figure { margin: 0; }
+.m3-out img, .m3-out video { width: 100%; border-radius: 8px; border: 1px solid var(--line, #ddd);
+  background: repeating-conic-gradient(#0000000a 0 25%, #0000 0 50%) 0 0 / 16px 16px; }
+.m3-out figcaption { font-size: 12px; margin-top: 4px; }
+/* while angles are saved the viewer fills the screen, so pictures come out large (it only renders while visible) */
+.m3 model-viewer.m3-capture { position: fixed; z-index: 1000; inset: 0; margin: auto; width: min(94vw, 94vh); height: min(94vw, 94vh);
+  background: var(--panel, #fff); box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .6); }

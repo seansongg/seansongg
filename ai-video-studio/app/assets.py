@@ -17,12 +17,16 @@ IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp"}
 VIDEO_EXT = {".mp4", ".mov", ".webm", ".mkv"}
 AUDIO_EXT = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"}
 FONT_EXT = {".ttf", ".otf"}
+MODEL_EXT = {".glb"}           # 3D product files (app/model3d.py)
 
 
 def _meta(path: Path) -> dict:
     ext = path.suffix.lower()
     if ext == ".txt":                      # generated copy sheets (A+ text); never an upload type
         return {"kind": "text"}
+    if ext in MODEL_EXT:
+        from . import model3d
+        return model3d.inspect(path)
     if ext in FONT_EXT:
         try:
             from PIL import ImageFont
@@ -71,7 +75,7 @@ def _normalise_image(path: Path) -> Path:
 
 async def save_upload(f: UploadFile) -> dict:
     ext = Path(f.filename or "").suffix.lower()
-    if ext not in IMAGE_EXT | VIDEO_EXT | AUDIO_EXT | FONT_EXT:
+    if ext not in IMAGE_EXT | VIDEO_EXT | AUDIO_EXT | FONT_EXT | MODEL_EXT:
         raise HTTPException(400, f"{f.filename}: file type {ext or '?'} not supported.")
     aid = "as_" + uuid.uuid4().hex[:12]
     dest = INPUTS / f"{aid}{ext}"

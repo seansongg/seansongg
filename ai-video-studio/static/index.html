@@ -143,6 +143,32 @@
         <p class="cv-empty" id="cvEmpty">Add a card from the bar above. Join cards by dragging from a card's right dot to another card. Drag the empty space to move around; scroll to zoom. Shift-click card titles to select several; Delete removes them.</p></div>
       <p class="err" id="cvErr" hidden></p>
     </div>
+    <div id="m3Form" class="m3" hidden>
+      <label class="drop" id="m3Drop">
+        <input type="file" id="m3File" accept=".glb,model/gltf-binary">
+        <span class="drop-text"><b>Add a 3D file (.glb)</b><small>From SketchUp, Blender or a phone scan, exported as one binary glTF file with textures inside. No compression.</small></span>
+      </label>
+      <p class="sub"><button type="button" class="linkbtn" id="m3Demo">No file yet? Try a demo mug</button></p>
+      <div id="m3Stage" hidden>
+        <model-viewer id="m3View" camera-controls interaction-prompt="none" shadow-intensity="1" exposure="1" environment-image="neutral" alt="3D product"></model-viewer>
+        <p class="sub" id="m3Info"></p>
+        <div class="m3-row" id="m3Angles" role="group" aria-label="Angles"></div>
+        <div class="m3-row">
+          <label class="inline">Background <select id="m3Bg"><option value="none">See-through</option><option value="#ffffff">White</option><option value="#f2efe9">Warm grey</option><option value="#111111">Black</option></select></label>
+          <button type="button" class="btn" id="m3Snap">Save this angle</button>
+          <button type="button" class="btn ghost" id="m3All">Save six angles</button>
+        </div>
+        <div class="m3-row">
+          <label class="inline">Turntable <select id="m3Secs"><option value="4">4 s</option><option value="6" selected>6 s</option><option value="10">10 s</option></select></label>
+          <label class="inline">Seen from <select id="m3Tilt"><option value="80deg">Eye level</option><option value="65deg" selected>A little above</option><option value="45deg">Above</option></select></label>
+          <button type="button" class="btn ghost" id="m3Turn">Make turntable clip</button>
+        </div>
+        <p class="hint">Drag to turn, scroll to zoom. Everything here is made on this computer: free. A saved angle is the real product shape, so use it as the product photo in New images or a template; only the background is then generated.</p>
+        <p class="sub" id="m3Status" aria-live="polite"></p>
+      </div>
+      <p class="err" id="m3Err" hidden></p>
+      <div class="m3-out" id="m3Out"></div>
+    </div>
     <div id="tlForm" class="tl" hidden>
       <div class="cv-bar">
         <select id="tlPick" aria-label="Edit"></select>
@@ -943,5 +969,6 @@
 <script src="/static/app.js"></script>
 <script src="/static/canvas.js"></script>
 <script src="/static/timeline.js"></script>
+<script src="/static/model3d.js"></script>
 </body>
 </html>

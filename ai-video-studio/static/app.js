@@ -23,6 +23,7 @@ const ICONS = (() => {
     audio: svg('<path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/>'),
     text_to_video: svg('<rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/>'),
     video_edit: svg('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>'),
+    model3d: svg('<path d="M12 3 20 7.5v9L12 21l-8-4.5v-9z"/><path d="M12 12 20 7.5M12 12 4 7.5M12 12v9"/>'),
     default: svg('<circle cx="12" cy="12" r="8"/>'),
   };
 })();
@@ -55,6 +56,8 @@ async function boot() {
 const MODES = {
   timeline: { form: 'tlForm', title: 'Timeline', hash: 'timeline',
     hint: 'Put clips in order and trim them, add music, voice lines and captions, then make the video in one shape. Made on this computer: free.' },
+  model3d: { form: 'm3Form', title: '3D', hash: '3d',
+    hint: "Open a product's 3D file, turn it, and save exact angles as see-through product photos or a turntable clip. Made on this computer: free." },
   canvas: { form: 'cvForm', title: 'Canvas', hash: 'canvas',
     hint: 'Put pictures, words and generations on a board and join them with lines. Branch from any result; every card keeps what it made.' },
   templates: { form: 'tplForm', title: 'Templates', hash: 'templates',
@@ -81,6 +84,7 @@ function setMode(mode) {
   try { history.replaceState(null, '', '#' + m.hash); } catch {}
   if (mode === 'canvas') window.cvOpen?.();
   if (mode === 'timeline') window.tlOpen?.();
+  if (mode === 'model3d') window.m3Open?.();
 }
 function fillProviders(sel, task) {
   $(sel).innerHTML = '<option value="auto">Auto</option>' + S.cfg.providers.filter(p => p.tasks.includes(task))
@@ -2763,7 +2767,9 @@ $('finGo').onclick = async () => {
   } catch (x) { $('finErr').textContent = x.message; $('finErr').hidden = false; }
 };
 $('finDlg').addEventListener('close', () => clearTimeout(finTimer));
-window.studio = { $, esc, api, post, uploadFile, S, openAds, openApproval };   // for canvas.js
+window.studio = { $, esc, api, post, uploadFile, S, openAds, openApproval };
+// the 3D screen's saved angle goes to New images as a reference
+window.studioUseRef = a => { setMode('image_gen'); addRefAsset(a); };   // for canvas.js
 
 /* ---------- start here: three steps for someone new, ticked off as they are done ---------- */
 async function openStart() {

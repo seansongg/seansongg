@@ -27,6 +27,7 @@ TASKS = {
     "templates": {"label": "Templates", "hint": "Finished multi-step flows."},
     "canvas": {"label": "Canvas", "hint": "Cards joined by lines: try ideas side by side and branch from any result."},
     "timeline": {"label": "Timeline", "hint": "Edit by hand: clips, trims, music, voice and captions."},
+    "model3d": {"label": "3D", "hint": "A product's 3D file: exact angles as product photos, and turntable clips. Free."},
     "photo_edit": {"label": "Photo clean-up", "hint": "Remove clutter or objects from a photo.", "hidden": True},
     "performance": {
         "label": "Dance & motion",
