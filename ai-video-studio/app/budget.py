@@ -27,7 +27,7 @@ def settings() -> dict:
     except safefile.Unreadable:
         return {**DEFAULTS, "updated": None, "by": None, "damaged": True}
     out = {**DEFAULTS, **{k: d[k] for k in DEFAULTS if k in d}}
-    out["projects"] = {str(k).strip(): float(v) for k, v in (out.get("projects") or {}).items() if str(k).strip() and float(v) >= 0}
+    out["projects"] = {store.project_code(k): float(v) for k, v in (out.get("projects") or {}).items() if store.project_code(k) and float(v) >= 0}
     return out | {"updated": d.get("updated"), "by": d.get("by")}
 
 
@@ -40,7 +40,7 @@ def save(changes: dict, by: str = "") -> dict:
         if changes.get("warn_at") is not None:
             cur["warn_at"] = min(1.0, max(0.1, float(changes["warn_at"])))
         if changes.get("projects") is not None:
-            cur["projects"] = {str(k).strip()[:40]: max(0.0, float(v)) for k, v in changes["projects"].items() if str(k).strip()}
+            cur["projects"] = {store.project_code(k): max(0.0, float(v)) for k, v in changes["projects"].items() if store.project_code(k)}
         from . import safefile
         safefile.write(PATH, {**cur, "updated": time.time(), "by": by})
     return settings()
@@ -53,12 +53,12 @@ def _month() -> str:
 def _spent(exclude_job: str = "") -> list[dict]:
     """This month's money, as (project, person, usd) rows: what was charged, plus paid jobs still under way."""
     m = _month()
-    rows = [{"project": r["project_code"] or "", "who": r["user_name"] or "", "usd": r["cost_usd"] or 0.0}
+    rows = [{"project": store.project_code(r["project_code"]), "who": r["user_name"] or "", "usd": r["cost_usd"] or 0.0}
             for r in store.usage_rows() if (r["created_at"] or "").startswith(m)]
     for j in store.list_jobs(500):
         if j["status"] in ("queued", "running") and j["id"] != exclude_job and (j.get("est_usd") or 0) > 0 \
                 and (j.get("created_at") or "").startswith(m):
-            rows.append({"project": j.get("project_code") or "", "who": j.get("user_name") or "", "usd": j["est_usd"]})
+            rows.append({"project": store.project_code(j.get("project_code")), "who": j.get("user_name") or "", "usd": j["est_usd"]})
     return rows
 
 
@@ -87,7 +87,7 @@ def check(usd: float, project: str = "", who: str = "", exclude_job: str = "") -
         raise OverBudget("The budget settings file is damaged, so paid work is paused. Nothing was sent. "
                          "An admin can save the budgets again under Spend.")
     rows = _spent(exclude_job)
-    for kind, name, lim, keep in _limits(s, project or "", who or ""):
+    for kind, name, lim, keep in _limits(s, store.project_code(project), who or ""):
         used = sum(r["usd"] for r in rows if keep(r))
         if used + usd > lim + 1e-9 or (usd == 0 and used >= lim - 1e-9):
             add = f"about ${usd:.2f}" if usd else "an amount the provider doesn't publish"

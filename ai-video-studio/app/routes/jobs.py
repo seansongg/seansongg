@@ -18,6 +18,7 @@ api = APIRouter()
 
 class UpscaleReq(BaseModel):
     scale: int = Field(2, ge=2, le=4)
+    quote: bool = False               # only say what it would cost (the button shows it before anything is spent)
 
 
 class ReviewReq(BaseModel):
@@ -254,7 +255,7 @@ async def upscale(jid: str, req: UpscaleReq):
     ra = (j or {}).get("inputs", {}).get("result_asset")
     if not j or j["status"] != "succeeded" or not ra:
         raise HTTPException(400, "Pick a finished image.")
-    return upscale_asset(ra["id"], req.scale, project_code=j.get("project_code"), parent_id=jid)
+    return upscale_asset(ra["id"], req.scale, quote=req.quote, project_code=j.get("project_code"), parent_id=jid)
 
 
 def upscale_asset(aid: str, scale: int, quote: bool = False, project_code: str | None = None, parent_id: str | None = None) -> dict:

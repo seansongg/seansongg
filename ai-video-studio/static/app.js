@@ -492,7 +492,12 @@ const STARTERS = {
   'Moodboard tile': '[theme] mood: textures, colours and objects, cinematic still, film grain',
 };
 $('imgStarters').innerHTML = Object.keys(STARTERS).map(k => `<button type="button" class="chip">${esc(k)}</button>`).join('');
-$('imgStarters').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) { $('imgPrompt').value = STARTERS[b.dataset.en || b.textContent]; $('imgPrompt').focus(); } });
+$('imgStarters').addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  const p = $('imgPrompt'); p.value = STARTERS[b.dataset.en || b.textContent]; p.focus();
+  const m = /\[[^\]]+\]/.exec(p.value);            // select the first blank, so typing replaces it
+  if (m) p.setSelectionRange(m.index, m.index + m[0].length);
+});
 function imgProv() { return chosen('imgProvider', 'image_gen'); }
 function imgOptions() {
   const p = imgProv(); if (!p) return;
@@ -562,15 +567,33 @@ $('imgForm').addEventListener('submit', async e => {
   $('imgGo').disabled = false; $('imgGo').textContent = 'Generate images';
 });
 function imgActionErr(m) { $('imgActErr').textContent = m; $('imgActErr').hidden = !m; }
+// Vary: the chosen picture as the base, plus the person's own references (the product, a person) and their own prompt;
+// the board and brand look are applied once by the server, as for the original (Vary used to drop the product
+// reference and add the board's look again on top of the prompt that already held it, 2026-12-11)
+function varyBody(j, quote = false) {
+  const own = (j.params.user_refs || []).filter(r => r.asset !== j.inputs.result_asset.id);
+  return { provider: j.provider === 'mock' ? 'auto' : j.provider, prompt: j.params.user_prompt || j.params.prompt,
+    aspect: j.params.aspect || '1:1', count: 4, quality: j.params.quality || null,
+    refs: [{ asset: j.inputs.result_asset.id, tag: 'base', person: false }, ...own], project_code: j.project_code || '',
+    parent_id: j.id, board: j.params.user_prompt ? (j.params.board_id || null) : null, brand: !!j.params.brand, quote };
+}
+const priceNote = (b, label, credits) => { b.innerHTML = `<span>${esc(label)}</span>` + (credits != null ? ` <small class="retry-note">about ${esc(credits)} credits</small>` : ''); };
+// paid actions say their price on the button before anything is spent (they started on one click, 2026-12-11)
+async function priceImgActions(j) {
+  priceNote($('imgVary'), 'Vary (4 more like this)', null); priceNote($('imgUpscale'), 'Upscale 2×', null);
+  S.prices = {};
+  try { if (!$('imgVary').hidden) { const q = await post('/api/images', varyBody(j, true)); if (S.sel === j.id) { S.prices.vary = q.credits; priceNote($('imgVary'), 'Vary (4 more like this)', q.credits); } } } catch {}
+  try { if (!$('imgUpscale').hidden) { const q = await post(`/api/jobs/${j.id}/upscale`, { scale: 2, quote: true }); if (S.sel === j.id) { S.prices.upscale = q.credits; priceNote($('imgUpscale'), 'Upscale 2×', q.credits); } } } catch {}
+}
+const priceOk = (what, credits) => credits == null || credits <= 20 || confirm(tr(`${what} for about ${credits} credits?`));
 $('imgVary').onclick = async () => {
   const j = S.jobs.find(x => x.id === S.sel); imgActionErr('');
-  try {
-    await runImages({ provider: j.provider === 'mock' ? 'auto' : j.provider, prompt: j.params.prompt, aspect: j.params.aspect || '1:1', count: 4,
-      quality: j.params.quality || null, refs: [{ asset: j.inputs.result_asset.id, tag: 'base', person: false }], project_code: j.project_code || '', parent_id: j.id, board: $('imgBoard').value || null });
-  } catch (x) { imgActionErr(x.message); }
+  if (!priceOk('Make 4 pictures', S.prices?.vary)) return;
+  try { await runImages(varyBody(j)); } catch (x) { imgActionErr(x.message); }
 };
 $('imgUpscale').onclick = async () => {
   imgActionErr('');
+  if (!priceOk('Upscale this picture', S.prices?.upscale)) return;
   try { const n = await post(`/api/jobs/${S.sel}/upscale`, { scale: 2 }); S.sel = n.id; S.shown = ''; libKey = ''; await refresh(); } catch (x) { imgActionErr(x.message); }
 };
 $('imgAnimate').onclick = () => {
@@ -1883,6 +1906,7 @@ function showMonitor() {
   const imgDone = j.status === 'succeeded' && (img || j.task_type === 'image_upscale' || j.task_type === 'photo_edit') && j.inputs.result_asset;
   $('imgActions').hidden = !imgDone; imgActionErr('');
   $('imgVary').hidden = !img; $('imgUpscale').hidden = j.task_type === 'image_upscale';
+  if (imgDone) priceImgActions(j);
   if (imgDone) $('imgDl').href = outUrl(j);
   // the other images made in the same set, to compare side by side
   const set = j.group_id ? S.jobs.filter(x => x.group_id === j.group_id).sort((a, b) => a.take - b.take) : [];
@@ -2286,13 +2310,15 @@ const AP_STEPS = [['draft', 'With the maker'], ['ad_review', 'Art director revie
 const AP_ACTIONS = {
   draft: [['submit', 'Send to the art director', 'maker']],
   ad_review: [['ad_approve', 'Pass to the client', 'ad'], ['request_changes', 'Ask for changes', null]],
-  client_review: [['client_approve', 'Approve for the client', 'client'], ['request_changes', 'Ask for changes', null]],
+  // the client decides through their link; an approval by email or phone is recorded by the art director, with a note
+  client_review: [['client_recorded', "Record the client's approval", 'ad'], ['request_changes', 'Ask for changes', null]],
   approved: [['reopen', 'Reopen', null]],
 };
 $('runList').addEventListener('click', e => { const b = e.target.closest('.ap-open'); if (b) openApproval(b.dataset.id); });
 async function openApproval(id) {
   S.ap = await api(`/api/runs/${id}/approval`);
   try { $('apWho').value = localStorage.getItem('ap-who') || ''; $('apRole').value = localStorage.getItem('ap-role') || 'maker'; } catch {}
+  if (!$('apRole').value) $('apRole').value = 'maker';      // a saved "client" role is no longer offered here
   if (S.me?.user) {                                  // signed in: their own name, and only a role they hold
     $('apWho').value = S.me.user.name;
     if (!S.me.user.roles.includes($('apRole').value)) $('apRole').value = 'maker';
@@ -2335,7 +2361,7 @@ function apMedia(o, url, comments) {
   return `<span class="ap-pic${comments ? ' pinnable' : ''}"><img src="${esc(url)}" alt="">${pins}</span>`;
 }
 S.apPin = {};
-const AP_DONE = { submit: 'sent it to the art director', ad_approve: 'passed it to the client', client_approve: 'approved it', request_changes: 'asked for changes', reopen: 'reopened it' };
+const AP_DONE = { submit: 'sent it to the art director', ad_approve: 'passed it to the client', client_approve: 'approved it', client_recorded: "recorded the client's approval", request_changes: 'asked for changes', reopen: 'reopened it' };
 const apWho = () => { const v = $('apWho').value.trim(); if (!v) throw new Error('Say who you are.'); try { localStorage.setItem('ap-who', v); localStorage.setItem('ap-role', $('apRole').value); } catch {} return v; };
 const apErr = x => { $('apErr').textContent = x.message; $('apErr').hidden = false; };
 $('apRole').onchange = renderApproval;
@@ -2363,7 +2389,14 @@ $('apDlg').addEventListener('click', async e => {
   $('apErr').hidden = true;
   try {
     const who = apWho(), rid = S.ap.run;
-    if (act) S.ap = await post(`/api/runs/${rid}/approval`, { action: act.dataset.act, who, role: $('apRole').value, note: $('apNote').value });
+    if (act) {
+      const body = { action: act.dataset.act, who, role: $('apRole').value, note: $('apNote').value };
+      try { S.ap = await post(`/api/runs/${rid}/approval`, body); }
+      catch (x) {                             // the client's comments are open: say so, and pass on only if confirmed
+        if (!/still open/.test(x.message) || !confirm(tr(x.message) + '\n\n' + tr('Pass it on anyway?'))) throw x;
+        S.ap = await post(`/api/runs/${rid}/approval`, { ...body, confirm_open: true });
+      }
+    }
     else if (add) {
       const slot = add.dataset.c, fig = add.closest('figure'), vid = fig.querySelector('.ap-ba span:last-child video, :scope > video');
       S.ap = await post(`/api/runs/${rid}/approval/comments`, { who, role: $('apRole').value, text: fig.querySelector(`input[data-slot="${CSS.escape(slot)}"]`).value, slot,
@@ -2494,7 +2527,10 @@ async function renderStoryboard() {
   // buttons each was a wall of clips (2026-12-09)
   function sbClip(v, sh, i) {
     if (v.status !== 'done') return `<figure><span class="ph">${v.status === 'failed' ? 'Failed' : 'Animating…'}</span></figure>`;
-    const verdict = v.vcheck?.verdict === 'warn' ? ['fail', 'Motion problem'] : v.vcheck?.verdict === 'check' ? ['diff', 'Worth a look'] : ['pass', 'No glitches'];
+    // a clip whose motion check never ran (or failed to run) is "Not checked", never a green pass (2026-12-11)
+    const vd = v.vcheck?.verdict;
+    const verdict = vd === 'warn' ? ['fail', 'Motion problem'] : vd === 'check' ? ['diff', 'Worth a look']
+      : vd === 'pass' || vd === 'ok' ? ['pass', 'No jumps or flicker found'] : ['diff', 'Not checked'];
     const notes = [v.note, ...(v.vcheck?.checks || []).filter(c => c.level === 'warn' || c.level === 'check').map(c => c.text)].filter(Boolean).join(' ');
     const said = v.person_verdict ? (v.person_verdict.ok ? 'You said it looks right' : 'You said: something is wrong') : '';
     return `<figure class="${v.job === sh.video ? 'on' : ''}"><video src="${esc(v.url)}" muted loop playsinline preload="metadata" onmouseenter="this.play()" onmouseleave="this.pause()" title="${esc(v.model || '')}"></video>

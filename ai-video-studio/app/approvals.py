@@ -26,6 +26,9 @@ ACTIONS = {
     "submit": (["draft"], "ad_review", "maker"),
     "ad_approve": (["ad_review"], "client_review", "ad"),
     "client_approve": (["client_review"], "approved", "client"),
+    # the client said yes by email or phone: the art director records it, with how and when (a client decision made
+    # inside the studio looked identical to one made through the client's link, 2026-12-11)
+    "client_recorded": (["client_review"], "approved", "ad"),
     "request_changes": (["ad_review", "client_review"], "draft", None),
     "reopen": (["approved"], "draft", None),
 }
@@ -122,7 +125,13 @@ def view(run: dict) -> dict:
             "open_comments": sum(1 for c in a["comments"] if not c.get("resolved"))}
 
 
-def act(run: dict, action: str, who: str, role: str, note: str = "", via: str = "") -> dict:
+def open_client_comments(a: dict) -> list[dict]:
+    return [c for c in a.get("comments", []) if c.get("role") == "client" and not c.get("resolved")]
+
+
+def act(run: dict, action: str, who: str, role: str, note: str = "", via: str = "", confirm_open: bool = False) -> dict:
+    """One sign-off step. A set with the client's comments still open isn't passed on or approved without saying so,
+    and it doesn't go back for review unchanged while they are open (both happened, 2026-12-11)."""
     if action not in ACTIONS:
         raise ValueError("Unknown step.")
     frm, to, need = ACTIONS[action]
@@ -134,6 +143,8 @@ def act(run: dict, action: str, who: str, role: str, note: str = "", via: str = 
                           "client": "Only the client approves it."}[need])
     if action == "request_changes" and not (note or "").strip():
         raise ValueError("Say what should change.")
+    if action == "client_recorded" and len((note or "").strip()) < 8:
+        raise ValueError("Say how and when the client approved (for example: email from the client, 12/11).")
     with _lock:
         d = _load()
         a = d.get(run["id"]) or _blank(run["id"])
@@ -142,6 +153,12 @@ def act(run: dict, action: str, who: str, role: str, note: str = "", via: str = 
             raise ValueError(f"It is at \"{LABELS[stage]}\": that step isn't possible now.")
         if action == "submit" and not deliverables(run):
             raise ValueError("There is nothing to review yet.")
+        still = open_client_comments(a)
+        if action == "submit" and still and a.get("versions") and a["versions"][-1].get("outputs") == deliverables(run):
+            raise ValueError(f"Nothing changed since the client asked for changes, and {len(still)} of their comment(s) "
+                             "are still open: change the work or answer and resolve the comments first.")
+        if action in ("ad_approve", "client_recorded") and still and not confirm_open:
+            raise ValueError(f"{len(still)} client comment(s) still open: resolve them, or pass anyway if they are answered.")
         a["stage"] = to
         a["people"][role] = who
         entry = {"t": time.time(), "who": who, "role": role, "action": action, "from": stage, "to": to,
@@ -152,8 +169,13 @@ def act(run: dict, action: str, who: str, role: str, note: str = "", via: str = 
         if action == "submit":            # each version sent for review is kept, for before-and-after
             a.setdefault("versions", []).append({"t": entry["t"], "outputs": deliverables(run), "urls": urls(run)})
             a["versions"] = a["versions"][-20:]
+        if action == "client_recorded":
+            entry["via"] = "recorded in the studio"
         if action == "client_approve":
             a["approved"] = {"t": entry["t"], "by": who, "outputs": deliverables(run), "urls": urls(run), "v": 2}
+        elif action == "client_recorded":
+            a["approved"] = {"t": entry["t"], "by": f"recorded by {who}: {entry['note']}", "recorded": True,
+                             "outputs": deliverables(run), "urls": urls(run), "v": 2}
         elif action in ("reopen",):
             a["approved"] = None
         if action == "request_changes" and entry["note"]:
@@ -243,6 +265,17 @@ def files_for_token(token: str) -> set[str]:
     if a.get("approved"):
         seen |= set((a["approved"].get("urls") or {}).values())
     return {u.split("?")[0] for u in seen if isinstance(u, str)}
+
+
+def token_state(token: str) -> str:
+    """"ok", "expired" (a real link past its days) or "unknown" (never issued, or replaced by a new one)."""
+    if not token:
+        return "unknown"
+    for rid, a in _load().items():
+        if secrets.compare_digest(a.get("token", ""), token):
+            t = a.get("token_t")
+            return "expired" if t and time.time() - t > link_days() * 86400 else "ok"
+    return "unknown"
 
 
 def run_for_token(token: str) -> str | None:

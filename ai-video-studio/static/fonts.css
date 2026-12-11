@@ -1,8 +1,10 @@
 /* The studio's fonts, served from here: nothing is fetched from another site (a company network blocks it, and
    every page open would tell Google who opened the studio). Geist and Instrument Serif, SIL Open Font License 1.1
-   (static/fonts/*-OFL.txt), Latin subset; Korean falls back to the system's fonts as before. */
+   (static/fonts/*-OFL.txt), Latin subset; Korean in Pretendard (OFL), so it looks the same on every computer
+   instead of whatever the system has. */
 @font-face { font-family: 'Geist'; font-style: normal; font-weight: 400; font-display: swap; src: url('/static/fonts/geist-latin-400-normal.woff2') format('woff2'); }
 @font-face { font-family: 'Geist'; font-style: normal; font-weight: 500; font-display: swap; src: url('/static/fonts/geist-latin-500-normal.woff2') format('woff2'); }
 @font-face { font-family: 'Geist'; font-style: normal; font-weight: 600; font-display: swap; src: url('/static/fonts/geist-latin-600-normal.woff2') format('woff2'); }
 @font-face { font-family: 'Geist'; font-style: normal; font-weight: 700; font-display: swap; src: url('/static/fonts/geist-latin-700-normal.woff2') format('woff2'); }
 @font-face { font-family: 'Instrument Serif'; font-style: normal; font-weight: 400; font-display: swap; src: url('/static/fonts/instrument-serif-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Pretendard Variable'; font-style: normal; font-weight: 45 920; font-display: swap; src: url('/static/fonts/PretendardVariable.woff2') format('woff2-variations'); }

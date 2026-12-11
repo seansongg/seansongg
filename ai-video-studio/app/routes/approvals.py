@@ -2,7 +2,7 @@
 import uuid
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 
 from .. import approvals, recipes, store
@@ -40,6 +40,11 @@ class ApprovalReq(BaseModel):
     who: str = Field(max_length=60)
     role: str = Field(pattern="^(maker|ad|client)$")
     note: str = Field("", max_length=500)
+    confirm_open: bool = False             # pass on although the client's comments are open (they are answered)
+
+
+CLIENT_ONLY = ("The client decides and comments through their review link. If they approved by email or phone, "
+               "the art director records it with \"Record the client's approval\".")
 
 
 class Pin(BaseModel):
@@ -75,9 +80,11 @@ def approval_new_link(rid: str, request: Request):
 @api.post("/api/runs/{rid}/approval")
 def approval_act(rid: str, req: ApprovalReq, request: Request):
     run = _run_or_404(rid)
+    if req.role == "client" or req.action == "client_approve":
+        raise HTTPException(400, CLIENT_ONLY)
     who, role = auth.acting(request, req.who, req.role)
     try:
-        approvals.act(run, req.action, who, role, req.note)
+        approvals.act(run, req.action, who, role, req.note, confirm_open=req.confirm_open)
     except ValueError as e:
         raise HTTPException(400, str(e))
     return _approval_payload(run, request=request)
@@ -86,6 +93,8 @@ def approval_act(rid: str, req: ApprovalReq, request: Request):
 @api.post("/api/runs/{rid}/approval/comments")
 def approval_comment(rid: str, req: CommentReq, request: Request):
     run = _run_or_404(rid)
+    if req.role == "client":
+        raise HTTPException(400, CLIENT_ONLY)
     who, role = auth.acting(request, req.who, req.role)
     try:
         approvals.comment(run, who, role, req.text, req.slot, req.at, req.pin.model_dump() if req.pin else None)
@@ -115,8 +124,31 @@ def _client_run(token: str) -> dict:
     return _run_or_404(rid)
 
 
+_DEAD_LINK = """<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Review link</title><link href="/static/fonts.css" rel="stylesheet"><style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0d0d10;color:#ededf0;
+font:16px/1.6 Geist,"Pretendard Variable","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;word-break:keep-all}
+main{max-width:440px;padding:32px 24px}h1{font-size:20px;margin:0 0 12px}p{margin:0 0 10px;color:#a8a8b3}</style></head>
+<body><main><h1>{ko_title}</h1><p>{ko_body}</p><h1 lang="en" style="margin-top:28px">{en_title}</h1><p lang="en">{en_body}</p></main></body></html>"""
+
+
 @api.get("/review/{token}")
 def client_page(token: str, request: Request):
+    """The client's review page. A link that has expired or was replaced gets a short page saying so, in Korean and
+    English: it used to show the client raw JSON (2026-12-11)."""
+    state = approvals.token_state(token)
+    if state != "ok":
+        expired = state == "expired"
+        words = {"{ko_title}": "검토 링크가 만료되었어요" if expired else "검토 링크를 열 수 없어요",
+                 "{ko_body}": "이 링크는 사용 기간이 지났어요. 담당 에이전시에 새 링크를 요청해 주세요." if expired else
+                              "링크가 바뀌었거나 잘못된 주소예요. 담당 에이전시에 새 링크를 요청해 주세요.",
+                 "{en_title}": "This review link has expired" if expired else "This review link can't be opened",
+                 "{en_body}": "Ask your agency contact for a new link." if expired else
+                              "It was replaced or the address is wrong. Ask your agency contact for a new link."}
+        html = _DEAD_LINK
+        for k, v in words.items():
+            html = html.replace(k, v)
+        return HTMLResponse(html, status_code=410 if expired else 404)
     _client_run(token)
     r = FileResponse(ROOT / "static" / "review.html")
     # its pictures load without signing in (sign-in on): only while this link is valid

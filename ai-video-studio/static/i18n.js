@@ -895,6 +895,11 @@
     'Light from above, a little from the left': '위에서, 약간 왼쪽에서 오는 빛',
     'Light from above, a little from the right': '위에서, 약간 오른쪽에서 오는 빛',
     'Light from above, a little from behind': '위에서, 약간 뒤에서 오는 빛',
+    'No jumps or flicker found': '튐·깜빡임 없음',
+    'Not checked': '검사 안 됨',
+    'Record the client\'s approval': '클라이언트 승인 기록',
+    'recorded the client\'s approval': '클라이언트 승인을 기록함',
+    'Pass it on anyway?': '그래도 넘길까요?',
     '+7 if it fails the check': '검수에서 떨어지면 +7',
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',
@@ -1049,6 +1054,7 @@
     [/^(.+?, .+)$/, m => { const p = m.split(', '); return p.every(x => KO[x]) ? p.map(x => KO[x]).join(', ') : null; }],   // a list of known names
     [/^Make (\d+) new pictures for about (\d+) credits\?$/, (m, a, b) => `새 이미지 ${a}장을 만들까요? 약 ${b}크레딧이 들어요.`],
     [/^Make (\d+) pictures for about (\d+) credits\?$/, (m, a, b) => `이미지 ${a}장을 만들까요? 약 ${b}크레딧이 들어요.`],
+    [/^Upscale this picture for about (\d+) credits\?$/, (m, a) => `이 이미지를 업스케일할까요? 약 ${a}크레딧이 들어요.`],
     [/^Check the whole set with Claude for about \$([\d.]+)\?$/, (m, a) => `Claude로 세트 전체를 검사할까요? 약 $${a}가 들어요.`],
     [/^Which part has this colour\? \((.+)\)$/, (m, a) => `이 색은 어느 부분인가요? (${a})`],
     [/^Make another clip of shot (\d+) for about (\d+) credits\?$/, (m, a, b) => `${a}번 샷 클립을 하나 더 만들까요? 약 ${b}크레딧이 들어요.`],

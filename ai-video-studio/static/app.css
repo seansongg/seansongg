@@ -255,7 +255,7 @@ h3{font:600 15px/1.2 "Red Hat Display",sans-serif;margin:0 0 10px}
 :root{color-scheme:dark;
   --bg:#0b0b0d;--panel:#131316;--panel-2:#19191d;--line:#26262c;--line-2:#34343c;
   --ink:#ececef;--muted:#8d8d98;--screen:#050506;
-  --font:"Geist","Red Hat Text",system-ui,sans-serif;--display:"Geist","Red Hat Display",system-ui,sans-serif;
+  --font:"Geist","Pretendard Variable","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;--display:"Geist","Pretendard Variable","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
   --r:12px;--rail:228px}
 :root[data-theme=light]{color-scheme:light;--bg:#f6f6f4;--panel:#ffffff;--panel-2:#f1f1ee;--line:#e4e4df;--line-2:#d4d4ce;--ink:#18181b;--muted:#6b6b74;--screen:#111113}
 @media(prefers-color-scheme:light){:root:not([data-theme=dark]){}}
@@ -967,3 +967,5 @@ body[data-mode=timeline] .monitor,body[data-mode=timeline] .runs,body[data-mode=
 .m3-bgs img { display: block; width: 96px; height: 72px; object-fit: cover; border-radius: 6px; }
 .m3-place-view img { display: block; width: 100%; border-radius: 8px; cursor: crosshair; min-height: 120px; background: #0001; }
 .m3-up { cursor: pointer; }
+/* Korean wraps at word boundaries, not in the middle of a word */
+html:lang(ko) body{word-break:keep-all;overflow-wrap:anywhere}

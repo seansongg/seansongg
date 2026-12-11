@@ -24,6 +24,8 @@ CONTRADICTIONS = [
      "The shot has no people but the prompt mentions hands or a person."),
 ]
 LEFTOVERS = re.compile(r"\{[a-z_]+\}|\bNone\b|\bnull\b|\bundefined\b|\[[^\]]{0,20}__[^\]]*\]|\bTODO\b|\bXXX\b")
+# a starter's blank left as it was: "Packshot of [product]", "the headline "[HEADLINE]"" went to a paid model (2026-12-11)
+BLANKS = re.compile(r"\[(?:[A-Za-z][A-Za-z ]{1,19}|[가-힣][가-힣 ]{0,9})\]")
 
 
 def _forms(word: str) -> set[str]:
@@ -82,6 +84,9 @@ def check(prompt: str, own: str, product: str | None = None) -> list[str]:
             hits = [h for h in hits if not re.search(rf"\b{re.escape(h)}\b", own, re.I)]
         if hits:
             notes.append(why)
+    blanks = BLANKS.findall(prompt)
+    if blanks:
+        notes.append("Fill in the blank first: " + ", ".join(sorted(set(blanks))[:3]) + ".")
     left = LEFTOVERS.findall(prompt)
     if left:
         notes.append("Left-over placeholder in the prompt: " + ", ".join(sorted(set(left))[:3]) + ".")

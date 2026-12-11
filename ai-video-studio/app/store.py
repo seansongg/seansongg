@@ -87,6 +87,13 @@ def _row(r: sqlite3.Row | None) -> dict | None:
     return d
 
 
+def project_code(code) -> str:
+    """One spelling per project: "spring-26", "SPRING-26 " and "SPRING 26" were three projects, so a project's
+    budget was bypassed by typing its code differently (2026-12-11)."""
+    import re
+    return re.sub(r"[\s_]+", "-", str(code or "").strip()).upper()[:40]
+
+
 def create_job(**f) -> dict:
     # the signed-in person, so the per-person budget applies: almost every job was created with no name, so the
     # person limit never counted them; and a typed name used to win, so anyone over their limit could type a new one
@@ -106,7 +113,7 @@ def create_job(**f) -> dict:
             (jid, t, t, f["task_type"], f["provider"], f.get("model"),
              json.dumps(f.get("params", {})), json.dumps(f.get("inputs", {})),
              f.get("est_seconds"), f.get("est_credits"), f.get("est_usd"),
-             f.get("user_name"), f.get("project_code")),
+             f.get("user_name"), project_code(f.get("project_code")) or None),
         )
         extra = {k: f[k] for k in ("group_id", "take", "parent_id") if f.get(k) is not None}
         if extra:

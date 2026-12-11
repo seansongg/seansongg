@@ -11,7 +11,12 @@ from .. import assets, direction, perf, voice, lessons, listing, products, regio
 from .. import recipes  # the package: names other parts or tests may swap are read from it when used
 from .core import ACT, _save, Ctx, _run_lock, get_run
 from .templates import _url
-from .amazon import _about, _lines, _report, LISTING_LOOK, _style, _scene_refs, _checks
+
+
+def _ad_checks(texts: list[str], f: dict) -> list[dict]:
+    """Claim checks for ad words: as for listings, except that offers ("Summer sale", "20% off") are allowed in ads."""
+    return listing.text_checks(texts, "ad") + products.fact_checks(texts, products.get(f.get("product_card")))
+from .amazon import _about, _lines, _report, LISTING_LOOK, _style, _scene_refs
 
 
 SOCIAL_MUSIC = ("Short upbeat-but-refined instrumental for a premium product ad: clean pulse, warm synth, light "
@@ -84,7 +89,7 @@ async def run_social_ads(ctx: Ctx, f: dict) -> None:
     pid = f.get("product_card")
     texts = [f.get("ad_headline", ""), f.get("ad_sub", ""), f.get("ad_offer", "")]
     s = ctx.step("Check the wording")
-    words = _checks(texts, f)
+    words = _ad_checks(texts, f)
     if len((f.get("ad_headline") or "").split()) > 9:
         words.append({"level": "warn", "text": "The headline is long for an ad; 3 to 7 words read at a glance."})
     ctx.done(s, _report(words) if words else "No risky claims found.")
@@ -113,8 +118,8 @@ async def run_social_ads(ctx: Ctx, f: dict) -> None:
         ctx.done(s)
 
     f["_scene"] = f.get("_scene") or f.get("scene_photo") or None
-    f["_box"] = review.marked_box(f["_scene"]) if scene is not None else None
-    if scene is not None and not f["_box"] and review.available():
+    f["_box"] = _find_box(f) if scene is not None else None
+    if scene is not None and not f["_box"] and review.available() and recipes._auto_claude():
         s = ctx.step("Find the product in the scene (Claude, about $0.02)")
         f["_box"] = await asyncio.to_thread(review.locate, scene, product, f["product_name"].strip())
         ctx.done(s, "Found it: the photo can fill the frame." if f["_box"] else "Not found: the whole photo is shown, never cropped into.")
@@ -186,7 +191,7 @@ def build_social_set(run: dict, variant: str = "a") -> None:
     words = _ad_words(f, variant)
     if not words["ad_headline"].strip():
         raise ValueError("Write a headline first.")
-    wchecks = _checks([words["ad_headline"], words["ad_sub"], words["ad_offer"]], f)
+    wchecks = _ad_checks([words["ad_headline"], words["ad_sub"], words["ad_offer"]], f)
     if len(words["ad_headline"].split()) > 9:
         wchecks.append({"level": "warn", "text": "The headline is long for an ad; 3 to 7 words read at a glance."})
     if variant in translate.LANGS and variant != "en":
@@ -266,13 +271,35 @@ def _social_update(rid: str, changes: dict, variant: str, scene: str | None) -> 
                 raise ValueError("The background must be a photo.")
         f["_scene"] = scene or None
         f["_box"] = None
-        if scene and review.available():
-            f["_box"] = review.locate(Path(assets.get(scene)["path"]), Path(assets.get(f["product_photo"])["path"]),
-                                      f["product_name"].strip())
+        if scene:
+            f["_box"] = _find_box(f)
+            if not f["_box"] and review.available() and recipes._auto_claude():
+                f["_box"] = review.locate(Path(assets.get(scene)["path"]), Path(assets.get(f["product_photo"])["path"]),
+                                          f["product_name"].strip())
     build_social_set(run, variant)
-    if scene is not None and variant == "a" and rebuild_b:
-        build_social_set(run, "b")
+    if scene is not None and variant == "a":
+        # every other version is on the same photo: B and each language were left on the old one (2026-12-11)
+        for other in [v for v in (f.get("_variants") or {}) if v == "b" or v in translate.LANGS]:
+            if other != "b" or rebuild_b:
+                build_social_set(run, other)
+    if variant == "a" and any(o.get("reel") for o in run["outputs"]):
+        build_social_reel(run)                  # the reel is made from version A: keep it in step
     return get_run(rid)
+
+
+def _find_box(f: dict):
+    """Where the product is in the ad's scene: a box someone marked, else the free local finder (an ad set made
+    without Claude showed the photo as a small boxed picture because only Claude was asked, 2026-12-11)."""
+    sid = f.get("_scene")
+    if not sid:
+        return None
+    if not review.marked_box(sid):
+        try:
+            recipes.auto_mark(sid, f["product_photo"], f["product_name"].strip(), False)
+        except Exception:  # noqa: BLE001 - not found: the whole photo is shown, never cropped into
+            pass
+    b = review.marked_box(sid)
+    return list(b) if b else None
 
 
 def _social_inputs(run: dict, variant: str):
@@ -366,7 +393,7 @@ def social_translate(rid: str, langs: list[str]) -> dict:
 def social_drop_variant(rid: str) -> dict:
     with _run_lock(rid):
         run = get_run(rid)
-        run["fields"].pop("_variants", None)
+        (run["fields"].get("_variants") or {}).pop("b", None)       # only B: it used to drop every language's words
         (run["fields"].get("_layout") or {}).pop("b", None)
         run["outputs"] = [o for o in run["outputs"] if not (o.get("slot") or "").endswith("_b")]
         _save(run)
@@ -446,7 +473,7 @@ def build_ad_batch(run: dict) -> dict:
     boxes = f.get("_boxes") or {}
     sub, offer = (f.get("ad_sub") or "").strip(), (f.get("ad_offer") or "").strip()
     cta = _batch_cta(f, " ".join(hooks) + " " + sub)
-    base_words = _checks([sub, offer], f)
+    base_words = _ad_checks([sub, offer], f)
     guide = social.guide(brand)
     run["outputs"] = [o for o in run["outputs"] if not (o.get("slot") or "").startswith("ad_")]
     held, n, tight = [], 0, []
@@ -454,7 +481,7 @@ def build_ad_batch(run: dict) -> dict:
         scene = Path(assets.get(aid)["path"]) if aid else None
         box = tuple(boxes[aid]) if aid and boxes.get(aid) else None
         for hi, hook in enumerate(hooks):
-            words = _checks([hook], f) + [c for c in base_words]
+            words = _ad_checks([hook], f) + [c for c in base_words]
             if len(hook.split()) > 9:
                 words.append({"level": "warn", "text": "The headline is long for an ad; 3 to 7 words read at a glance."})
             for fmt in fmts:
@@ -500,7 +527,7 @@ async def run_ad_batch(ctx: Ctx, f: dict) -> None:
             await asyncio.to_thread(recipes.auto_mark, a, f["product_photo"], f["product_name"].strip(), False)
     f["_boxes"] = {a: list(b) for a in scenes if (b := review.marked_box(a))}
     todo = [a for a in scenes if a not in f["_boxes"]]
-    if todo and review.available():
+    if todo and review.available() and recipes._auto_claude():        # paid: only with the kit's automatic checks on
         s = ctx.step(f"Find the product in {len(todo)} scene(s) (Claude, about ${len(todo) * review.USD_PER_LOCATE:.2f})")
         product = Path(assets.get(f["product_photo"])["path"])
         for aid in todo:
@@ -551,7 +578,7 @@ def _batch_render(run: dict, meta: dict, adj: dict | None):
     img, checks = social.compose(meta["format"], scene, product, st, meta["hook"], sub, cta, offer, box, adj=adj, info=meta.setdefault("_info", {}))
     checks = checks + social.guide_checks(social.guide(brand), [meta["hook"], sub, cta, offer], st, meta["_info"])
     meta["guide_in"] = _guide_in([meta["hook"], sub, cta, offer], meta["_info"])
-    words = _checks([meta["hook"]], f) + _checks([sub, offer], f)
+    words = _ad_checks([meta["hook"]], f) + _ad_checks([sub, offer], f)
     allc = checks + [c for c in words if c.get("level") != "ok"]
     return img, allc, [c["text"] for c in allc if c.get("level") in ("warn", "block")]
 

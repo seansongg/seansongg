@@ -24,19 +24,34 @@ LANGS = {"en": ("words", 2.6), "ko": ("syllables", 5.6), "ja": ("characters", 7.
 LANG_NAMES = {"en": "English", "ko": "Korean", "ja": "Japanese", "zh": "Chinese", "es": "Spanish", "fr": "French",
               "de": "German", "it": "Italian", "pt": "Portuguese"}
 LINE_CHARS = {"ko": 18, "ja": 16, "zh": 16}       # caption line length; Latin scripts 34
-CJK_FONTS = {   # system fonts that carry the script: macOS first, then common Linux ones
-    "ko": ["/System/Library/Fonts/AppleSDGothicNeo.ttc", "/System/Library/Fonts/Supplemental/AppleGothic.ttf",
-           "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
-           "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"],
+KO_FONT = Path(__file__).parent / "fonts" / "Pretendard-Regular.otf"      # bundled (OFL): the same Korean everywhere
+KO_FONT_BOLD = Path(__file__).parent / "fonts" / "Pretendard-Bold.otf"
+CJK_FONTS = {   # fonts that carry the script: the bundled Korean face, then macOS, Windows and common Linux ones
+    "ko": [str(KO_FONT), "/System/Library/Fonts/AppleSDGothicNeo.ttc", "C:/Windows/Fonts/malgun.ttf",
+           "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "/usr/share/fonts/truetype/nanum/NanumGothic.ttf"],
     "ja": ["/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc", "/System/Library/Fonts/Hiragino Sans GB.ttc",
+           "C:/Windows/Fonts/YuGothM.ttc", "C:/Windows/Fonts/meiryo.ttc",
            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf",
            "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"],
-    "zh": ["/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/STHeiti Light.ttc",
+    "zh": ["/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/STHeiti Light.ttc", "C:/Windows/Fonts/msyh.ttc",
            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"],
 }
 PAUSE = 0.28                           # seconds per sentence or comma break
 TARGET_LUFS, TARGET_TP = -14.0, -1.0
 FF = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y"]
+
+
+def script_of(text: str) -> str:
+    """The script a font must carry for these words: any Hangul needs a Korean font, whatever share of the text it
+    is. Deciding by the main language drew a Korean headline over an English sub line and button as empty boxes
+    (2026-12-11)."""
+    if HANGUL.search(text):
+        return "ko"
+    if KANA.search(text):
+        return "ja"
+    if HAN.search(text):
+        return "zh"
+    return "en"
 
 
 def lang_of(text: str) -> str:
@@ -278,7 +293,7 @@ def caption_font(text: str, preferred: Path | None, lang: str | None = None) -> 
     """The brand font when it has every letter; otherwise a system font for the script, and why."""
     if preferred and covers(preferred, text):
         return preferred, ""
-    lang = lang or lang_of(text)
+    lang = lang or script_of(text)
     name = LANG_NAMES.get(lang, lang)
     for p in CJK_FONTS.get(lang, []):
         if Path(p).exists():

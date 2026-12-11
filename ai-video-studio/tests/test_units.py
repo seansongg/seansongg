@@ -1848,3 +1848,36 @@ def test_the_pages_load_nothing_from_other_sites():
         assert not outside, (f.name, outside)
     for name in ("geist-latin-400-normal.woff2", "instrument-serif-latin-400-normal.woff2"):
         assert (static / "fonts" / name).stat().st_size > 5000
+
+
+def test_an_offer_is_allowed_in_ads_but_not_in_listing_images():
+    """Amazon's image rule (no price or promo words) was applied to social ads: an offer badge held back all 18 ads of
+    a batch (2026-12-11). Ads may carry offers; a ranking word like "cheapest" still needs proof in both."""
+    from app import listing
+    from app.recipes import ads
+    assert any("promo" in c["text"] for c in listing.text_checks(["Summer sale, 20% off"]))
+    assert ads._ad_checks(["Summer sale, 20% off"], {}) == []
+    assert any("Ranking" in c["text"] for c in ads._ad_checks(["The cheapest serum"], {}))
+
+
+def test_korean_claims_are_checked_like_english_ones():
+    """Korean copy passed every claim check (2026-12-11): rankings, guarantees, medical claims for cosmetics and food,
+    and expert endorsements are flagged; ordinary words like 최고급 or 흠집 예방 are not."""
+    from app import listing
+    flagged = {"국내 판매 1위 세럼": "Ranking", "최고의 비타민C 세럼": "Ranking", "주름 개선 효과 보장": "Absolute",
+               "기미 제거에 효과": "Medical", "아토피 피부에 좋은": "Medical", "피부과 테스트 완료": "Expert",
+               "특허 받은 포뮬러": "Certification"}
+    for text, kind in flagged.items():
+        assert any(c["text"].split(": ", 1)[1].startswith(kind) for c in listing.text_checks([text], "ad")), text
+    for text in ("최고급 원두", "흠집 예방 코팅", "매일 아침, 열 방울"):
+        assert listing.text_checks([text], "ad") == [], text
+
+
+def test_a_clip_whose_motion_check_never_ran_is_not_shown_as_passed():
+    """The storyboard showed a green "No glitches" for any clip without a warning, including clips whose motion check
+    could not run (verdict None) (2026-12-11). Only a check that ran and passed shows the pass."""
+    import pathlib, re
+    js = (pathlib.Path(__file__).resolve().parents[1] / "static" / "app.js").read_text()
+    body = js[js.index("function sbClip("):js.index("function sbClip(") + 900]
+    assert "'Not checked'" in body
+    assert not re.search(r":\s*\['pass',\s*'[^']*'\];", body)          # the pass is no longer the catch-all

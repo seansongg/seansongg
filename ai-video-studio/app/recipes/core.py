@@ -168,7 +168,10 @@ class Ctx:
     def save(self) -> None:
         """Save what the runner changed, on top of the run as stored now. The runner used to write its whole copy,
         made when the run started, over edits made meanwhile (a headline changed while the music was being made was
-        undone at the next step) (2026-12-11)."""
+        undone at the next step) (2026-12-11).
+        A value nobody else changed keeps the runner's own object: replacing every value with the stored copy left a
+        recipe filling a dict it held (the listing's scenes) writing into an orphan, and the generated scenes were
+        never saved (2026-12-11)."""
         with _run_lock(self.run["id"]):
             try:
                 cur = get_run(self.run["id"])
@@ -178,6 +181,9 @@ class Ctx:
                 mine, miss = self.run["fields"], object()
                 changed = {k for k in set(mine) | set(self._fields) if mine.get(k, miss) != self._fields.get(k, miss)}
                 merged = dict(cur["fields"])
+                for k in list(merged):
+                    if k not in changed and k in mine and merged[k] == self._fields.get(k, miss):
+                        merged[k] = mine[k]                # unchanged on disk: keep the runner's own object
                 for k in changed:
                     if k in mine:
                         merged[k] = mine[k]
@@ -265,7 +271,7 @@ def start(recipe_id: str, fields: dict) -> dict:
     recipe = recipes.RECIPES[recipe_id]
     run = {"id": "run_" + uuid.uuid4().hex[:10], "created_at": now(), "updated_at": now(), "recipe": recipe_id,
            "status": "running", "fields": fields, "steps": [], "outputs": [], "error": None,
-           "project_code": fields.get("project_code") or None}
+           "project_code": store.project_code(fields.get("project_code")) or None}
     _save(run)
     t = asyncio.create_task(_go(run, recipe))
     _tasks.add(t)

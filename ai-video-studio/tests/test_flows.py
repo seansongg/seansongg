@@ -3454,3 +3454,212 @@ def test_one_stuck_or_orphaned_job_does_not_stop_the_others_finishing(client, ph
     assert store.get_job(jid)["status"] == "succeeded"
     assert store.get_job(gone)["status"] == "failed" and "no longer set up" in store.get_job(gone)["error"]
     store.update_job(hung, status="failed", error="test over")
+
+
+def test_a_value_the_runner_holds_keeps_its_later_changes_across_saves(client):
+    """The listing filled a dict it had put in its fields (the generated scenes) after a step had been saved; each save
+    replaced every value with the stored copy, so the scenes went into an orphan and were never saved: the Pictures
+    panel said none and editing the Lifestyle words failed (2026-12-11)."""
+    from app import recipes
+    run = {"id": "run_hold1", "created_at": recipes.now(), "updated_at": recipes.now(), "recipe": "amazon_listing",
+           "status": "running", "fields": {"n": 1}, "steps": [], "outputs": [], "error": None, "project_code": None}
+    recipes._save(run)
+    ctx = recipes.Ctx(run)
+    f = ctx.run["fields"]
+    scenes = {"life": None}
+    f["_scenes"] = scenes
+    s = ctx.step("Make the scenes")                               # saved here, before the scenes are made
+    ctx.add_job(s, {"id": "job_x"})                               # saved again while the scenes are unchanged
+    scenes["life"] = "as_made1"                                   # filled in later, through the held reference
+    ctx.save()
+    ctx.done(s)
+    assert recipes.get_run("run_hold1")["fields"]["_scenes"] == {"life": "as_made1"}
+
+
+def test_a_korean_headline_with_an_english_line_is_drawn_in_a_korean_font(tmp_path):
+    """The font was picked by the text's main language: a Korean headline over an English sub line and button was
+    "English", so the Hangul drew as empty boxes (2026-12-11). Any Hangul needs a Korean font; one is bundled, so
+    it no longer depends on the computer (Linux used a Chinese face for Korean)."""
+    from PIL import Image, ImageDraw
+    from app import listing, social, voice
+    prod = tmp_path / "p.png"
+    im = Image.new("RGB", (600, 600), (246, 246, 244))
+    ImageDraw.Draw(im).rectangle((220, 180, 380, 420), fill=(30, 110, 110))
+    im.save(prod)
+    st = listing.Style({}, None, {})
+    head, sub, cta = "매일 아침, 열 방울", "Vitamin C serum with a glass dropper, for every skin type", "Shop now"
+    _, checks = social.compose("feed_4x5", None, prod, st, head, sub, cta, "")
+    assert all(voice.covers(st.faces[k], head + sub + cta) for k in ("serif", "text")), st.faces
+    assert not any("boxes" in c["text"] for c in checks)
+    assert voice.caption_font("아침 Coffee and more English words here", None)[0] == voice.KO_FONT
+    assert voice.KO_FONT.exists() and voice.covers(voice.KO_FONT, "가나다라 ABC 123")
+
+
+def test_new_images_refuses_a_starters_blank_before_anything_is_sent(client):
+    """New images had no prompt check outside a template, and a starter chip's "[product]" or "[HEADLINE]" went to a
+    paid model as written (2026-12-11). The blank is caught first; a filled-in prompt goes through."""
+    from app import store
+    before = len(store.list_jobs(500))
+    r = client.post("/api/images", json={"prompt": "Packshot of [product] on a seamless soft grey backdrop", "count": 1, "provider": "mock"})
+    assert r.status_code == 400 and "[product]" in r.json()["detail"] and "Nothing was sent" in r.json()["detail"]
+    r = client.post("/api/images", json={"prompt": 'Minimal poster with the headline "[HEADLINE]"', "count": 1, "provider": "mock"})
+    assert r.status_code == 400
+    assert len(store.list_jobs(500)) == before
+    ok = client.post("/api/images", json={"prompt": "Packshot of a teal mug on a seamless soft grey backdrop", "count": 1, "provider": "mock"})
+    assert ok.status_code == 200, ok.text
+
+
+def test_vary_and_upscale_show_their_price_and_vary_keeps_the_product_reference(client, photos):
+    """Vary and Upscale spent credits on one click with no price, and Vary dropped the product reference while adding
+    the board's look a second time (2026-12-11). Both can be quoted without starting anything; an image remembers the
+    person's own prompt and references, so Vary can send them again."""
+    import time
+    from app import store
+    r = client.post("/api/images", json={"prompt": "A teal mug on a stone counter", "count": 1, "provider": "mock",
+                                          "refs": [{"asset": photos["product"]["id"], "tag": "product"}]})
+    assert r.status_code == 200, r.text
+    jid = r.json()[0]["id"] if isinstance(r.json(), list) else r.json()["id"]
+    end = time.time() + 60
+    while time.time() < end and store.get_job(jid)["status"] in ("queued", "running"):
+        time.sleep(0.3)
+    j = store.get_job(jid)
+    assert j["params"]["user_prompt"] == "A teal mug on a stone counter"
+    assert j["params"]["user_refs"] == [{"asset": photos["product"]["id"], "tag": "product", "person": False}]
+    before = len(store.list_jobs(500))
+    q = client.post(f"/api/jobs/{jid}/upscale", json={"scale": 2, "quote": True})
+    assert q.status_code == 200 and "credits" in q.json()
+    v = client.post("/api/images", json={"prompt": j["params"]["user_prompt"], "count": 4, "provider": "mock", "quote": True,
+                                          "refs": [{"asset": j["inputs"]["result_asset"]["id"], "tag": "base"}] + j["params"]["user_refs"]})
+    assert v.status_code == 200 and "credits" in v.json()
+    assert len(store.list_jobs(500)) == before                     # quotes start nothing
+    import pathlib
+    js = (pathlib.Path(__file__).resolve().parents[1] / "static" / "app.js").read_text()
+    assert "priceImgActions(j)" in js and "j.params.user_refs" in js
+
+
+def test_a_project_budget_holds_however_the_code_is_typed(client):
+    """"spring-26", "SPRING-26 " and "SPRING 26" were three projects, so typing a code differently skipped its budget
+    (2026-12-11). Codes have one spelling wherever jobs, runs and budgets meet."""
+    from app import budget, store
+    try:
+        assert client.put("/api/budget", json={"projects": {"spring-26": 1.0}, "person_usd": 0}).status_code == 200
+        assert "SPRING-26" in budget.settings()["projects"]
+        store.add_usage({"id": "j_sp", "provider": "runway", "model": "gen4", "task_type": "image_to_video",
+                         "project_code": "SPRING-26", "user_name": "Min", "est_seconds": 5}, 99, 0.99, "succeeded")
+        for typed in ("SPRING-26", "spring-26", "SPRING-26 ", "SPRING 26", " spring_26"):
+            try:
+                budget.check(0.05, typed, "Min")
+                raise AssertionError(f"{typed!r} slipped past the project budget")
+            except budget.OverBudget:
+                pass
+        j = store.create_job(task_type="image_gen", provider="mock", model="x", params={}, inputs={}, est_seconds=0,
+                             est_credits=0, est_usd=0, project_code=" spring 26")
+        assert j["project_code"] == "SPRING-26"
+    finally:
+        client.put("/api/budget", json={"projects": {}, "monthly_usd": 0, "project_usd": 0, "person_usd": 0})
+
+
+def test_an_expired_or_replaced_review_link_shows_a_page_not_json(client, photos):
+    """A client opening an old link saw raw JSON in English (2026-12-11): it now gets a short page in Korean and
+    English saying to ask the agency for a new link (410 when expired, 404 when unknown or replaced)."""
+    from app import approvals
+    r = client.get("/review/notarealtoken")
+    assert r.status_code == 404 and r.headers["content-type"].startswith("text/html")
+    assert "새 링크" in r.text and "new link" in r.text and "{" not in r.text.split("<body>")[1]
+    run = _social(client, photos, scene_photo=photos["scene"]["id"])
+    tok = client.get(f"/api/runs/{run['id']}/approval").json()["approval"]["token"]
+    assert client.get(f"/review/{tok}").status_code == 200
+    data = approvals._load()
+    data[run["id"]]["token_t"] = 1.0                               # issued long ago
+    approvals._save(data)
+    r = client.get(f"/review/{tok}")
+    assert r.status_code == 410 and "만료" in r.text
+    client.cookies.clear()
+
+
+def test_only_the_client_link_decides_for_the_client_and_open_comments_are_not_passed_over(client, photos):
+    """Inside the studio anyone could pick "Client" and approve, and the history looked like a real client approval; a
+    set went back to review unchanged after the client asked for changes, and the art director passed it with the
+    client's comments still open (2026-12-11)."""
+    run = _listing(client, photos)
+    rid = run["id"]
+    token = client.get(f"/api/runs/{rid}/approval").json()["approval"]["token"]
+    step = lambda action, role, note="", **kw: client.post(f"/api/runs/{rid}/approval",
+                                                         json={"action": action, "who": "Kim", "role": role, "note": note, **kw})
+    step("submit", "maker"); step("ad_approve", "ad")
+    # the client asks for changes through the link, with a pinned comment
+    slot = client.get(f"/api/review/{token}").json()["outputs"][0]["slot"]
+    client.post(f"/api/review/{token}/comments", json={"who": "Client Park", "text": "The label is blurry", "slot": slot})
+    client.post(f"/api/review/{token}", json={"action": "request_changes", "who": "Client Park", "note": "Move the headline up"})
+    # nothing changed and the comments are open: it can't go back for review as it is
+    r = step("submit", "maker")
+    assert r.status_code == 400 and "Nothing changed" in r.json()["detail"]
+    ap = client.get(f"/api/runs/{rid}/approval").json()["approval"]
+    for c in [c for c in ap["comments"] if c["role"] == "client"][:1]:              # one answered, one still open
+        client.post(f"/api/runs/{rid}/approval/comments/{c['id']}/resolve", json={"who": "Kim"})
+    assert step("submit", "maker").status_code == 400
+    for c in client.get(f"/api/runs/{rid}/approval").json()["approval"]["comments"]:
+        client.post(f"/api/runs/{rid}/approval/comments/{c['id']}/resolve", json={"who": "Kim"})
+    assert step("submit", "maker").status_code == 200
+    # the client comments again while the art director reviews: passing on needs saying so
+    assert step("ad_approve", "ad").status_code == 200
+    client.post(f"/api/review/{token}/comments", json={"who": "Client Park", "text": "Warmer light?"})
+    # nobody in the studio decides or comments as the client
+    assert step("client_approve", "client").status_code == 400
+    assert step("client_approve", "ad").status_code == 400
+    assert client.post(f"/api/runs/{rid}/approval/comments", json={"who": "Kim", "role": "client", "text": "Looks good"}).status_code == 400
+    # an approval by email is recorded by the art director, with how and when, and with the open comment acknowledged
+    assert step("client_recorded", "maker", note="Email from Park, 12/11").status_code == 400
+    assert step("client_recorded", "ad").status_code == 400                                       # no note
+    r = step("client_recorded", "ad", note="Email from Park, 12/11")
+    assert r.status_code == 400 and "still open" in r.json()["detail"]
+    ap = step("client_recorded", "ad", note="Email from Park, 12/11", confirm_open=True).json()["approval"]
+    assert ap["stage"] == "approved" and ap["approved"]["by"].startswith("recorded by Kim")
+    assert ap["history"][-1]["action"] == "client_recorded" and ap["history"][-1]["via"] == "recorded in the studio"
+
+
+def test_a_new_background_reaches_every_version_and_removing_b_keeps_the_languages(client, photos):
+    """Changing the background rebuilt A and B but left each language version (and the reel) on the old photo, and
+    "Remove version B" deleted every language's words too (2026-12-11)."""
+    run = _social(client, photos, scene_photo=photos["scene"]["id"], make_reel=True)
+    rid = run["id"]
+    client.post(f"/api/runs/{rid}/social", json={"version": "b", "changes": {"ad_headline": "Stop relay theft tonight."}})
+    r = client.put(f"/api/runs/{rid}/social/lang/ko", json={"ad_headline": "차 키를 안전하게", "ad_sub": "두 겹의 차폐"})
+    assert r.status_code == 200, r.text
+    key = lambda o: o.get("slot") or ("reel" if o.get("reel") else o["label"])
+    before = {key(o): o.get("asset") for o in client.get(f"/api/runs/{rid}").json()["outputs"]}
+    assert "feed_1x1_ko" in before and "reel" in before
+    after = {key(o): o.get("asset") for o in client.post(f"/api/runs/{rid}/social", json={"version": "a", "scene": ""}).json()["outputs"]}
+    for slot in ("feed_1x1", "feed_1x1_b", "feed_1x1_ko", "story_9x16_ko", "reel"):
+        assert after[slot] != before[slot], slot                       # rebuilt on the new background
+    r = client.delete(f"/api/runs/{rid}/social/b").json()
+    assert "ko" in r["fields"]["_variants"] and "b" not in r["fields"]["_variants"]
+    assert any(o.get("slot") == "feed_1x1_ko" for o in r["outputs"]) and not any((o.get("slot") or "").endswith("_b") for o in r["outputs"])
+
+
+def test_the_social_ad_set_finds_the_product_locally_before_asking_claude(client, photos):
+    """The ad set asked only Claude where the product was: without Claude every ad showed the photo as a small boxed
+    picture, and with it each lookup cost money nobody had agreed to (2026-12-11). The free local finder goes first;
+    Claude is asked only when the brand kit's automatic checks are on."""
+    import numpy as np
+    from PIL import Image
+    rng = np.random.default_rng(3)
+    label = Image.fromarray((rng.random((60, 50, 3)) * 255).astype(np.uint8)).resize((300, 360), Image.NEAREST)
+    prod = Image.new("RGB", (600, 600), (248, 248, 246))
+    prod.paste(label, (150, 120))                                    # a printed product with plenty of marks
+    scene = Image.new("RGB", (1024, 1024), (200, 180, 150))
+    scene.paste(label.resize((200, 240), Image.NEAREST), (520, 430))   # the same product, smaller, in a room
+    up = lambda im, n: client.post("/api/assets", files={"file": (n, _png_bytes(im), "image/png")}).json()["id"]
+    run = _social(client, photos, product_photo=up(prod, "p.png"), scene_photo=up(scene, "s.png"))
+    assert run["status"] == "done", run.get("error")
+    assert run["fields"]["_box"], "the local finder should have found the product in the scene"
+    from app.recipes import ads
+    import pathlib
+    src = pathlib.Path(ads.__file__).read_text()
+    assert src.count("recipes._auto_claude()") >= 3                     # every Claude lookup in ads needs consent
+
+
+def _png_bytes(im):
+    b = io.BytesIO()
+    im.save(b, "PNG")
+    return b.getvalue()

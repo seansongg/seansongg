@@ -309,8 +309,20 @@ async def images(req: ImageReq):
     if req.brand:
         prompt = (prompt.rstrip(". ") + ". " + listing.brand_prompt(brand()))[:3000]
     recipes.precheck([prompt])                    # the text as sent, brand look and board notes included (in a run)
+    if not req.quote:
+        # outside a run too: New images had no prompt check, and a starter's "[product]" was sent as written (2026-12-11).
+        # Everything here is the person's own text (prompt, board notes, brand look), so this catches blanks,
+        # left-over placeholders and repeated sentences
+        from .. import promptlint
+        notes = promptlint.check(prompt, prompt)
+        if notes:
+            raise HTTPException(400, f"Nothing was sent: {notes[0]}")
     params = {"prompt": prompt, "aspect": req.aspect, "quality": req.quality, "board": board["name"] if board else None,
-              "refs": [{"tag": r["tag"], "person": r["person"], "url": r["url"]} for r in refs]}
+              "refs": [{"tag": r["tag"], "person": r["person"], "url": r["url"]} for r in refs],
+              # what the person gave, apart from the board and brand text added above: Vary sends these again, so the
+              # product reference isn't lost and the board's look isn't added a second time (2026-12-11)
+              "user_prompt": req.prompt, "user_refs": [{"asset": r.asset, "tag": r.tag, "person": r.person} for r in req.refs],
+              "board_id": req.board, "brand": req.brand}
     try:
         prov.check("image_gen", params)
     except ValueError as e:

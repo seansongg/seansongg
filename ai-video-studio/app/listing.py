@@ -85,13 +85,15 @@ class Style:
         if not text.strip():
             return
         from . import voice
-        lang = voice.lang_of(text)
+        lang = voice.script_of(text)
         swap = {}
         for k, path in self.faces.items():
             if voice.covers(path, text):
                 continue
             if path not in swap:
                 font, why = voice.caption_font(text, None, lang if lang != "en" else None)
+                if font == voice.KO_FONT and k == "serif" and voice.KO_FONT_BOLD.exists():
+                    font = voice.KO_FONT_BOLD                     # headlines in the bundled Korean face's bold
                 swap[path] = font
                 if font is None:
                     self.missing = True
@@ -943,13 +945,24 @@ def people_summary(b: dict) -> str:
 
 # ---------------------------------------------------------------- checks
 
-RISKY = [
+RISKY = [   # (pattern, why, where: "all" or "listing" for Amazon-image-only rules)
     (r"(\b100\s?%|\b(guarantee[ds]?|never fails?|theft[- ]?proof|unbreakable|blocks? (all|every))\b)",
-     "Absolute claim: Amazon and buyers read this as a guarantee. Soften it or show the test behind it."),
-    (r"\b(best|#\s?1|number one|top[- ]rated|award[- ]winning)\b", "Ranking claim: needs proof you can show."),
-    (r"\b(military[- ]grade|faraday[- ]certified|lab[- ]tested|clinically)\b", "Grade or test claim: only with a named standard and a test report you can show."),
-    (r"\b(fda|ce|fcc|rohs|certified|approved)\b", "Certification named: only if you hold the certificate."),
-    (r"\b(free shipping|sale|discount|cheapest|\d+% off)\b", "Price or promo wording is not allowed in images."),
+     "Absolute claim: buyers and the platforms read this as a guarantee. Soften it or show the test behind it.", "all"),
+    (r"\b(best|#\s?1|number one|top[- ]rated|award[- ]winning|cheapest)\b", "Ranking claim: needs proof you can show.", "all"),
+    (r"\b(military[- ]grade|faraday[- ]certified|lab[- ]tested|clinically)\b", "Grade or test claim: only with a named standard and a test report you can show.", "all"),
+    (r"\b(fda|ce|fcc|rohs|certified|approved)\b", "Certification named: only if you hold the certificate.", "all"),
+    # Amazon's image rule: social and display ads may carry offers (Meta, Google, Kakao, Naver allow them); an offer
+    # badge held back all 18 ads of a batch when this rule was applied to ads (2026-12-11)
+    (r"\b(free shipping|sale|discount|\d+% off)\b", "Price or promo wording is not allowed in images.", "listing"),
+    # Korean copy passed every check (2026-12-11): the same claims in Korean, plus what Korean ad rules single out for
+    # cosmetics and food (treating or preventing illness, expert endorsement)
+    (r"(최고(?!\s?급)|최초|유일(한|하게)?|1\s?위|넘버\s?원|국내\s?최대|업계\s?최초|No\.?\s?1)", "Ranking claim: needs proof you can show.", "all"),
+    (r"(보장|무조건|완벽(한|하게|히)?|절대(로)?\s)", "Absolute claim: buyers and the platforms read this as a guarantee. Soften it or show the test behind it.", "all"),
+    (r"(치료|(질병|질환|감기|노화|탈모|암)\s?예방|(피부|세포)\s?재생|염증|아토피|여드름\s?(개선|완화)|기미\s?(제거|개선)|탈모\s?(방지|개선)|의약품)",
+     "Medical claim: cosmetics and food may not say they treat, prevent or cure (Korean labelling and advertising rules).", "all"),
+    (r"((의사|피부과|전문의|약사)\s?(추천|인증|테스트|검증)|(의사|약사)가\s?만든)",
+     "Expert endorsement: only with the named expert's consent and a record you can show.", "all"),
+    (r"(인증|특허|임상\s?(완료|시험|테스트))", "Certification named: only if you hold the certificate.", "all"),
 ]
 
 
@@ -1000,10 +1013,13 @@ def phone_check(st: Style) -> list[dict]:
     return [{"level": "ok", "text": f"Readable on a phone: the smallest text is about {px:.0f} px at {PHONE_W} px wide."}]
 
 
-def text_checks(texts: list[str]) -> list[dict]:
+def text_checks(texts: list[str], where: str = "listing") -> list[dict]:
+    """Risky claims in the words. where: "listing" (Amazon images: no promo wording) or "ad" (offers are allowed)."""
     out, seen = [], set()
     for t in texts:
-        for rx, why in RISKY:
+        for rx, why, scope in RISKY:
+            if scope != "all" and scope != where:
+                continue
             for m in re.finditer(rx, t or "", re.I):
                 if (m.group(0).lower(), why) not in seen:
                     seen.add((m.group(0).lower(), why))
