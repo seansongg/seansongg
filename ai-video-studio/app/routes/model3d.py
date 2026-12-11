@@ -146,3 +146,11 @@ def demo_backgrounds():
         out.append({k: v for k, v in a.items() if k != "path"} | {"name": name})
     keep.write_text(json.dumps([{"id": a["id"], "name": a["name"]} for a in out]))
     return {"backgrounds": out}
+
+
+@api.get("/api/place/camera")
+def camera(background: str):
+    """How high the background's camera seems to be, so the 3D angle can be saved from the same height."""
+    from PIL import Image
+    with Image.open(_picture(background)) as im:
+        return place.camera_for(im.convert("RGB"))

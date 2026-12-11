@@ -127,3 +127,34 @@ def demo_backgrounds(size=(1600, 1200)) -> list[tuple[str, Image.Image]]:
     img = (np.array([236, 230, 238], np.float32) * (1 - t) + np.array([246, 242, 240], np.float32) * t) * (1.02 - 0.3 * r)
     out.append(("Studio sweep", img))
     return [(name, Image.fromarray(np.clip(i + rng.normal(0, 1.2, i.shape), 0, 255).astype(np.uint8))) for name, i in out]
+
+
+def horizon(bg: Image.Image) -> float | None:
+    """Where the back edge of the surface (table, counter, floor line) crosses the frame, as a fraction of its height,
+    or None for a seamless backdrop. The strongest straight change in brightness from one row to the next, taken as
+    the median across the frame so a lamp or a plant on one side doesn't decide it."""
+    g = np.asarray(bg.convert("L").resize((240, 180)).filter(ImageFilter.GaussianBlur(1.2)), dtype=np.float32)
+    d = np.abs(g[3:] - g[:-3])                       # change over three rows, per column
+    score = np.median(d, axis=1)
+    lo, hi = int(len(score) * 0.12), int(len(score) * 0.9)
+    i = lo + int(np.argmax(score[lo:hi]))
+    if score[i] < 5:
+        return None
+    return round((i + 1.5) / g.shape[0], 3)
+
+
+VIEWS = [(78, "eye level"), (62, "a little above"), (45, "above"), (0, "high above")]
+
+
+def camera_for(bg: Image.Image) -> dict:
+    """How high the camera seems to stand in a background, as the 3D viewer's angle from straight above (phi: 90 is
+    eye level, 0 looks straight down). Product scenes are framed with the surface's back edge lower in the frame the
+    nearer to eye level the camera is; this maps that edge's height to an angle. A seamless backdrop gets "a little
+    above", the usual packshot. A rule of thumb to start from, not a measurement: the person can still turn it."""
+    h = horizon(bg)
+    if h is None:
+        phi = 70.0
+    else:
+        phi = float(np.clip(35 + (h - 0.15) * (82 - 35) / (0.62 - 0.15), 30, 84))
+    label = next(name for lim, name in VIEWS if phi >= lim)
+    return {"horizon": h, "phi": round(phi), "view": label}

@@ -64,14 +64,20 @@ $('m3Bg').addEventListener('change', paintBg);
 async function snap() {
   const v = viewer();
   await frame(); await frame();
-  return v.toBlob({ mimeType: 'image/png', idealAspect: false });
+  const o = v.getCameraOrbit();
+  const blob = await v.toBlob({ mimeType: 'image/png', idealAspect: false });
+  blob.orbit = { theta: o.theta * 180 / Math.PI, phi: o.phi * 180 / Math.PI };
+  return blob;
 }
+M3.orbits = {};                 // saved angle id -> the camera it was saved from (to re-save it at another height)
 
 async function sendStills(shots) {
   const fd = new FormData();
   for (const [name, blob] of shots) { fd.append('frames', blob, 'angle.png'); fd.append('angles', name); }
   fd.append('background', bgValue());
-  return api(`/api/models3d/${M3.model.id}/stills`, { method: 'POST', body: fd });
+  const r = await api(`/api/models3d/${M3.model.id}/stills`, { method: 'POST', body: fd });
+  r.stills.forEach((a, i) => { if (shots[i][1].orbit) M3.orbits[a.id] = shots[i][1].orbit; });
+  return r;
 }
 
 function busy(on, msg) {
@@ -131,6 +137,30 @@ $('m3Turn').addEventListener('click', async () => {
 /* ---------- place a saved angle in a scene ---------- */
 const PL = { product: null, bg: null, x: 0.5, y: 0.8, timer: 0, seq: 0, bgs: [] };
 const plMsg = m => { $('m3PlaceMsg').textContent = m || ''; };
+const VIEW_NAMES = { 'eye level': 'eye level', 'a little above': 'a little above', above: 'above', 'high above': 'high above' };
+async function plCamera() {
+  PL.cam = null; $('m3Cam').hidden = true;
+  if (!PL.bg) return;
+  try { PL.cam = await api(`/api/place/camera?background=${encodeURIComponent(PL.bg)}`); } catch { return; }
+  const saved = M3.orbits[PL.product];
+  const diff = saved ? Math.round(saved.phi - PL.cam.phi) : null;
+  let txt = `${t('This background looks shot from')} ${t(VIEW_NAMES[PL.cam.view] || PL.cam.view)} (${PL.cam.phi}°).`;
+  if (diff != null) txt += ' ' + (Math.abs(diff) <= 6 ? t('The saved angle matches.') : `${t('The saved angle is')} ${Math.round(saved.phi)}°.`);
+  $('m3CamText').textContent = txt;
+  $('m3CamMatch').hidden = !(saved && M3.model && Math.abs(diff) > 6);
+  $('m3Cam').hidden = false;
+}
+$('m3CamMatch').addEventListener('click', async () => {
+  const saved = M3.orbits[PL.product]; if (!saved || !PL.cam || M3.busy) return;
+  const v = viewer(), keep = v.cameraOrbit;
+  busy(true, t('Saving the angle from the matching height…'));
+  try {
+    v.cameraOrbit = `${saved.theta.toFixed(2)}deg ${PL.cam.phi}deg auto`; v.jumpCameraToGoal();
+    const r = await sendStills([['Matched to the background', await snap()]]);
+    addResults(r.stills);
+    PL.product = r.stills[0].id; plPreview(); plCamera();
+  } catch (x) { plMsg(x.message); } finally { v.cameraOrbit = keep; busy(false); }
+});
 function drawBgs() {
   $('m3Bgs').innerHTML = PL.bgs.map(b => `<button type="button" data-bg="${esc(b.id)}" aria-pressed="${b.id === PL.bg}" title="${esc(t(b.name || 'Picture'))}"><img src="${esc(b.url)}" alt="${esc(t(b.name || 'Picture'))}"></button>`).join('');
 }
@@ -159,11 +189,11 @@ function plPreview() {
 }
 window.m3Place = async id => {
   PL.product = id; $('m3Place').hidden = false; plMsg(t('Loading backgrounds…'));
-  try { await loadBgs(); plMsg(''); plPreview(); } catch (x) { plMsg(x.message); }
+  try { await loadBgs(); plMsg(''); plPreview(); plCamera(); } catch (x) { plMsg(x.message); }
   $('m3Place').scrollIntoView({ behavior: 'smooth', block: 'start' });
 };
 $('m3Out').addEventListener('click', e => { const b = e.target.closest('button[data-place]'); if (b) window.m3Place(b.dataset.place); });
-$('m3Bgs').addEventListener('click', e => { const b = e.target.closest('button[data-bg]'); if (!b) return; PL.bg = b.dataset.bg; drawBgs(); plPreview(); });
+$('m3Bgs').addEventListener('click', e => { const b = e.target.closest('button[data-bg]'); if (!b) return; PL.bg = b.dataset.bg; drawBgs(); plPreview(); plCamera(); });
 $('m3PlaceImg').addEventListener('click', e => {
   const r = e.currentTarget.getBoundingClientRect();
   PL.x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); PL.y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
@@ -172,7 +202,7 @@ $('m3PlaceImg').addEventListener('click', e => {
 for (const id of ['m3Size', 'm3Shadow', 'm3Light']) $(id).addEventListener('input', plPreview);
 $('m3BgFile').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  try { const a = await uploadFile(f); PL.bgs.unshift({ id: a.id, url: a.url, name: f.name, uploaded: true }); PL.bg = a.id; drawBgs(); plPreview(); }
+  try { const a = await uploadFile(f); PL.bgs.unshift({ id: a.id, url: a.url, name: f.name, uploaded: true }); PL.bg = a.id; drawBgs(); plPreview(); plCamera(); }
   catch (x) { plMsg(x.message); }
 });
 $('m3BgMake').addEventListener('click', () => {

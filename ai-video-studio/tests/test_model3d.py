@@ -160,3 +160,22 @@ def test_a_saved_angle_is_placed_in_a_demo_scene_and_saved(client, tmp_path):
     assert client.post("/api/place", json=body | {"product": photo["id"]}).status_code == 400
     assert client.post("/api/place", json=body | {"background": a["id"]}).status_code == 400
     assert client.post("/api/place", json=body | {"shadow": "sideways"}).status_code == 400
+
+
+def test_the_backgrounds_camera_height_is_read_from_its_table_line():
+    """The surface's back edge is found even with something standing on one side; the lower it sits, the nearer to
+    eye level the suggested 3D angle. A seamless backdrop has no edge and gets the usual packshot height."""
+    from PIL import ImageDraw
+    from app import place
+    def scene(line):
+        im = Image.new("RGB", (1200, 900), (225, 215, 200))
+        d = ImageDraw.Draw(im)
+        d.rectangle([0, int(900 * line), 1200, 900], fill=(150, 105, 70))
+        d.rectangle([80, 200, 260, int(900 * line) + 60], fill=(60, 90, 60))      # a plant on the left
+        return im
+    for line in (0.35, 0.5, 0.65):
+        assert abs(place.horizon(scene(line)) - line) < 0.02
+    phis = [place.camera_for(scene(line))["phi"] for line in (0.3, 0.45, 0.62)]
+    assert phis == sorted(phis) and phis[-1] >= 78 and phis[0] <= 55
+    sweep = place.demo_backgrounds()[2][1]
+    assert place.horizon(sweep) is None and place.camera_for(sweep)["view"] == "a little above"
