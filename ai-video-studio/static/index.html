@@ -15,7 +15,7 @@
     <nav class="tasks" id="taskTabs" aria-label="Task type"></nav>
     <div class="rail-foot">
       <div class="langsw" role="group" aria-label="Language" data-no-i18n><button type="button" data-lang-set="ko" aria-pressed="false">한국어</button><button type="button" data-lang-set="en" aria-pressed="false">English</button></div>
-      <button type="button" class="kit-btn" id="qBtn">Quality</button><button type="button" class="kit-btn" id="kitBtn">Brand kit</button><button type="button" class="kit-btn" id="egBtn">Data sent out</button>
+      <button type="button" class="kit-btn" id="qBtn">Quality</button><button type="button" class="kit-btn" id="kitBtn">Brand kit</button><button type="button" class="kit-btn" id="egBtn">Data sent out</button><button type="button" class="kit-btn" id="setupBtn">Setup check</button>
       <p class="sub me-line" id="meLine" hidden></p>
     </div>
   </div>
@@ -518,6 +518,7 @@
       <div><h3>By model</h3><div class="bars" id="byModel"></div></div>
       <div><h3>By project</h3><div class="bars" id="byProject"></div></div>
       <div><h3>By month</h3><div class="bars" id="byMonth"></div></div>
+      <div><h3>By person</h3><div class="bars" id="byPerson"></div></div>
     </div>
   </section>
 </main>
@@ -849,6 +850,11 @@
   </form>
 </dialog>
 
+<dialog id="setupDlg" aria-labelledby="setupTitle">
+  <header class="inline gap"><div><h2 id="setupTitle">Setup check</h2><p class="sub">What this computer has for the studio, and what to do about anything missing.</p></div><form method="dialog"><button class="btn ghost">Close</button></form></header>
+  <ul class="setup-list" id="setupList"></ul>
+  <p class="sub" id="setupSum"></p>
+</dialog>
 <dialog id="egDlg" class="full take-dlg" aria-labelledby="egTitle">
   <div class="q-wrap">
     <header class="inline gap"><div><h2 id="egTitle">Data sent out</h2><p class="sub">Everything this studio has sent to an outside AI service: when, which service, for what, which files and who. Pictures and videos with a person's face are marked.</p></div><form method="dialog"><button class="btn ghost">Close</button></form></header>

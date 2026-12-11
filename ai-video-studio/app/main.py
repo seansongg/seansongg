@@ -8,6 +8,7 @@ Flow (what the first real job taught us to do, now one screen):
      side-by-side when the video comes back
 """
 import asyncio
+import time
 import csv
 import io
 import json
@@ -36,12 +37,29 @@ async def lifespan(_app):
     store.init()
     recipes.init()
     loop_task = asyncio.create_task(worker.run())
+    recipes.clear_interrupted()
     recipes.resume_collectors()
     yield
     loop_task.cancel()
 
 
 app = FastAPI(title="Aurum", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def body_size(request: Request, call_next):
+    """A request far bigger than any upload is refused before its body is read: the size check in the upload
+    handler came after the whole body had already been written to a temporary file (2026-12-11)."""
+    from .config import MAX_UPLOAD_MB
+    try:
+        n = int(request.headers.get("content-length") or 0)
+    except ValueError:
+        n = 0
+    if n > (MAX_UPLOAD_MB + 20) << 20:
+        return JSONResponse({"detail": f"That is over {MAX_UPLOAD_MB} MB."}, status_code=413)
+    return await call_next(request)
+
+
 @app.middleware("http")
 async def sign_in(request: Request, call_next):
     """With sign-in on, everything but a client's review link needs the person the sign-in proxy names."""
@@ -767,7 +785,17 @@ def spend():
         return sorted(out.values(), key=lambda g: -g["usd"])
     wasted = [r for r in rows if r["status"] != "succeeded" and (r["credits"] or 0) > 0]
     total = sum(r["cost_usd"] or 0 for r in rows)
+    month = time.strftime("%Y-%m", time.gmtime())
+    mrows = [r for r in rows if (r["created_at"] or "").startswith(month)]
+    paid_ok = sum(1 for r in rows if r["status"] == "succeeded" and (r["cost_usd"] or 0) > 0)
+    # work done on this computer at no cost (edits, renders, face hiding, imports): the "editing is free" in numbers
+    local = [j for j in store.list_jobs(5000) if j.get("provider") == "local" and j["status"] == "succeeded"]
     return {
+        "month": {"key": month, "usd": round(sum(r["cost_usd"] or 0 for r in mrows), 2), "jobs": len(mrows),
+                  "wasted_usd": round(sum(r["cost_usd"] or 0 for r in mrows if r["status"] != "succeeded"), 2)},
+        "per_result_usd": round(total / paid_ok, 2) if paid_ok else None,
+        "free": {"jobs": len(local), "seconds": round(sum(j.get("est_seconds") or 0 for j in local), 1)},
+        "by_person": group(lambda r: r["user_name"]),
         "total_usd": round(total, 2),
         "total_credits": sum(r["credits"] or 0 for r in rows),
         "jobs": len(rows),
@@ -1369,23 +1397,28 @@ async def render_timeline(tid: str):
         font = Path(assets.get(b["font_text"])["path"]) if b.get("font_text") else None
     except HTTPException:
         font = None
+    # any failure (a timeout, a disk error) ends the job and clears the work folder: only some kinds of error did,
+    # and the others left the job "running" and the folder behind (2026-12-11)
     try:
         out, secs, notes = await asyncio.to_thread(timeline.render, doc, work, font)
-    except (ValueError, RuntimeError, subprocess.CalledProcessError, HTTPException) as e:
-        msg = getattr(e, "detail", None) or str(e)
+        final = OUTPUTS / f"{job['id']}.mp4"
+        shutil.move(str(out), final)
+        extra = {"notes": notes, "timeline": tid}
+        if (work / "captions.srt").exists():
+            srt = OUTPUTS / f"{job['id']}.srt"
+            shutil.move(str(work / "captions.srt"), srt)
+            extra["srt"] = f"/files/outputs/{srt.name}"
+        thumb = OUTPUTS / f"{job['id']}_thumb.jpg"
+        if await asyncio.to_thread(finishing.poster, final, thumb):
+            extra["thumb"] = thumb.name
+    except Exception as e:  # noqa: BLE001
+        msg = getattr(e, "detail", None) or str(e) or type(e).__name__
+        if isinstance(e, subprocess.TimeoutExpired):
+            msg = "Making the video took too long and was stopped."
         store.update_job(job["id"], status="failed", error=str(msg)[:500])
         raise HTTPException(400, str(msg)) from e
-    final = OUTPUTS / f"{job['id']}.mp4"
-    shutil.move(str(out), final)
-    extra = {"notes": notes, "timeline": tid}
-    if (work / "captions.srt").exists():
-        srt = OUTPUTS / f"{job['id']}.srt"
-        shutil.move(str(work / "captions.srt"), srt)
-        extra["srt"] = f"/files/outputs/{srt.name}"
-    thumb = OUTPUTS / f"{job['id']}_thumb.jpg"
-    if await asyncio.to_thread(finishing.poster, final, thumb):
-        extra["thumb"] = thumb.name
-    shutil.rmtree(work, ignore_errors=True)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
     store.update_job(job["id"], status="succeeded", progress=1, output_path=final.name, est_seconds=secs, inputs=json.dumps(extra))
     return store.get_job(job["id"])
 
@@ -2065,6 +2098,13 @@ def health():
     return JSONResponse({"ok": ok, **checks}, status_code=200 if ok else 503)
 
 
+@app.get("/api/setup-check")
+def setup_check():
+    """Every part this computer needs (and the optional ones), with what to do about what's missing."""
+    from . import setupcheck
+    return setupcheck.summary()
+
+
 # ---------- agency sign-off ----------
 def _approval_payload(run: dict, for_client: bool = False) -> dict:
     run = recipes.refresh_guide(run)
@@ -2399,12 +2439,15 @@ async def batch_results(rid: str, file: UploadFile = File(...)):
     if len(raw) > 5_000_000:
         raise HTTPException(400, "That file is too big for an ad report.")
     encs = ("utf-16",) if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else ("utf-8-sig", "cp949", "latin-1")
+    text = None
     for enc in encs:          # Excel saves Korean CSV as cp949 or UTF-16
         try:
             text = raw.decode(enc)
             break
         except UnicodeDecodeError:
             continue
+    if text is None:          # a broken UTF-16 file left text unset and the request failed with a server error
+        raise HTTPException(400, "This file couldn't be read as a CSV ad report.")
     try:
         return recipes.import_results(rid, text)
     except ValueError as e:

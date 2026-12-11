@@ -223,10 +223,13 @@ def peaks(path: Path, per_second: int = 20, most: int = 2400) -> dict:
     cache = Path(str(path) + ".peaks.json")
     if cache.exists() and cache.stat().st_mtime >= path.stat().st_mtime:
         return json.loads(cache.read_text())
-    rate = 8000
+    # 2,000 samples a second is plenty for a drawn waveform; at 8,000 an hour of sound took about 0.3 GB to measure
+    # (2026-12-11)
+    rate = 2000
     raw = subprocess.run(finishing.FF + ["-i", str(path), "-vn", "-ac", "1", "-ar", str(rate), "-f", "s16le", "-"],
                          check=True, capture_output=True, timeout=300).stdout
     x = np.abs(np.frombuffer(raw, dtype=np.int16).astype(np.float32)) / 32768.0
+    del raw
     secs = len(x) / rate
     n = max(1, min(most, int(secs * per_second)))
     step = max(1, len(x) // n)

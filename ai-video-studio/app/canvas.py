@@ -79,6 +79,17 @@ def delete(cid: str) -> None:
     _path(cid).unlink(missing_ok=True)
 
 
+def _coord(v, default: float = 0.0) -> float:
+    """A position on the board: a finite number within reach. "nan" or 1e999 was saved as is, and every later read of
+    the board failed, since JSON has no NaN or Infinity (2026-12-11)."""
+    import math
+    try:
+        f = float(v if v is not None else default)
+    except (TypeError, ValueError):
+        return default
+    return default if not math.isfinite(f) else max(-1e6, min(1e6, f))
+
+
 def clean(doc: dict) -> tuple[list, list]:
     """Cards and lines as sent by the page, kept to known kinds and fields; lines only where they make sense."""
     nodes, seen = [], set()
@@ -87,12 +98,15 @@ def clean(doc: dict) -> tuple[list, list]:
             continue
         d = n.get("data") if isinstance(n.get("data"), dict) else {}
         keep = {k: d[k] for k in ("text", "prompt", "asset", "aspect", "count", "duration", "ratio", "pick", "jobs", "title",
-                                  "scale", "voice", "product_name", "ad_headline", "ad_sub", "ad_cta", "ad_offer") if k in d}
+                                  "scale", "voice", "product_name", "ad_headline", "ad_sub", "ad_cta", "ad_offer",
+                                  "background") if k in d}
+        if keep.get("background") not in (None, "keep", "redraw"):
+            keep.pop("background")
         if "text" in keep:
             keep["text"] = str(keep["text"])[:3000]
         if "prompt" in keep:
             keep["prompt"] = str(keep["prompt"])[:3000]
-        nodes.append({"id": n["id"], "type": n["type"], "x": float(n.get("x", 0)), "y": float(n.get("y", 0)), "data": keep})
+        nodes.append({"id": n["id"], "type": n["type"], "x": _coord(n.get("x")), "y": _coord(n.get("y")), "data": keep})
         seen.add(n["id"])
     kind = {n["id"]: n["type"] for n in nodes}
     edges, pairs = [], set()
@@ -120,7 +134,7 @@ def save(cid: str, doc: dict, rev: int) -> dict:
         v = doc.get("view") or {}
         c.update(nodes=nodes, edges=edges, rev=c["rev"] + 1, updated=_now(),
                  name=str(doc.get("name") or c["name"])[:60],
-                 view={"x": float(v.get("x", 0)), "y": float(v.get("y", 0)), "z": min(3, max(0.2, float(v.get("z", 1))))})
+                 view={"x": _coord(v.get("x")), "y": _coord(v.get("y")), "z": min(3, max(0.2, _coord(v.get("z"), 1)))})
         _path(cid).write_text(json.dumps(c))
         return c
 

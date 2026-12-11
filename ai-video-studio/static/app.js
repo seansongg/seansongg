@@ -225,11 +225,14 @@ async function spend() {
   try {
     const d = await api('/api/spend');
     $('kpis').innerHTML = [
+      ['This month', money(d.month?.usd), `${d.month?.jobs || 0} ${tr('paid jobs')} · ${tr('lost')} ${money(d.month?.wasted_usd)}`],
       ['Spent', money(d.total_usd), `${Math.round(d.total_credits)} credits`],
-      ['Jobs', d.jobs, `${d.succeeded} succeeded`],
+      ['Per usable result', d.per_result_usd == null ? '–' : money(d.per_result_usd), tr('all spend ÷ paid results that came out')],
       ['Lost on rejected jobs', money(d.wasted_usd), 'charged with no output'],
-    ].map(([k, v, n]) => `<div class="kpi"><span>${k}</span><b>${v}</b><small>${n}</small></div>`).join('');
+      ['Free on this computer', d.free?.jobs || 0, tr('edits, renders, face hiding: $0')],
+    ].map(([k, v, n]) => `<div class="kpi"><span>${esc(tr(k))}</span><b>${v}</b><small>${esc(tr(n))}</small></div>`).join('');
     bars($('byModel'), d.by_model); bars($('byProject'), d.by_project); bars($('byMonth'), d.by_month);
+    if ($('byPerson')) bars($('byPerson'), d.by_person || []);
     $('spendNote').textContent = 'From this studio’s usage log';
   } catch { /* panel stays as it was */ }
   budgetPanel();
@@ -2751,4 +2754,15 @@ $('finGo').onclick = async () => {
 };
 $('finDlg').addEventListener('close', () => clearTimeout(finTimer));
 window.studio = { $, esc, api, post, uploadFile, S, openAds, openApproval };   // for canvas.js
+
+/* ---------- setup check: what this computer has, and what to do about what's missing ---------- */
+$('setupBtn').onclick = async () => {
+  $('setupList').innerHTML = `<li class="sub">${esc(tr('Checking…'))}</li>`; $('setupSum').textContent = '';
+  if (!$('setupDlg').open) $('setupDlg').showModal();
+  try {
+    const r = await api('/api/setup-check');
+    $('setupList').innerHTML = r.items.map(i => `<li class="${i.ok ? 'ok' : i.need === 'needed' ? 'bad' : 'opt'}"><b>${i.ok ? '✓' : i.need === 'needed' ? '!' : '–'}</b><div><span>${esc(tr(i.label))}</span> <small>${esc(tr(i.need === 'needed' ? 'needed' : 'optional'))}</small><br><small>${esc(tr(i.what))}</small>${i.ok ? '' : `<br><code>${esc(i.fix)}</code>`}</div></li>`).join('');
+    $('setupSum').textContent = tr(r.ready ? 'Ready: everything needed is here.' : 'Something needed is missing: see the lines marked !.');
+  } catch (x) { $('setupList').innerHTML = `<li class="bad">${esc(x.message)}</li>`; }
+};
 }

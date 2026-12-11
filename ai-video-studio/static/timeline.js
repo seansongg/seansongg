@@ -105,8 +105,11 @@ async function flush() {
 /* ---------- where things are in time ---------- */
 const clips = () => TL.doc.clips;
 function starts() {                         // timeline start of each clip; crossfades overlap neighbours
-  const xf = Number(TL.doc.crossfade) || 0, out = []; let at = 0;
-  clips().forEach((c, i) => { const d = c.out - c.in; const x = i ? Math.min(xf, d / 3, (clips()[i - 1].out - clips()[i - 1].in) / 3) : 0; at -= x; out.push(at); at += d; });
+  // one crossfade for every join, limited by the shortest clip, as the render does (app/timeline.length): the
+  // preview limited each join by its two neighbours only, so captions after a short clip landed off (2026-12-11)
+  const ds = clips().map(c => c.out - c.in), out = []; let at = 0;
+  const xf = ds.length > 1 ? Math.min(Number(TL.doc.crossfade) || 0, ...ds.map(d => d / 3)) : 0;
+  ds.forEach((d, i) => { at -= i ? xf : 0; out.push(at); at += d; });
   return out;
 }
 function total() { const s = starts(), c = clips(); return c.length ? s[c.length - 1] + c[c.length - 1].out - c[c.length - 1].in : 0; }

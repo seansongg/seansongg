@@ -5,6 +5,7 @@ cd "$(dirname "$0")" || exit 1
 [ -d .venv ] || python3 -m venv .venv
 . .venv/bin/activate
 pip install -q -r requirements.txt -r requirements-dev.txt
+echo "Setup:"; python -m app.setupcheck; echo
 if python -m pytest -q tests; then
   echo; echo "All checks passed. Start the studio with start-mac.command."
 else

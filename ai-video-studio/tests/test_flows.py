@@ -2876,3 +2876,111 @@ def test_jobs_cut_off_by_a_restart_are_failed_instead_of_running_for_good(client
     assert j["id"] in worker.fail_interrupted()
     assert store.get_job(j["id"])["status"] == "failed"
     assert store.get_job(sent["id"])["status"] == "running"          # one with a task is still polled
+
+
+def test_the_setup_check_lists_every_part_with_what_to_do(client, monkeypatch):
+    """A first install only learned at the first failure that ffmpeg, the CJK fonts or speech recognition were
+    missing (2026-12-11). The setup check lists every part, needed or optional, with the fix for this computer."""
+    import shutil
+    r = client.get("/api/setup-check").json()
+    keys = {i["key"] for i in r["items"]}
+    assert {"python", "ffmpeg", "write", "disk", "fonts", "faces", "whisper", "runway", "claude"} <= keys
+    real = shutil.which
+    monkeypatch.setattr(shutil, "which", lambda name, *a, **k: None if name in ("ffmpeg", "ffprobe") else real(name, *a, **k))
+    r = client.get("/api/setup-check").json()
+    ff = next(i for i in r["items"] if i["key"] == "ffmpeg")
+    assert not ff["ok"] and ff["need"] == "needed" and "ffmpeg" in ff["fix"] and not r["ready"]
+
+
+def test_the_spend_panel_shows_this_month_cost_per_result_people_and_free_work(client):
+    """The spend panel showed only all-time totals: not this month, not the cost of one usable result, not who
+    spent it, and not how much was done at no cost on this computer (the "editing is free" claim, in numbers)."""
+    from app import store
+    j = store.create_job(task_type="image_to_video", provider="mock", model="m1", params={}, inputs={},
+                         est_seconds=5, est_credits=100, est_usd=1.0, user_name="Min")
+    store.update_job(j["id"], status="succeeded")
+    store.add_usage(store.get_job(j["id"]), 100, 1.0, "succeeded")
+    f = store.create_job(task_type="timeline", provider="local", model="ffmpeg", params={}, inputs={},
+                         est_seconds=12, est_credits=0, est_usd=0)
+    store.update_job(f["id"], status="succeeded")
+    d = client.get("/api/spend").json()
+    assert d["month"]["usd"] >= 1.0 and d["per_result_usd"] is not None
+    assert any(g["key"] == "Min" for g in d["by_person"])
+    assert d["free"]["jobs"] >= 1
+
+
+def test_a_paid_run_action_runs_once_even_when_clicked_twice(client):
+    """Two clicks close together both passed the busy check (it was set only after the paid jobs had started), so
+    both paid; and shots [0, 0, 0] bought shot 1 three times (2026-12-11)."""
+    import asyncio
+    from app import recipes
+    calls = []
+
+    @recipes._once("demo")
+    async def paid(rid):
+        calls.append(rid)
+        await asyncio.sleep(0.05)
+        return "ok"
+
+    async def both():
+        return await asyncio.gather(paid("run_x"), paid("run_x"), return_exceptions=True)
+    got = asyncio.run(both())
+    assert calls == ["run_x"] and sum(isinstance(g, ValueError) for g in got) == 1
+    assert asyncio.run(paid("run_x")) == "ok"                    # free again once the first is done
+
+
+def test_after_a_restart_marks_left_in_memory_are_cleared_and_running_runs_end(client):
+    """A restart left scene marks, a listing video, a finish and a template run "being made" for good: the scene
+    couldn't be made again or undone and the run card said running forever (2026-12-11)."""
+    from app import recipes
+    run = {"id": "run_restart1", "created_at": recipes.now(), "updated_at": recipes.now(), "recipe": "amazon_listing",
+           "status": "running", "fields": {"_busy": {"life": "job_1"}, "_video_busy": True,
+                                            "_finish": {"status": "running"}}, "steps": [], "outputs": [], "error": None,
+           "project_code": None}
+    recipes._save(run)
+    assert "run_restart1" in recipes.clear_interrupted()
+    r = recipes.get_run("run_restart1")
+    assert r["status"] == "failed" and not r["fields"].get("_busy") and not r["fields"].get("_video_busy")
+    assert r["fields"]["_finish"]["status"] == "failed"
+
+
+def test_the_template_runner_keeps_edits_made_while_it_waits(client):
+    """The runner saved its whole copy of the run at each step: a headline changed while the music was being made
+    was undone at the next step (2026-12-11). It now saves only what it changed, on top of the stored run."""
+    from app import recipes
+    run = {"id": "run_merge1", "created_at": recipes.now(), "updated_at": recipes.now(), "recipe": "social_ads",
+           "status": "running", "fields": {"ad_headline": "Old", "n": 1}, "steps": [], "outputs": [{"label": "A", "url": "/a", "job": None, "slot": "s1"}],
+           "error": None, "project_code": None}
+    recipes._save(run)
+    ctx = recipes.Ctx(run)
+    with recipes._run_lock("run_merge1"):                        # an edit made while the runner waits
+        r = recipes.get_run("run_merge1")
+        r["fields"]["ad_headline"] = "New"
+        r["outputs"][0]["url"] = "/a2"
+        recipes._save(r)
+    ctx.run["fields"]["n"] = 2                                    # the runner's own change
+    s = ctx.step("Next")
+    ctx.done(s)
+    r = recipes.get_run("run_merge1")
+    assert r["fields"]["ad_headline"] == "New" and r["fields"]["n"] == 2
+    assert r["outputs"][0]["url"] == "/a2" and r["steps"][-1]["status"] == "done"
+
+
+def test_board_positions_are_finite_and_the_talking_card_keeps_its_background_choice(client):
+    """A position of "nan" or 1e999 was saved as is and every later read of the board failed; and the talking card's
+    background choice was dropped on save, so "keep the photo's background" was always on (2026-12-11)."""
+    from app import canvas
+    nodes, _ = canvas.clean({"nodes": [{"id": "a1", "type": "talking", "x": "nan", "y": 1e999,
+                                        "data": {"background": "redraw"}}]})
+    assert nodes[0]["x"] == 0 and abs(nodes[0]["y"]) <= 1e6 and nodes[0]["data"]["background"] == "redraw"
+
+
+def test_uploads_must_be_real_media_and_huge_requests_are_refused_early(client):
+    """A ".mp4" that was really a playlist would make ffmpeg open what it names; an unreadable upload stayed in the
+    inputs folder; a request far over the limit was written to disk before being refused; a broken UTF-16 report
+    crashed the server (2026-12-11)."""
+    import io
+    r = client.post("/api/assets", files={"file": ("x.mp4", io.BytesIO(b"#EXTM3U\n#EXTINF:1,\nfile:///etc/passwd\n"), "video/mp4")})
+    assert r.status_code == 400
+    r = client.post("/api/assets", content=b"x", headers={"content-length": str(5 << 30), "content-type": "application/octet-stream"})
+    assert r.status_code == 413

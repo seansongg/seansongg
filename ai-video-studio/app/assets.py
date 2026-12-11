@@ -84,9 +84,34 @@ async def save_upload(f: UploadFile) -> dict:
                 dest.unlink(missing_ok=True)
                 raise HTTPException(400, f"{f.filename} is over {MAX_UPLOAD_MB} MB.")
             fh.write(chunk)
-    if ext in IMAGE_EXT:
-        dest = _normalise_image(dest)
-    return _write(aid, dest, _meta(dest))
+    try:
+        if ext in VIDEO_EXT | AUDIO_EXT:
+            _real_media(dest)
+        if ext in IMAGE_EXT:
+            dest = _normalise_image(dest)
+        meta = _meta(dest)
+    except HTTPException:
+        dest.unlink(missing_ok=True)
+        raise
+    except Exception as e:  # noqa: BLE001 - a file that can't be read is refused and not kept
+        dest.unlink(missing_ok=True)
+        raise HTTPException(400, f"{f.filename} couldn't be read.") from e
+    return _write(aid, dest, meta)
+
+
+# containers a real video or sound file comes in. A ".mp4" that is really a playlist (HLS, concat) would make ffmpeg
+# open other files or addresses named inside it, so only these are read (2026-12-11)
+REAL_FORMATS = {"mov", "mp4", "m4a", "3gp", "3g2", "mj2", "matroska", "webm", "avi", "mp3", "wav", "aac", "ogg", "flac",
+                "mpegts", "mpeg", "asf", "flv", "aiff", "caf"}
+
+
+def _real_media(path: Path) -> None:
+    import subprocess
+    r = subprocess.run(["ffprobe", "-v", "error", "-protocol_whitelist", "file", "-show_entries", "format=format_name",
+                        "-of", "default=nw=1:nk=1", str(path)], capture_output=True, text=True, timeout=60)
+    names = set((r.stdout or "").strip().split(","))
+    if r.returncode != 0 or not (names & REAL_FORMATS):
+        raise HTTPException(400, f"{path.suffix} file isn't a video or sound this studio can read.")
 
 
 def register(path: Path, origin: str | None = None) -> dict:

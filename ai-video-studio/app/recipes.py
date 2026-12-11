@@ -77,25 +77,57 @@ class Ctx:
     def __init__(self, run: dict):
         self.run = run
         self.act = ACT
+        self._mark()
+
+    def _mark(self) -> None:
+        import copy
+        self._fields = copy.deepcopy(self.run["fields"])
+        self._outs = copy.deepcopy(self.run["outputs"])
+
+    def save(self) -> None:
+        """Save what the runner changed, on top of the run as stored now. The runner used to write its whole copy,
+        made when the run started, over edits made meanwhile (a headline changed while the music was being made was
+        undone at the next step) (2026-12-11)."""
+        with _run_lock(self.run["id"]):
+            try:
+                cur = get_run(self.run["id"])
+            except Exception:  # noqa: BLE001 - not stored yet
+                cur = None
+            if cur:
+                mine, miss = self.run["fields"], object()
+                changed = {k for k in set(mine) | set(self._fields) if mine.get(k, miss) != self._fields.get(k, miss)}
+                merged = dict(cur["fields"])
+                for k in changed:
+                    if k in mine:
+                        merged[k] = mine[k]
+                    else:
+                        merged.pop(k, None)
+                mine.clear()
+                mine.update(merged)                       # the recipe keeps its reference and sees the edits
+                new = [o for o in self.run["outputs"] if o not in self._outs]
+                slots = {o.get("slot") for o in new if o.get("slot")}
+                self.run["outputs"][:] = [o for o in cur["outputs"] if not (o.get("slot") and o.get("slot") in slots)] + new
+            _save(self.run)
+            self._mark()
 
     def step(self, title: str) -> dict:
         s = {"title": title, "status": "running", "jobs": [], "started": now()}
         self.run["steps"].append(s)
-        _save(self.run)
+        self.save()
         return s
 
     def done(self, s: dict, note: str = "") -> None:
         s["status"], s["note"], s["ended"] = "done", note, now()
-        _save(self.run)
+        self.save()
 
     def add_job(self, s: dict, job: dict) -> dict:
         s["jobs"].append(job["id"])
-        _save(self.run)
+        self.save()
         return job
 
     def output(self, label: str, url: str, job_id: str | None = None) -> None:
         self.run["outputs"].append({"label": label, "url": url, "job": job_id})
-        _save(self.run)
+        self.save()
 
     async def wait(self, job_ids: list[str], timeout: int = 1800) -> list[dict]:
         """Wait until every job has finished; raise if any failed."""
@@ -144,7 +176,7 @@ async def _go(run: dict, recipe: dict) -> None:
             if s["status"] == "running":
                 s["status"] = "failed"
         traceback.print_exc()
-    _save(run)
+    ctx.save()
 
 
 def start(recipe_id: str, fields: dict) -> dict:
@@ -432,7 +464,7 @@ async def run_social_ads(ctx: Ctx, f: dict) -> None:
         s = ctx.step("Find the product in the scene (Claude, about $0.02)")
         f["_box"] = await asyncio.to_thread(review.locate, scene, product, f["product_name"].strip())
         ctx.done(s, "Found it: the photo can fill the frame." if f["_box"] else "Not found: the whole photo is shown, never cropped into.")
-    _save(ctx.run)
+    ctx.save()
     s = ctx.step("Feed 1:1, feed 4:5 and story 9:16")
     await asyncio.to_thread(build_social_set, ctx.run, "a")
     ctx.done(s, " | ".join(f"{o['label']}: " + (", ".join(c["text"][:40] for c in o["checks"] if c["level"] == "warn") or "OK")
@@ -460,6 +492,32 @@ _run_locks: dict[str, threading.Lock] = {}
 def _run_lock(rid: str) -> threading.Lock:
     """One change at a time per run: two edits saving the same run at once would undo each other."""
     return _run_locks.setdefault(rid, threading.Lock())
+
+
+_inflight: set = set()
+_inflight_lock = threading.Lock()
+
+
+def _once(what):
+    """A paid action runs once at a time per run (and per scene or shot where `what` names one): a double click or a
+    retry checked a busy mark that was only set after the paid jobs had started, so both clicks paid (2026-12-11)."""
+    import functools
+
+    def deco(fn):
+        @functools.wraps(fn)
+        async def wrapped(rid, *a, **k):
+            key = (rid, what(rid, *a, **k) if callable(what) else what)
+            with _inflight_lock:
+                if key in _inflight:
+                    raise ValueError("This is already being made: wait for it to finish.")
+                _inflight.add(key)
+            try:
+                return await fn(rid, *a, **k)
+            finally:
+                with _inflight_lock:
+                    _inflight.discard(key)
+        return wrapped
+    return deco
 
 
 def _ad_words(f: dict, variant: str) -> dict:
@@ -983,7 +1041,7 @@ async def run_storyboard(ctx: Ctx, f: dict) -> None:
     # "person" reference for every remake of a storyboard with no people in it (2026-12-09)
     if not f.get("person_ref") and f["_shots"] and any(router.HANDS.search(sh["text"]) for sh in f["_shots"]):
         f["person_ref"] = f["_shots"][0]["key"]
-    _save(ctx.run)
+    ctx.save()
     ctx.done(s, "Review the keyframes: pick, remake or approve each one, then animate the approved shots."
              + (f" Shot {', '.join(map(str, echoes))} came back as a copy of the first still: make another still for it."
                 if echoes else ""))
@@ -1049,6 +1107,7 @@ def _shot(run: dict, i: int) -> dict:
     return sh[i]
 
 
+@_once(lambda rid, i, *a, **k: f"keyframes:{i}")
 async def new_keyframes(rid: str, i: int, count: int = 1) -> dict:
     """More keyframe takes for one shot (about 7 credits each). They wait to be picked."""
     run = get_run(rid)
@@ -1119,6 +1178,40 @@ def find_product(rid: str, i: int) -> dict:
     if not r.get("by"):
         raise ValueError("Claude couldn't find the product either; mark it by hand.")
     return get_run(rid)
+
+
+def clear_interrupted(limit: int = 500) -> list[str]:
+    """After a restart: what was mid-way in memory is gone, so its marks are cleared and the run says so. Scene and
+    ad-scene marks, a listing video being made, voice and music being mixed, and a template still running stayed
+    "being made" for good: the scene couldn't be made again or undone (2026-12-11). Storyboard stills are waited for
+    again (resume_collectors), so those marks stay."""
+    fixed = []
+    for run in list_runs(limit):
+        f = run.get("fields") or {}
+        hit = []
+        for k in ("_busy", "_ad_busy"):
+            if f.get(k):
+                hit.append(k)
+        if f.get("_video_busy"):
+            hit.append("_video_busy")
+        if (f.get("_finish") or {}).get("status") == "running":
+            hit.append("_finish")
+        if not hit and run.get("status") != "running":
+            continue
+        with _run_lock(run["id"]):
+            r = get_run(run["id"])
+            g = r["fields"]
+            for k in ("_busy", "_ad_busy"):
+                g.pop(k, None)
+            g.pop("_video_busy", None)
+            if (g.get("_finish") or {}).get("status") == "running":
+                g["_finish"] = {**g["_finish"], "status": "failed", "error": "Stopped by a restart. Make it again."}
+            if r.get("status") == "running":
+                r["status"] = "failed"
+                r["error"] = "Stopped by a restart before it finished. Run the step again."
+            _save(r)
+        fixed.append(run["id"])
+    return fixed
 
 
 def resume_collectors(limit: int = 200) -> int:
@@ -1268,12 +1361,15 @@ def animate_quote(rid: str, takes: int = 1, only: list[int] | None = None, compa
             "priority": f.get("video_priority") or "balanced"}
 
 
+@_once("animate")
 async def animate(rid: str, takes: int = 1, only: list[int] | None = None, compare: bool = False,
                   priority: str | None = None) -> dict:
     """Turn every approved keyframe without a clip into motion (video credits), each shot on the model that suits
     it. Each clip gets the motion check."""
     run = get_run(rid)
     f = run["fields"]
+    if only is not None:
+        only = sorted({int(x) for x in only})          # [0, 0, 0] bought shot 1 three times
     todo = _animate_plan(run, only)
     if not todo:
         raise ValueError("Approve at least one keyframe first." if only is None else "That shot isn't approved, or its clips are still being made.")
@@ -1617,6 +1713,7 @@ def finish_quote(rid: str, script: str, music: bool, versions: list[dict] | None
                            else "")}
 
 
+@_once("finish")
 async def finish_film(rid: str, script: str, voice_name: str, music: bool, captions: bool,
                       versions: list[dict] | None = None, shapes: list[str] | None = None, kind: str = "run",
                       original: float | None = None, tone: dict | None = None, delivery: dict | None = None,
@@ -1632,6 +1729,9 @@ async def finish_film(rid: str, script: str, voice_name: str, music: bool, capti
     bad = [it for it in items if it["fit"]["level"] == "warn"]
     if bad:
         raise ValueError((f"{voice.LANG_NAMES[bad[0]['lang']]}: " if bad[0]["key"] != "main" else "") + bad[0]["fit"]["text"])
+    now_state = (get_run(rid)["fields"].get("_finish") if kind == "run" else (store.get_job(rid) or {}).get("inputs", {}).get("finish")) or {}
+    if now_state.get("status") == "running":
+        raise ValueError("The voice and music are already being made for this film: wait for them to finish.")
     if original is None:
         original = 0.0 if kind == "run" or q["has_voice"] else 0.3
     if items and q["has_voice"] and original > 0:
@@ -1972,7 +2072,7 @@ async def run_ad_batch(ctx: Ctx, f: dict) -> None:
         s = ctx.step("Product position")
         ctx.done(s, "Scene " + ", ".join(map(str, unknown)) + ": product not marked, so the whole photo is shown above the words. "
                  "Mark the product on a scene to let its photo fill the frame.")
-    _save(ctx.run)
+    ctx.save()
     s = ctx.step("Lay out and check every ad")
     r = await asyncio.to_thread(build_ad_batch, ctx.run)
     ctx.done(s, f"{r['passed']} of {r['made']} passed every check" + (f"; {r['held']} held back with reasons" if r["held"] else ""))
@@ -2220,7 +2320,7 @@ async def run_amazon_aplus(ctx: Ctx, f: dict) -> None:
     ctx.done(s, _report(copy["checks"] + imgs))
     if any(c["level"] == "block" for c in copy["checks"]):
         ctx.run["error"] = "Amazon would reject some of the copy: see the notes, fix the fields and run again."
-        _save(ctx.run)
+        ctx.save()
 
 
 async def run_lookbook(ctx: Ctx, f: dict) -> None:
@@ -2494,7 +2594,7 @@ async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
                 scenes[k] = j["inputs"]["result_asset"]["id"]
                 metrics.log("made", rid=ctx.run["id"], key=k, asset=scenes[k], credits=metrics.job_credits(j["id"]),
                             source="run", used=True)
-            _save(ctx.run)
+            ctx.save()
             ctx.done(s)
 
     titles = {"main": "Main image: product on pure white", "benefits": "Benefits image", "layers": "Inside view (layers)", "lifestyle": "Lifestyle image",
@@ -2712,7 +2812,7 @@ async def run_youtube_edit(ctx: Ctx, f: dict) -> None:
                 ctx.output(f"{label} · Reels cover", url(cv))
         clips.append({"start": at, "end": at + got, "first": first, "sentence": sentence or first})
         f["_yt"]["clips"].append({"name": name, "at": at, "length": got})
-        _save(ctx.run)
+        ctx.save()
         return got
 
     start = _clock(f.get("short_start"))
@@ -3100,6 +3200,7 @@ def undo_scene(rid: str, key: str) -> dict:
     return recompose(rid, SCENE_SLOT[key], {})
 
 
+@_once(lambda rid, key, *a, **k: f"scene:{key}")
 async def regenerate_scene(rid: str, key: str, count: int = 1) -> dict:
     """Make new scene pictures (about 7 credits each). One goes straight into the image; with several,
     they wait side by side until the user picks one."""
@@ -3205,6 +3306,7 @@ def _ad_scene_prompt(key: str, f: dict, brand: dict) -> str:
     return _fit_prompt([(0, head), (0, exact), (1, lessons.guards(f.get("product_card"), text=_about(f))), (0, facts)])
 
 
+@_once(lambda rid, key, *a, **k: f"adscene:{key}")
 async def make_ad_scene(rid: str, key: str, count: int = 1) -> dict:
     """Make tall ad versions of one listing scene (about 7 credits each). They join the scenes an ad batch can use."""
     run = get_run(rid)
@@ -3451,11 +3553,14 @@ def video_plan(run: dict) -> tuple[list[str], list[float], bool]:
     return order, _video_durations(f, order), opener
 
 
+@_once("video")
 async def make_video(rid: str, formats: list[str], with_music: bool = True) -> dict:
     """Turn the listing's images into a short video (local), with a generated music bed (~6 credits)."""
     run = get_run(rid)
     if run["recipe"] != "amazon_listing" or not any(o.get("slot") for o in run["outputs"]):
         raise ValueError("This run has no listing images yet.")
+    if run["fields"].get("_video_busy"):
+        raise ValueError("The video is already being made: wait for it to finish.")
     formats = [x for x in formats if x in listing.VIDEO_FORMATS] or ["16:9"]
     order, durs, opener = video_plan(run)
     music_job = None
