@@ -168,6 +168,23 @@
       </div>
       <p class="err" id="m3Err" hidden></p>
       <div class="m3-out" id="m3Out"></div>
+      <section class="m3-place" id="m3Place" hidden aria-labelledby="m3PlaceTitle">
+        <h3 id="m3PlaceTitle">Place in a scene</h3>
+        <p class="hint">The product stays exactly as the 3D file draws it: only shadows and a light tint are added. Click the picture where the product should stand.</p>
+        <div class="m3-bgs" id="m3Bgs" role="group" aria-label="Backgrounds"></div>
+        <div class="m3-row">
+          <label class="linkbtn m3-up">Upload a background <input type="file" id="m3BgFile" accept="image/jpeg,image/png,image/webp" hidden></label>
+          <button type="button" class="linkbtn" id="m3BgMake">Make a background in New images</button>
+        </div>
+        <div class="m3-place-view"><img id="m3PlaceImg" alt="Product placed in the scene"></div>
+        <div class="m3-row">
+          <label class="inline">Size <input type="range" id="m3Size" min="0.1" max="0.9" step="0.01" value="0.42"></label>
+          <label class="inline">Shadow <select id="m3Shadow"><option value="auto">From the scene's light</option><option value="left">To the left</option><option value="right">To the right</option><option value="back">Straight back</option><option value="none">None</option></select></label>
+          <label class="inline">Colour <select id="m3Light"><option value="subtle">Take on the scene's light a little</option><option value="off">Keep the product's colours exactly</option></select></label>
+          <button type="button" class="btn" id="m3PlaceSave">Save picture</button>
+        </div>
+        <p class="sub" id="m3PlaceMsg" aria-live="polite"></p>
+      </section>
     </div>
     <div id="tlForm" class="tl" hidden>
       <div class="cv-bar">

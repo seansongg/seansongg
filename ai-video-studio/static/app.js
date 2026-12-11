@@ -2769,7 +2769,9 @@ $('finGo').onclick = async () => {
 $('finDlg').addEventListener('close', () => clearTimeout(finTimer));
 window.studio = { $, esc, api, post, uploadFile, S, openAds, openApproval };
 // the 3D screen's saved angle goes to New images as a reference
-window.studioUseRef = a => { setMode('image_gen'); addRefAsset(a); };   // for canvas.js
+window.studioUseRef = a => { setMode('image_gen'); addRefAsset(a); };
+// the 3D screen's "make a background": New images with a starting prompt; the person finishes it and sees the price there
+window.studioBackgroundPrompt = text => { setMode('image_gen'); $('imgPrompt').value = text; $('imgPrompt').focus(); };   // for canvas.js
 
 /* ---------- start here: three steps for someone new, ticked off as they are done ---------- */
 async function openStart() {

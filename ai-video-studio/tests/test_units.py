@@ -1818,3 +1818,20 @@ def test_the_logo_words_and_button_can_each_be_moved_and_each_is_checked(photos)
     social.compose("feed_1x1", tall, prod, _st(), "Slow mornings", "", box=box, adj={"parts": {"button": {"x": 0.99, "y": 0.99}}}, info=edge)
     r = edge["parts"]["button"]
     assert r[2] <= 1080 and r[3] <= 1080                                   # pulled back inside the frame
+
+
+def test_every_screen_takes_the_shared_helpers_it_calls():
+    """The 3D screen called post() without taking it from window.studio: the placement preview failed silently
+    inside a timer (2026-12-11). Each separate screen file must take every shared helper it calls."""
+    import pathlib, re
+    shared = {"$", "esc", "api", "post", "uploadFile", "S", "openAds", "openApproval"}
+    for f in (pathlib.Path(__file__).resolve().parents[1] / "static").glob("*.js"):
+        src = f.read_text()
+        m = re.search(r"const \{([^}]*)\} = window\.studio;", src)
+        if not m:
+            continue
+        taken = {x.strip() for x in m.group(1).split(",")}
+        defined = set(re.findall(r"(?:const|let|function)\s+([A-Za-z_$][\w$]*)", src))
+        called = {n for n in shared - {"S", "$"} if re.search(rf"(?<![\w.$]){re.escape(n)}\(", src)}
+        missing = called - taken - defined
+        assert not missing, (f.name, missing)

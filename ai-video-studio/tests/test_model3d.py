@@ -97,3 +97,66 @@ def test_a_turn_of_frames_becomes_a_turntable_clip_of_the_right_length(client, t
 def test_the_demo_mug_opens_without_any_real_product_file(client):
     a = client.post("/api/models3d/demo").json()
     assert a["kind"] == "model" and a["origin"] == "3d:demo" and client.get(a["url"]).content[:4] == b"glTF"
+
+
+def _angle(size=(200, 300)):
+    """A see-through product: a solid rounded block, lit a little brighter on one side."""
+    im = Image.new("RGBA", size, (0, 0, 0, 0))
+    from PIL import ImageDraw
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([40, 40, 160, 280], 18, fill=(10, 110, 110, 255))
+    d.rectangle([100, 60, 150, 260], fill=(20, 140, 140, 255))
+    return im
+
+
+def test_a_placed_product_keeps_its_exact_pixels_and_stands_on_its_shadow():
+    """With colours kept, every product pixel is the 3D render's (only scaled); the surface right under the foot is
+    darker than the surface beside it; the shadow leans away from the light."""
+    import numpy as np
+    from app import place
+    prod = _angle()
+    bg = Image.new("RGB", (1000, 800), (200, 200, 200))
+    out, info = place.place(prod, bg, 0.5, 0.8, 0.3, shadow="back", light="off")
+    x, y, w, h = info["box"]
+    scaled = prod.crop(prod.getbbox()).resize((w, h), Image.LANCZOS)
+    a = np.asarray(scaled)
+    solid = a[:, :, 3] == 255
+    got = np.asarray(out.crop((x, y, x + w, y + h)))[solid]
+    assert np.abs(got.astype(int) - a[:, :, :3][solid].astype(int)).max() == 0
+    foot = y + h                                    # the row just under the product
+    under = np.asarray(out)[foot + 2, x + w // 2].astype(int).sum()
+    beside = np.asarray(out)[foot + 2, 50].astype(int).sum()
+    assert under < beside - 40
+    # light from the right (right half brighter): more shadow on the left of the foot than on the right
+    lit = Image.new("RGB", (1000, 800), (150, 150, 150))
+    lit.paste((235, 235, 235), (500, 0, 1000, 800))
+    assert place.light_side(lit) > 0.5
+    flat = Image.new("RGB", (1000, 800), (200, 200, 200))
+    out_l, info = place.place(prod, flat, 0.5, 0.8, 0.3, shadow="right", light="off")
+    out_r, _ = place.place(prod, flat, 0.5, 0.8, 0.3, shadow="left", light="off")
+    x, y, w, h = info["box"]
+    row = lambda im, cx: int(np.asarray(im)[y + h - 2, cx].astype(int).sum())
+    left_edge, right_edge = x - w // 6, x + w + w // 6
+    assert row(out_l, left_edge) < row(out_l, right_edge)       # light set on the right: shadow falls left
+    assert row(out_r, right_edge) < row(out_r, left_edge)
+
+
+def test_a_saved_angle_is_placed_in_a_demo_scene_and_saved(client, tmp_path):
+    a = client.post("/api/assets", files={"file": ("mug.glb", model3d.mug(tmp_path / "m.glb").read_bytes(), "x")}).json()
+    buf = io.BytesIO(); _angle().save(buf, "PNG")
+    shot = client.post(f"/api/models3d/{a['id']}/stills", files=[("frames", ("a.png", buf.getvalue(), "image/png"))]).json()["stills"][0]
+    bgs = client.post("/api/place/demo-backgrounds").json()["backgrounds"]
+    assert len(bgs) == 3 and client.post("/api/place/demo-backgrounds").json()["backgrounds"][0]["id"] == bgs[0]["id"]  # made once
+    body = {"product": shot["id"], "background": bgs[0]["id"], "x": 0.5, "y": 0.8, "height": 0.4}
+    p = client.post("/api/place", json=body | {"preview": True})
+    assert p.status_code == 200 and p.json()["image"].startswith("data:image/jpeg")
+    r = client.post("/api/place", json=body)
+    assert r.status_code == 200 and r.json()["kind"] == "image"
+    im = Image.open(io.BytesIO(client.get(r.json()["url"]).content))
+    assert im.size == (1600, 1200)
+    # a photo without see-through, a model as background, an unknown setting: refused
+    flat = io.BytesIO(); Image.new("RGB", (50, 50)).save(flat, "PNG")
+    photo = client.post("/api/assets", files={"file": ("p.png", flat.getvalue(), "image/png")}).json()
+    assert client.post("/api/place", json=body | {"product": photo["id"]}).status_code == 400
+    assert client.post("/api/place", json=body | {"background": a["id"]}).status_code == 400
+    assert client.post("/api/place", json=body | {"shadow": "sideways"}).status_code == 400

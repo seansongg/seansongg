@@ -959,3 +959,11 @@ body[data-mode=timeline] .monitor,body[data-mode=timeline] .runs,body[data-mode=
 /* while angles are saved the viewer fills the screen, so pictures come out large (it only renders while visible) */
 .m3 model-viewer.m3-capture { position: fixed; z-index: 1000; inset: 0; margin: auto; width: min(94vw, 94vh); height: min(94vw, 94vh);
   background: var(--panel, #fff); box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .6); }
+.m3-place { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line, #ddd); }
+.m3-place h3 { margin: 0 0 4px; font-size: 15px; }
+.m3-bgs { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0; }
+.m3-bgs button { flex: 0 0 auto; padding: 0; border: 2px solid transparent; border-radius: 8px; background: none; cursor: pointer; }
+.m3-bgs button[aria-pressed="true"] { border-color: var(--accent, #8f7bff); }
+.m3-bgs img { display: block; width: 96px; height: 72px; object-fit: cover; border-radius: 6px; }
+.m3-place-view img { display: block; width: 100%; border-radius: 8px; cursor: crosshair; min-height: 120px; background: #0001; }
+.m3-up { cursor: pointer; }
