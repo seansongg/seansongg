@@ -866,7 +866,7 @@ def test_a_close_up_of_closed_hardware_keeps_the_lessons_that_apply_for_any_prod
         assert "outer leather #553322" in p
         assert "five fingers" not in recipes._keyframe_prompt(1, {**f, "product_card": None}, {})   # room, still no hands
         # chrome drawn dull dark grey beside brightly lit suede in a black studio (2026-12-09)
-        assert "Polished metal is a mirror" in recipes._keyframe_prompt(1, {**f, "product_card": None}, {})
+        assert "Polished metal parts are mirrors" in recipes._keyframe_prompt(1, {**f, "product_card": None}, {})
         assert "five fingers" in recipes._keyframe_prompt(1, {**f, "product_card": None, "_shots": [f["_shots"][0], {
             "text": "Close-up: a hand rests on the buckle", "camera": "Static", "key": None}]}, {})
         warn = recipes.shot_warnings("Close-up of the latch from a low three-quarter angle")
@@ -3150,3 +3150,18 @@ def test_what_every_product_gets_in_its_prompt_names_no_objects():
     from app import lessons, listing
     general = listing.DEFAULT_LOOK + " " + listing.SHORT_LOOK + " " + lessons.guards(None, text="a ceramic coffee mug")
     assert not re.search(r"\b(cars?|keys?|watch(es)?|phones?|wallets?|bags?)\b", general, re.I), general
+
+
+def test_a_matte_product_is_told_to_stay_matte_and_step_scenes_name_no_examples():
+    """Second paid experiment (2026-12-11): no more cars, but a matte teal mug still came out as glossy enamel. The
+    metal-finish guard ("never turns matte"), switched on by the gold rim, read as being about the whole mug; and the
+    step prompt still named "(a car door, a phone)". A matte product now gets a matte guard, the metal guard is about
+    metal parts only, and the step prompt names no examples."""
+    import re
+    from app import lessons, recipes
+    g = lessons.guards(None, text="a matte teal ceramic coffee mug with a thin gold rim")
+    assert "Matte surfaces stay matte" in g and "never turns matte" not in g and "metal parts" in g
+    assert "Matte surfaces stay matte" not in lessons.guards(None, text="a glossy red lacquer box")
+    f = {"product_name": "a matte teal ceramic coffee mug", "product_photo": None, "steps": "Pour in your coffee."}
+    p = recipes._scene_prompt("step0", f, {})
+    assert not re.search(r"\b(cars?|phones?|doors?)\b", p, re.I), p

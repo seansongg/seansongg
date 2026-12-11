@@ -181,8 +181,8 @@ def _scene_prompt(key: str, f: dict, brand: dict) -> str:
         c = _lines(f.get("steps"))[int(key[-1])]
         head = (f"One single photograph, not a collage or split screen, with no captions, labels or any text. It shows "
                 f"this step, with only hands in view: {c} If the step is about the {direction.bare(name)}, it is exactly the product in "
-                f"the reference. If the step is about something else (a car door, a phone), show that thing and leave the "
-                f"product out. Natural light.")
+                f"the reference. If the step is about something else, show that thing and leave the product out. "
+                f"Natural light.")      # no examples named: "(a car door, a phone)" here invited a car (2026-12-11)
     # (priority, text): 0 never dropped; higher numbers go first when the prompt is too long
     return _fit_prompt([(0, head), (3, look), (2, people), (0, exact), (1, lessons.guards(f.get("product_card"), text=_about(f))),
                         (0, person), (0, facts)])

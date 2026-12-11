@@ -38,11 +38,16 @@ BUILTIN = [
      "from": "A latch seen at an angle grew a hinge column on one side and stood out like a block; the only close-up "
              "was straight on (2026-12-09)."},
     {"id": "metal-finish", "needs": "metal", "title": "Polished metal drawn matte or painted",
-     "guard": "Polished metal is a mirror: it keeps its real finish, shows the light as crisp highlights and never turns matte or painted, even in a dark scene.",
+     # about the metal parts only: "never turns matte" on a matte mug with a gold rim made the whole mug glossy (2026-12-11)
+     "guard": "Polished metal parts are mirrors: they keep their real finish and show the light as crisp highlights, even in a dark scene; every other surface keeps its own finish.",
      "check": "Does polished metal (chrome, steel, brass) keep the real part's finish and reflect the scene's light "
               "consistently (bright where it faces a light, crisp highlights), never looking matte, painted or plastic?",
      "from": "In a low-key black studio, two shots drew the chrome latch as dull dark grey with soft shading, like black "
              "plastic, while the suede beside it was brightly lit from the front (2026-12-09)."},
+    {"id": "matte-finish", "needs": "matte", "title": "Matte surfaces drawn glossy",
+     "guard": "Matte surfaces stay matte: soft, even light on them, no gloss, sheen or wet-look reflections.",
+     "check": "Do surfaces the product facts call matte (or satin, unglazed) stay matte, with no glossy or enamel-like shine?",
+     "from": "A matte teal mug came out as a glossy enamel camping mug in 4 of 12 pictures (paid experiments, 2026-12-11)."},
     {"id": "open-state", "needs": "fastens", "title": "Hardware drawn wrong when the product is open",
      "guard": "Open, the hardware still looks like the real part: nothing stands up like a handle.",
      "check": "When the product is shown open, does its hardware still look like the real part (no loop or tab standing up like a handle, no invented pieces)?",
@@ -122,6 +127,7 @@ NEEDS = {
                 r"clip|ring|chain|knob|metal|chrome|steel|brass",
     "metal": r"metal|chrome|steel|brass|silver|gold|aluminium|aluminum|copper|titanium|polished|mirror",
     "fastens": r"latch|clasp|lid|zip|zipper|buckle|snap|magnet|lock|closes|closed|opens|open",
+    "matte": r"matte|matt|satin|unglazed|frosted|velvety|chalky",
 }
 
 
