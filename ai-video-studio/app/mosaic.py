@@ -144,6 +144,13 @@ def people(src: Path, thumbs: Path, stem: str, cache: Path | None = None) -> lis
     return out
 
 
+class _Frames(list):
+    """Compressed grey frames, opened when looked at."""
+    def __getitem__(self, i):
+        import cv2
+        return cv2.imdecode(super().__getitem__(i), cv2.IMREAD_GRAYSCALE)
+
+
 def follow_area(src: Path, t: float, box) -> dict:
     """An area marked on one frame (shares of the frame), followed forwards and backwards by matching what it looks
     like, until it can't be found for a moment (it left the picture). {frame: (x, y, w, h)} in shares."""
@@ -158,10 +165,12 @@ def follow_area(src: Path, t: float, box) -> dict:
         if not ok:
             break
         g = cv2.cvtColor(cv2.resize(fr, (round(W * sc), round(H * sc))) if sc < 1 else fr, cv2.COLOR_BGR2GRAY)
-        frames.append(g)
+        # kept compressed: every grey frame of a long video held as is came to gigabytes (2026-12-11)
+        frames.append(cv2.imencode(".jpg", g, [cv2.IMWRITE_JPEG_QUALITY, 92])[1])
     cap.release()
     if not frames:
         raise ValueError("Couldn't read the video.")
+    frames = _Frames(frames)
     sw, sh = frames[0].shape[1], frames[0].shape[0]
     k0 = min(len(frames) - 1, max(0, round(t * fps)))
     x, y, w, h = box[0] * sw, box[1] * sh, max(4.0, box[2] * sw), max(4.0, box[3] * sh)
@@ -306,6 +315,7 @@ def hide(src: Path, out: Path, mode: str = "all", style: str = "blur", strength:
     has_audio = media.probe(src).get("has_audio")
     enc = subprocess.Popen(FF + ["-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", f"{v['fps']:.6f}", "-i", "-",
                                  "-i", str(src), "-map", "0:v"] + (["-map", "1:a", "-c:a", "copy"] if has_audio else [])
+                           + ["-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2"]       # odd sizes can't be yuv420p
                            + ["-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-pix_fmt", "yuv420p",
                               "-movflags", "+faststart", "-shortest", str(out)], stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     cap = cv2.VideoCapture(str(src))

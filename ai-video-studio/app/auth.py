@@ -65,7 +65,8 @@ def public(request: Request) -> bool:
     if p.startswith(("/review/", "/api/review/", "/static/")) or p == "/api/health":
         return True
     if p.startswith("/files/"):
-        return bool(approvals.run_for_token(request.cookies.get(COOKIE, "")))
+        # only the files of the run the link is for, not every file in the studio
+        return p in approvals.files_for_token(request.cookies.get(COOKIE, ""))
     return False
 
 

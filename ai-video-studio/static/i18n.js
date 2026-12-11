@@ -722,6 +722,10 @@
     'Drag a box over the area first.': '먼저 가릴 부분을 드래그로 표시하세요.',
     'Pick at least one face or mark an area to hide.': '가릴 얼굴을 하나 이상 고르거나 영역을 표시하세요.',
     'The marked area is too small.': '표시한 영역이 너무 작아요.',
+    'The budget settings file is damaged, so paid work is paused. Nothing was sent. An admin can save the budgets again under Spend.': '예산 설정 파일이 손상돼 돈이 드는 작업을 멈췄어요. 아무것도 보내지 않았어요. 관리자가 비용 패널에서 예산을 다시 저장하면 풀려요.',
+    'The work changed since you opened this page. Reload to see the new version.': '이 페이지를 연 뒤에 작업물이 바뀌었어요. 새로고침해서 새 버전을 확인해 주세요.',
+    "Signed-in staff can't sign off for the client; the client uses their link.": '로그인한 직원은 클라이언트 대신 승인할 수 없어요. 클라이언트가 링크로 승인해요.',
+    "This isn't waiting for your review right now.": '지금은 검토를 기다리는 상태가 아니에요.',
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',
   };
@@ -736,6 +740,7 @@
     return x;
   }).join('; ');
   const PATTERNS = [
+    [/^(.+) has \$([\d.]+) of its \$([\d.]+) monthly budget used; this would add an amount the provider doesn't publish\. Nothing was sent\. An admin can raise the budget under Spend\.$/, (m, a, b, c) => `${a === 'The studio' ? '스튜디오 전체' : a.replace(/^Project /, '프로젝트 ')}의 월 예산 $${c} 중 $${b}를 이미 썼어요. 이 작업은 가격이 공개되지 않아 보내지 않았어요. 관리자가 비용 패널에서 예산을 늘릴 수 있어요.`],
     [/^Words with two final consonants often come out halting or wrong: (.+)\. A plainer word is safer\.$/, (m, a) => `겹받침 단어는 끊기거나 틀리게 나오기 쉬워요: ${a}. 더 쉬운 말로 바꾸면 안전해요.`],
     [/^A repeated syllable is often said wrong: (.+)\. A plainer word is safer\.$/, (m, a) => `받침 있는 음절이 반복되면 틀리게 나오기 쉬워요: ${a}. 더 쉬운 말로 바꾸면 안전해요.`],
     [/^Numbers and Latin letters in a Korean line are often read wrongly: (.+)\. Write them out in Hangul\.$/, (m, a) => `한국어 대사 속 숫자·영문은 잘못 읽히기 쉬워요: ${a}. 한글로 풀어 쓰세요.`],

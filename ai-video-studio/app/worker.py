@@ -39,7 +39,8 @@ async def submit(job: dict) -> None:
         store.update_job(job["id"], provider_task_id=tid)
     except Exception as e:  # noqa: BLE001 - surface any vendor error on the job card
         log.exception("submit failed")
-        err = ("[blocked]" if isinstance(e, egress.Blocked) else "") + str(e)
+        # stopped by a rule or a budget: nothing left this computer, so the log says blocked, not sent (2026-12-11)
+        err = ("[blocked]" if isinstance(e, (egress.Blocked, budget.OverBudget)) else "") + str(e)
         store.update_job(job["id"], status="failed", error=str(e)[:500])
         store.add_usage(job, 0, 0, "failed")
     finally:
@@ -172,7 +173,15 @@ async def poll(job: dict) -> None:
     billed = isinstance(PROVIDERS[job["provider"]], RunwayProvider)
     usd = round(credits * RUNWAY["usd_per_credit"], 2) if billed and credits else 0
     if res.status == "succeeded":
-        name, extra = await _finish(job, res.output)
+        try:
+            name, extra = await _finish(job, res.output)
+        except Exception as e:  # noqa: BLE001
+            # an expired download link or a failed remux used to leave the job "running" for good, downloaded again
+            # every poll, its charge never logged and its estimate held against the budget (2026-12-11)
+            log.exception("finishing %s failed", job["id"])
+            store.update_job(job["id"], status="failed", error=f"Made, but saving it failed: {str(e)[:300]}")
+            store.add_usage(job, credits, usd, "succeeded")
+            return
         inputs = {**job["inputs"], **extra, **({"note": res.error} if res.error else {})}   # a note, not a failure
         store.update_job(job["id"], status="succeeded", progress=1, output_path=name, inputs=json.dumps(inputs))
         script = speechcheck.script_of(job)
@@ -212,7 +221,21 @@ async def backfill_posters() -> None:
                 store.update_job(j["id"], inputs=json.dumps({**j["inputs"], "thumb": thumb.name}))
 
 
+def fail_interrupted() -> list[str]:
+    """Jobs left "running" with no task at the provider when the studio stopped: nothing will ever finish them
+    (a restart during sending, or during work done on this computer), so they sat "running" for good (2026-12-11)."""
+    out = []
+    for j in store.jobs_in(("running",)):
+        if not j.get("provider_task_id"):
+            store.update_job(j["id"], status="failed",
+                             error="Stopped by a restart before it finished. If it was being sent, check the provider's "
+                                   "history before running it again.")
+            out.append(j["id"])
+    return out
+
+
 async def run() -> None:
+    fail_interrupted()
     asyncio.create_task(backfill_posters())
     for j in store.jobs_in(("queued",)):
         asyncio.create_task(submit(j))

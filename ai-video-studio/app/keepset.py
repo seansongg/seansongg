@@ -80,21 +80,25 @@ def onto_photo(photo: Path, clip: Path, out: Path, detect=_detect) -> dict:
         raise ValueError("No face found in the photo.")
     cap = cv2.VideoCapture(str(clip))
     fps = cap.get(cv2.CAP_PROP_FPS) or 24
+    # only the first second is held (to line the faces up); the rest streams through. Every frame of a long clip
+    # held at once came to gigabytes (2026-12-11)
     frames = []
-    while True:
+    while len(frames) < max(1, int(fps)):
         ok, fr = cap.read()
         if not ok:
             break
         frames.append(fr)
-    cap.release()
     if not frames:
+        cap.release()
         raise ValueError("The clip has no pictures.")
-    found = [detect(fr) for fr in frames[: max(1, int(fps))]]
+    found = [detect(fr) for fr in frames]
     lm = [_points(f) for f in found if f is not None]
     if not lm:
+        cap.release()
         raise ValueError("No face found in the clip.")
     M, _ = cv2.estimateAffinePartial2D(np.median(np.stack(lm), axis=0), _points(fp), method=cv2.LMEDS)
     if M is None:
+        cap.release()
         raise ValueError("The faces couldn't be lined up.")
     mask = mask_for(P, fp[:4], _person(P, fp[:4]))[..., None]
     # match the clip's colour to the photo inside the patch, half way (the clip keeps a little of its light)
@@ -112,8 +116,15 @@ def onto_photo(photo: Path, clip: Path, out: Path, detect=_detect) -> dict:
                            "-shortest", "-movflags", "+faststart", str(out)], stdin=subprocess.PIPE)
     Pf, moved = P.astype(np.float32), 0.0
     face_w = float(fp[2])
+    def every():
+        yield from frames
+        while True:
+            ok, fr = cap.read()
+            if not ok:
+                return
+            yield fr
     try:
-        for i, fr in enumerate(frames):
+        for i, fr in enumerate(every()):
             wv = cv2.warpAffine(fr, M, (W, H), flags=cv2.INTER_AREA, borderMode=cv2.BORDER_REPLICATE).astype(np.float32)
             ff.stdin.write((Pf * (1 - mask) + np.clip(wv * gain + bias, 0, 255) * mask).astype(np.uint8).tobytes())
             if i % 6 == 0:                                     # how far the head travels from where the photo has it
@@ -122,6 +133,7 @@ def onto_photo(photo: Path, clip: Path, out: Path, detect=_detect) -> dict:
                     c = cv2.transform(_points(f)[None], M)[0].mean(0)
                     moved = max(moved, float(np.linalg.norm(c - _points(fp).mean(0))) / face_w)
     finally:
+        cap.release()
         ff.stdin.close()
         ff.wait()
     if ff.returncode:

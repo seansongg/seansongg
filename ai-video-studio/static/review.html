@@ -132,7 +132,7 @@ $('grid').addEventListener('click', async e => {
   } catch (x) { err(x); }
 });
 $('approve').onclick = async () => {
-  try { const who = name(); if (!confirm('Approve this set as it is?')) return; D = await api('/api/review/' + token, { action: 'client_approve', who, note: $('note').value }); render(); } catch (x) { err(x); }
+  try { const who = name(); if (!confirm('Approve this set as it is?')) return; D = await api('/api/review/' + token, { action: 'client_approve', who, note: $('note').value, seen: D.fingerprint }); render(); } catch (x) { err(x); }
 };
 $('changes').onclick = async () => {
   try { D = await api('/api/review/' + token, { action: 'request_changes', who: name(), note: $('note').value }); $('note').value = ''; render(); } catch (x) { err(x); }

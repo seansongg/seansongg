@@ -846,7 +846,8 @@ body[data-mode=timeline] .monitor,body[data-mode=timeline] .runs,body[data-mode=
 .tl-cap{position:absolute;left:8%;right:8%;bottom:14%;text-align:center;color:#fff;font:600 18px/1.35 var(--font);text-shadow:0 1px 3px #000,0 0 2px #000;margin:0;pointer-events:none}
 .tl-empty{position:absolute;color:var(--muted);margin:0}
 .tl-bin{display:flex;flex-direction:column;gap:8px;min-height:0}
-.tl-binlist{display:grid;grid-template-columns:1fr 1fr;gap:6px;max-height:min(42vh,460px);overflow:auto;align-content:start}
+/* rows sized by their content: with many clips the tiles (overflow:hidden, so no minimum size) were squeezed into thin strips to fit the list's height (2026-12-11) */
+.tl-binlist{display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:max-content;gap:6px;max-height:min(42vh,460px);overflow:auto;align-content:start}
 .tl-binlist button{padding:0;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);cursor:pointer;text-align:left;overflow:hidden;font-size:11.5px}
 .tl-binlist img,.tl-binlist video{width:100%;aspect-ratio:16/10;object-fit:cover;display:block;background:#000}
 .tl-binlist span{display:block;padding:4px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -922,3 +923,5 @@ body[data-mode=timeline] .monitor,body[data-mode=timeline] .runs,body[data-mode=
 .area-stage{position:relative;display:inline-block;max-width:100%;touch-action:none;cursor:crosshair;user-select:none}
 .area-stage img{display:block;max-width:100%;max-height:360px;pointer-events:none}
 .area-stage .cropbox{position:absolute;border:2px solid #e5a33b;background:rgba(229,163,59,.15);pointer-events:none}
+/* every scrolling grid sizes its rows by content, so many items scroll instead of being squeezed (see .tl-binlist) */
+.lk-thumbs,.lk-side,.take-grid,.take-ref,.sa-sets,.set-grid,.cap-list,.cv-libgrid{grid-auto-rows:max-content}

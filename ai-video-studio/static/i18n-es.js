@@ -3,6 +3,9 @@
    English. To add another language, copy this file. */
 (() => {
   const ES = {
+  'The work changed since you opened this page. Reload to see the new version.': 'El trabajo cambió desde que abriste esta página. Recarga para ver la nueva versión.',
+  "Signed-in staff can't sign off for the client; the client uses their link.": 'El personal con sesión iniciada no puede aprobar por el cliente; el cliente usa su enlace.',
+  'The budget settings file is damaged, so paid work is paused. Nothing was sent. An admin can save the budgets again under Spend.': 'El archivo de presupuestos está dañado, así que el trabajo de pago está en pausa. No se envió nada. Un administrador puede volver a guardar los presupuestos en Gasto.',
   'Faces I pick': 'Caras que elijo',
   'Also hide an area (number plate, logo, screen)': 'Ocultar también una zona (matrícula, logo, pantalla)',
   'Drag a box over what to hide on this frame (pause the video where it shows clearly first). It is followed through the video.': 'Arrastre un recuadro sobre lo que quiere ocultar en este fotograma (pause antes el vídeo donde se vea bien). Se sigue a lo largo del vídeo.',
@@ -1428,6 +1431,7 @@
   const why = { 'lively voice': 'voz con energía', 'a lot said': 'mucho texto', 'a question or exclamation': 'una pregunta o exclamación', 'the strongest stretch left': 'el mejor tramo restante' };
   const kinds = { 'Shorts, TikTok, Reels 9:16': 'Shorts, TikTok, Reels 9:16', 'Instagram feed 4:5': 'feed de Instagram 4:5', 'Reels cover': 'portada de Reels' };
   const PATTERNS = [
+    [/^(.+) has \$([\d.]+) of its \$([\d.]+) monthly budget used; this would add an amount the provider doesn't publish\. Nothing was sent\. An admin can raise the budget under Spend\.$/, (m, a, b, c) => `${a === 'The studio' ? 'El estudio' : a.replace(/^Project /, 'El proyecto ')} ya ha usado $${b} de su presupuesto mensual de $${c}; esta tarea tiene un precio no publicado y no se envió. Un administrador puede subir el presupuesto en Gasto.`],
     [/^Words with two final consonants often come out halting or wrong: (.+)\. A plainer word is safer\.$/, (m, a) => `Las palabras con doble consonante final suelen salir trabadas o mal: ${a}. Una palabra más sencilla es más segura.`],
     [/^A repeated syllable is often said wrong: (.+)\. A plainer word is safer\.$/, (m, a) => `Una sílaba repetida suele decirse mal: ${a}. Una palabra más sencilla es más segura.`],
     [/^Numbers and Latin letters in a Korean line are often read wrongly: (.+)\. Write them out in Hangul\.$/, (m, a) => `Los números y letras latinas en una frase coreana suelen leerse mal: ${a}. Escríbalos en hangul.`],

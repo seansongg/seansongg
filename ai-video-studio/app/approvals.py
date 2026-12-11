@@ -32,14 +32,13 @@ ACTIONS = {
 
 
 def _load() -> dict:
-    try:
-        return json.loads(PATH.read_text())
-    except (FileNotFoundError, ValueError):
-        return {}
+    from . import safefile
+    return safefile.read(PATH, {})        # damaged: an error, never an empty dict that the next save would keep
 
 
 def _save(d: dict) -> None:
-    PATH.write_text(json.dumps(d, indent=1, ensure_ascii=False))
+    from . import safefile
+    safefile.write(PATH, d, indent=1, ensure_ascii=False)
 
 
 def _key(o: dict) -> str | None:
@@ -141,9 +140,22 @@ def act(run: dict, action: str, who: str, role: str, note: str = "") -> dict:
 
 
 def view_stage(a: dict, run: dict) -> str:
+    """Back to the maker when what is handed over changed after it was approved, or while it is with a reviewer:
+    a picture swapped during the art director's or the client's review was approved without anyone having seen it
+    (2026-12-11)."""
     if a["stage"] == "approved" and a["approved"] and not _same(a["approved"], run):
         return "draft"
+    if a["stage"] in ("ad_review", "client_review") and a.get("versions") and \
+            a["versions"][-1].get("outputs") != deliverables(run):
+        return "draft"
     return a["stage"]
+
+
+def fingerprint(run: dict) -> str:
+    """What the reviewer is looking at, so a decision on an outdated page can be refused."""
+    import hashlib
+    import json as _json
+    return hashlib.sha256(_json.dumps(deliverables(run), sort_keys=True).encode()).hexdigest()[:16]
 
 
 def comment(run: dict, who: str, role: str, text: str, slot: str | None = None, at: float | None = None,
@@ -180,6 +192,26 @@ def resolve(run: dict, cid: str, who: str) -> dict:
         d[run["id"]] = a
         _save(d)
     return view(run)
+
+
+def files_for_token(token: str) -> set[str]:
+    """The files a client link may load: what its run hands over now, and what earlier versions showed (for
+    before-and-after). Not every file in the studio: any valid link used to open all of them (2026-12-11)."""
+    rid = run_for_token(token)
+    if not rid:
+        return set()
+    from . import recipes
+    try:
+        run = recipes.get_run(rid)
+    except Exception:  # noqa: BLE001 - a run that is gone shows nothing
+        return set()
+    a = _load().get(rid) or {}
+    seen = set(urls(run).values())
+    for v in a.get("versions") or []:
+        seen |= set((v.get("urls") or {}).values())
+    if a.get("approved"):
+        seen |= set((a["approved"].get("urls") or {}).values())
+    return {u.split("?")[0] for u in seen if isinstance(u, str)}
 
 
 def run_for_token(token: str) -> str | None:

@@ -33,10 +33,12 @@ class Blocked(ValueError):
 
 # ---------- rules ----------
 def policy() -> dict:
+    from . import safefile
     try:
-        d = json.loads(POLICY_PATH.read_text())
-    except (FileNotFoundError, ValueError):
-        d = {}
+        d = safefile.read(POLICY_PATH, {})
+    except safefile.Unreadable:
+        # a damaged rules file keeps everything in-house until an admin saves the rules again
+        return {k: False for k in DEFAULTS} | {"updated": None, "by": None, "damaged": True}
     return {k: bool(d.get(k, v)) for k, v in DEFAULTS.items()} | {"updated": d.get("updated"), "by": d.get("by")}
 
 
@@ -44,8 +46,8 @@ def set_policy(changes: dict, by: str = "") -> dict:
     with _lock:
         cur = {k: v for k, v in policy().items() if k in DEFAULTS}
         cur.update({k: bool(v) for k, v in changes.items() if k in DEFAULTS})
-        POLICY_PATH.parent.mkdir(parents=True, exist_ok=True)
-        POLICY_PATH.write_text(json.dumps({**cur, "updated": time.time(), "by": by}))
+        from . import safefile
+        safefile.write(POLICY_PATH, {**cur, "updated": time.time(), "by": by})
     record("policy", "rules changed", note=json.dumps({k: cur[k] for k in DEFAULTS}))
     return policy()
 
@@ -65,6 +67,11 @@ def _db() -> sqlite3.Connection:
 def set_user(who: str) -> None:
     """Who is acting, for the log (the signed-in person when sign-in is on)."""
     _user.set(who or "")
+
+
+def current_user() -> str:
+    """The signed-in person acting now ('' with sign-in off): jobs are recorded under them, for the person budget."""
+    return _user.get()
 
 
 def record(service: str, purpose: str, files: list[dict] | None = None, chars: int = 0, blocked: bool = False,
@@ -87,23 +94,44 @@ def log(limit: int = 300) -> list[dict]:
 # ---------- files ----------
 IMAGE = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
 VIDEO = {".mp4", ".mov", ".m4v", ".webm"}
+SOUND = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac", ".opus"}
 
 
 def has_face(path: Path) -> bool:
+    """Whether the file shows a person's face anywhere. A video was only looked at in its first 10 seconds and
+    needed a face in half the frames looked at, an unreadable file or an unknown kind of picture (.gif, .heic) counted
+    as no face: all of them could go out with faces kept in-house (2026-12-11). Now the whole video is sampled, one
+    face in one frame is enough, and what can't be looked at counts as a face. Sound has no face."""
     from . import faces
     p = Path(path)
-    try:
-        if p.suffix.lower() in IMAGE:
-            import cv2
-            im = cv2.imread(str(p))
-            return im is not None and bool(faces.detect(im))
-        if p.suffix.lower() in VIDEO:
-            from . import media
-            secs = media.probe(p).get("seconds") or 0
-            return bool(secs and faces.in_video(p, 0, min(secs, 10)))
-    except Exception:  # noqa: BLE001 - an unreadable file is judged by the service, not here
+    ext = p.suffix.lower()
+    if ext in SOUND:
         return False
-    return False
+    try:
+        import cv2
+        if ext in IMAGE:
+            im = cv2.imread(str(p))
+            return True if im is None else bool(faces.detect(im))
+        if ext in VIDEO:
+            cap = cv2.VideoCapture(str(p))
+            fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
+            n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+            if n <= 0:
+                cap.release()
+                return True
+            step = max(1, int(fps * 0.5), n // 240)            # twice a second, at most 240 looks
+            try:
+                for k in range(0, n, step):
+                    cap.set(cv2.CAP_PROP_POS_FRAMES, k)
+                    ok, fr = cap.read()
+                    if ok and faces.detect(fr):
+                        return True
+            finally:
+                cap.release()
+            return False
+    except Exception:  # noqa: BLE001 - what can't be looked at is treated as showing a face
+        return True
+    return True
 
 
 def describe(path: Path, face: bool | None = None) -> dict:

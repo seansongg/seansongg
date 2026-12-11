@@ -21,10 +21,11 @@ class OverBudget(ValueError):
 
 
 def settings() -> dict:
+    from . import safefile
     try:
-        d = json.loads(PATH.read_text())
-    except (FileNotFoundError, ValueError):
-        d = {}
+        d = safefile.read(PATH, {})
+    except safefile.Unreadable:
+        return {**DEFAULTS, "updated": None, "by": None, "damaged": True}
     out = {**DEFAULTS, **{k: d[k] for k in DEFAULTS if k in d}}
     out["projects"] = {str(k).strip(): float(v) for k, v in (out.get("projects") or {}).items() if str(k).strip() and float(v) >= 0}
     return out | {"updated": d.get("updated"), "by": d.get("by")}
@@ -40,8 +41,8 @@ def save(changes: dict, by: str = "") -> dict:
             cur["warn_at"] = min(1.0, max(0.1, float(changes["warn_at"])))
         if changes.get("projects") is not None:
             cur["projects"] = {str(k).strip()[:40]: max(0.0, float(v)) for k, v in changes["projects"].items() if str(k).strip()}
-        PATH.parent.mkdir(parents=True, exist_ok=True)
-        PATH.write_text(json.dumps({**cur, "updated": time.time(), "by": by}))
+        from . import safefile
+        safefile.write(PATH, {**cur, "updated": time.time(), "by": by})
     return settings()
 
 
@@ -74,16 +75,21 @@ def _limits(s: dict, project: str, who: str) -> list[tuple[str, str, float, call
 
 
 def check(usd: float, project: str = "", who: str = "", exclude_job: str = "") -> None:
-    """OverBudget when spending usd more would take the studio, the project or the person past this month's limit."""
-    if not usd or usd <= 0:
-        return
+    """OverBudget when spending usd more would take the studio, the project or the person past this month's limit.
+    A paid job whose price isn't known (usd None or 0) used to pass every limit; it is now stopped once a limit is
+    already used up (2026-12-11)."""
+    usd = max(0.0, float(usd or 0))
     s = settings()
+    if s.get("damaged"):                               # a damaged budget file stops paid work rather than lifting limits
+        raise OverBudget("The budget settings file is damaged, so paid work is paused. Nothing was sent. "
+                         "An admin can save the budgets again under Spend.")
     rows = _spent(exclude_job)
     for kind, name, lim, keep in _limits(s, project or "", who or ""):
         used = sum(r["usd"] for r in rows if keep(r))
-        if used + usd > lim + 1e-9:
-            raise OverBudget(f"{name} has ${used:.2f} of its ${lim:.2f} monthly budget used; this would add about "
-                             f"${usd:.2f}. Nothing was sent. An admin can raise the budget under Spend.")
+        if used + usd > lim + 1e-9 or (usd == 0 and used >= lim - 1e-9):
+            add = f"about ${usd:.2f}" if usd else "an amount the provider doesn't publish"
+            raise OverBudget(f"{name} has ${used:.2f} of its ${lim:.2f} monthly budget used; this would add {add}. "
+                             "Nothing was sent. An admin can raise the budget under Spend.")
 
 
 def check_job(job: dict) -> None:

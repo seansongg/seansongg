@@ -88,6 +88,11 @@ def _row(r: sqlite3.Row | None) -> dict | None:
 
 
 def create_job(**f) -> dict:
+    if not f.get("user_name"):
+        # the signed-in person, so the per-person budget applies: almost every job was created with no name, so the
+        # person limit never counted them (2026-12-11)
+        from . import egress
+        f["user_name"] = egress.current_user() or None
     jid = "job_" + uuid.uuid4().hex[:12]
     t = now()
     with conn() as c:

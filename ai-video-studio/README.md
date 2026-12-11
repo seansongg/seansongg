@@ -2,61 +2,63 @@
 
 Formerly "Studio Desk".
 
+A white-label web studio that puts several AI image, video and voice models behind one interface,
+and adds what those tools leave out: checks against the real product, a quality record that turns every
+bad result into a guard and a test, prices shown before anything is spent, editing, and sign-off.
+
 - First time using it: [docs/사용안내.md](docs/사용안내.md) (Korean, one page).
 - Preparing the pitch: [docs/발표준비.md](docs/발표준비.md) (demo order, expected questions).
-- Server setup: [deploy/README.md](deploy/README.md).
+- Server setup (a company VM, sign-in through the company's SSO): [deploy/README.md](deploy/README.md).
+- What went wrong and what stops it now: [QUALITY.md](QUALITY.md). Rules for working on it: [CLAUDE.md](CLAUDE.md).
 
-The sections below describe the first feature (dance / motion transfer); the studio has since grown into
-templates, canvas, timeline, review and sign-off, ads in several languages, YouTube editing and more.
+This is a personal prototype with dummy data and a neutral product (a mug). A company build belongs in
+the company's own repository, cloud and vendor contracts.
 
-A white-label web studio that puts several AI video models behind one interface.
-The first connected feature is **dance / motion transfer**: upload a photo of a person and a
-reference dance video, and the person performs the moves, with the song.
+## What it does
 
-## The flow (one screen)
-
-1. **Person:** upload a photo. Optional clean-up: type what to remove (laundry, toys, the thing
-   in their hands) and a Gemini image edit returns a cleaned copy (about 11 credits).
-2. **Reference dance:** upload a video. Screen recordings are fine: the studio suggests a crop
-   that drops the phone's status bar and buttons, or detects black bars. Pick start and end; the
-   pink box shows what the model will see.
-3. **Checks before any spend:** face found and big enough, one person in the photo, one dancer
-   in the reference, recording not silent, 3-30 s segment.
-4. **Generate:** "Test 3 s first" runs a cheap clip so a vendor rejection (moderation) costs
-   ~57 credits instead of hundreds. Then the full length.
-5. **Finishing:** the song from the same segment is put back on the result, and a side-by-side
-   with the reference is built.
-
-Every one of these steps was done by hand on the first real job; each check maps to a failure
-we hit (see `app/checks.py`).
-
-This is a personal prototype with no company data in it. A company build belongs in the
-company's own repository, cloud and vendor contracts.
+| Area | What | Cost |
+|---|---|---|
+| Templates | Storyboard film (stills first, motion after approval), product launch, social 3-cut, ad sets and batches, Amazon listing and A+, lookbook, presenter, YouTube edit, talking-head dubbing, dance | generation steps only |
+| Canvas | Cards joined by lines: photo, text, image / video generation, voiceover, music, sound mix, ad set, talking person | generating cards only |
+| Timeline | Trim, reorder, transitions, captions (styles, places), music with waveform, voice lines; one shape out | free |
+| Images · Video · Audio | Several models each, picked by task ("Auto") with the price before running | per model |
+| Talking person | Photo + script read by a voice (exact words), avatar video; the photo's own background kept | about 4 credits / 8 s |
+| Ads in languages | Language versions laid out in three sizes, fonts for Korean / Japanese / Chinese, brand guide checks | free (translation ~5¢) |
+| YouTube edit | Silence and filler cuts, zoom cuts, captions, chapters, thumbnail, highlights, face hiding | free (this computer) |
+| Face hiding | Every face / all but the main person / faces picked from thumbnails; number plates and logos marked once and followed | free |
+| Review and sign-off | Maker → art director → client; client link without an account; timed comments on video, pins on pictures; versions side by side | free |
+| Checks | Product shape and state, motion glitches, ad layout, brand guide, speech against the script (and risky words before paying) | free |
+| Control | Spend limits per month, project and person; a log of every file sent to an outside AI service; a rule to keep faces in | free |
 
 ## How it is built
 
 ```
 Browser UI (static/)  →  FastAPI (app/main.py)  →  Provider adapters (app/providers/)
-                              │                        ├─ kling.py       Kling 4 via Runway (default for dance)
-                              │                        ├─ runway.py      Runway Act-Two (face / upper body)
-                              │                        ├─ image_edit.py  Gemini photo clean-up via Runway
-                              │                        └─ mock.py        offline demo, no cost
-                              ├─ assets.py   uploads + generated photos, with size/sound/crop info
-                              ├─ media.py    ffmpeg: probe, crop suggestion, cut, song, side-by-side
-                              ├─ checks.py   pre-flight checks (OpenCV face detection)
-                              ├─ worker.py   submits jobs, polls every 5 s, saves + finishes results
-                              └─ store.py    SQLite: jobs + usage_events (cost log, CSV export)
+                              │                        ├─ generate.py   Gen-4.5, Veo 3.1 (+Fast), Kling 3 / 4 via Runway
+                              │                        ├─ images.py     image models via Runway
+                              │                        ├─ audio.py      ElevenLabs voice, music, effects via Runway
+                              │                        ├─ avatar.py     talking person (Runway avatars)
+                              │                        ├─ still.py      free camera move on a still
+                              │                        └─ mock.py       offline demo, no cost
+                              ├─ recipes.py     templates: each step a job, redo any part
+                              ├─ canvas.py / timeline.py   the board and the editor
+                              ├─ approvals.py / auth.py    sign-off, roles, client links
+                              ├─ budget.py / egress.py     spend limits, log of data sent out
+                              ├─ lessons.py / checks.py / vcheck.py / speechcheck.py   guards and checks
+                              ├─ mosaic.py / keepset.py / youtube.py / voice.py        local video work
+                              ├─ worker.py      submits jobs, polls, saves and finishes results
+                              └─ store.py       SQLite: jobs + usage_events (cost log, CSV export)
 ```
 
 - **Adapters.** Each vendor is one class that implements `estimate`, `submit`, `poll` and `cancel`
-  (`app/providers/base.py`). To add Veo, Firefly or a self-hosted GPU model, write one file and
-  list it in `ROUTING` in `app/config.py`. The UI doesn't change.
-- **Auto routing.** "Auto" picks the first available provider for the task from `ROUTING`.
+  (`app/providers/base.py`). A new vendor is one file listed in `ROUTING` in `app/config.py`; the UI doesn't change.
+- **Auto routing.** "Auto" picks a model per shot by cost of a usable clip (`app/router.py`), with the reason shown.
 - **Usage log.** Every finished job writes a `usage_events` row (provider, model, seconds,
-  credits, USD, project code). `GET /api/usage.csv` exports it for a cost dashboard.
-- **White label.** Name and colours come from `STUDIO_BRAND_*` env vars (`app/config.py`).
-- **Privacy.** Uploads and outputs live in `data/`, which git ignores. Rejected uploads are
-  deleted straight away.
+  credits, USD, project code). `GET /api/usage.csv` exports it.
+- **White label.** Name and colours come from `STUDIO_BRAND_*` env vars and the brand kit.
+- **Privacy.** Uploads and outputs live in `data/`, which git ignores (no photos or videos are committed;
+  tests draw their own pictures).
+- **Tests.** `python -m pytest -q tests`: offline, no credits.
 
 ## Run
 
@@ -77,7 +79,13 @@ Without a key, the studio runs in mock mode: it returns the reference video afte
 To use Runway, set `RUNWAYML_API_SECRET=key_...`. If a network proxy adds the key for you,
 set `RUNWAY_KEY_FROM_PROXY=1` instead.
 
-## Runway Act-Two facts used
+## History: the first feature, dance / motion transfer
+
+Upload a photo of a person and a reference dance video, and the person performs the moves, with the
+song. Checks before any spend (face, one person, one dancer, sound, 3-30 s), a cheap 3 s test first,
+the song put back and a side-by-side built (`app/checks.py`).
+
+### Runway Act-Two facts used
 
 From https://docs.dev.runwayml.com (read 2026-12-05):
 

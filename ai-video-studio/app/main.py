@@ -22,6 +22,7 @@ from pathlib import Path
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from typing import Annotated
 from pydantic import BaseModel, Field
 
 from . import approvals, assets, mosaic, boards, canvas, timeline, direction, structure, voices, motion_stats, reframe, router, voice, checks, finishing, lessons, listing, media, metrics, mixing, products, recipes, regions, store, worker
@@ -1923,8 +1924,8 @@ def runs():
 # ---------- who is signed in; what has gone to outside AI services, and the rules for it ----------
 # ---------- hide faces in a video, on this computer (free) ----------
 class AreaReq(BaseModel):
-    t: float = Field(0, ge=0)                                      # the second it was marked on
-    box: list[float] = Field(min_length=4, max_length=4)          # x, y, w, h in shares of the frame
+    t: float = Field(0, ge=0, le=36000, allow_inf_nan=False)       # the second it was marked on
+    box: list[Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]] = Field(min_length=4, max_length=4)  # x, y, w, h in shares
 
 
 class FacesReq(BaseModel):
@@ -1985,9 +1986,9 @@ async def hide_faces(jid: str, req: FacesReq):
     try:
         info = await asyncio.to_thread(mosaic.hide, OUTPUTS / src["output_path"], out, req.mode, req.style, req.strength,
                                        req.pick, [a.model_dump() for a in req.areas], OUTPUTS / f"{jid}_faces.json")
-    except (ValueError, RuntimeError) as e:
+    except Exception as e:  # noqa: BLE001 - any failure ends the job: others (a broken pipe, a cv2 error) left it "running"
         store.update_job(job["id"], status="failed", error=str(e)[:500])
-        raise HTTPException(400, str(e)) from e
+        raise HTTPException(400, str(e) if isinstance(e, (ValueError, RuntimeError)) else "Hiding faces failed.") from e
     extra = {"faces": info, "notes": [info["note"]], "source": jid}
     thumb = OUTPUTS / f"{job['id']}_thumb.jpg"
     if await asyncio.to_thread(finishing.poster, out, thumb):
@@ -2075,7 +2076,7 @@ def _approval_payload(run: dict, for_client: bool = False) -> dict:
             for o in run["outputs"] if approvals._key(o) and (o.get("asset") or o.get("job"))]
     title = (run.get("fields") or {}).get("product_name") or run["recipe"]
     return {"run": run["id"], "recipe": run["recipe"], "title": title, "project_code": run.get("project_code"),
-            "outputs": outs, "approval": a}
+            "outputs": outs, "approval": a, "fingerprint": approvals.fingerprint(run)}
 
 
 class ApprovalReq(BaseModel):
@@ -2167,13 +2168,19 @@ class ClientActReq(BaseModel):
     action: str = Field(pattern="^(client_approve|request_changes)$")
     who: str = Field(max_length=60)
     note: str = Field("", max_length=500)
+    seen: str | None = Field(None, max_length=64)      # the fingerprint of what the page showed
 
 
 @app.post("/api/review/{token}")
-def client_act(token: str, req: ClientActReq):
+def client_act(token: str, req: ClientActReq, request: Request):
     run = _client_run(token)
+    # staff signed in can't sign off in the client's name: any maker could, with the link and a typed name (2026-12-11)
+    if auth.mode() != "off" and getattr(request.state, "user", None):
+        raise HTTPException(403, "Signed-in staff can't sign off for the client; the client uses their link.")
     if approvals.view(run)["stage"] != "client_review":
         raise HTTPException(400, "This isn't waiting for your review right now.")
+    if req.seen and req.seen != approvals.fingerprint(run):
+        raise HTTPException(409, "The work changed since you opened this page. Reload to see the new version.")
     try:
         approvals.act(run, req.action, req.who, "client", req.note)
     except ValueError as e:

@@ -2303,11 +2303,14 @@ def test_with_sign_in_on_only_the_signed_in_and_review_links_get_in(client, phot
         assert client.get(photos["product"]["url"]).status_code == 401
         assert client.get("/api/runs", headers=H("min@co.test")).status_code == 200
         assert client.get("/api/me", headers=H("min@co.test", "Min")).json()["user"]["roles"] == ["maker"]
-        # a client's link works without signing in, and then its pictures load
-        assert client.get(f"/api/review/{tok}").status_code == 200
+        # a client's link works without signing in, and then its pictures load: only that run's, not every file in
+        # the studio (any valid link used to open all of them, the product photos too, 2026-12-11)
+        shown = client.get(f"/api/review/{tok}").json()["outputs"]
         client.cookies.clear()
         assert client.get(f"/review/{tok}").status_code == 200
-        assert client.get(photos["product"]["url"]).status_code == 200
+        assert client.get(shown[0]["url"]).status_code == 200
+        assert client.get(photos["product"]["url"]).status_code == 401
+        assert client.get("/files/outputs/../studio.db").status_code in (401, 404)
         client.cookies.clear()
         # sign-off: a maker can't act as art director; the step is recorded under the signed-in name
         base = f"/api/runs/{rid}/approval"
@@ -2672,3 +2675,204 @@ def test_faces_can_be_picked_one_by_one(tmp_path, monkeypatch):
     import pytest
     with pytest.raises(ValueError):
         mosaic.hide(src, tmp_path / "x.mp4", "pick", "blur", "strong", [], [], None)
+
+
+def test_scrolling_lists_scroll_instead_of_squeezing_their_tiles():
+    """With many clips, the timeline's video list squeezed its tiles into thin strips to fit its height: tiles with
+    overflow:hidden have no minimum size in a grid (2026-12-11). Every grid that scrolls sizes its rows by content."""
+    import re
+    from pathlib import Path
+    css = re.sub(r"/\*.*?\*/", "", (Path(__file__).parent.parent / "static" / "app.css").read_text(), flags=re.S)
+    rules = re.findall(r"([^{}]+)\{([^}]*)\}", css)
+    scrolling = [sel.strip() for sel, body in rules if "display:grid" in body and re.search(r"overflow(-y)?:auto", body)]
+    assert scrolling, "no scrolling grids found"
+    sized = " ".join(sel for sel, body in rules if "grid-auto-rows:max-content" in body)
+    for sel in scrolling:
+        name = sel.split(",")[0].split()[-1]
+        assert name in sized, f"{sel} can squeeze its tiles"
+
+
+def test_an_unknown_price_job_is_stopped_once_a_limit_is_used_up_and_jobs_carry_the_signed_in_person(client, monkeypatch):
+    """A paid job whose price isn't published (est_usd None, like a first avatar set-up) passed every budget limit,
+    and almost every job was created without a person, so the per-person limit counted nothing (2026-12-11)."""
+    from app import budget, egress, store
+    try:
+        assert client.put("/api/budget", json={"monthly_usd": 1.0}).status_code == 200
+        egress.set_user("min@co.test")
+        j = store.create_job(task_type="image_to_video", provider="stub", model="m", params={}, inputs={},
+                             est_seconds=5, est_credits=100, est_usd=1.0)
+        assert j["user_name"] == "min@co.test"                     # recorded under the signed-in person
+        unknown = {"id": "x", "est_usd": None, "project_code": "", "user_name": "min@co.test"}
+        import pytest
+        with pytest.raises(budget.OverBudget, match="doesn't publish"):
+            budget.check_job(unknown)                              # the studio's $1 is already taken by the queued job
+        store.update_job(j["id"], status="failed")
+        budget.check_job(unknown)                                  # with room left, an unknown price may go
+    finally:
+        egress.set_user("")
+        client.put("/api/budget", json={"monthly_usd": 0})
+
+
+def test_a_job_whose_result_cant_be_saved_fails_instead_of_running_forever(client, monkeypatch):
+    """When saving a finished result failed (an expired download link, a failed remux), the job stayed "running" for
+    good: downloaded again every poll, its charge never logged (2026-12-11). It now fails, and the charge is logged."""
+    import asyncio
+    from app import store, worker
+    from app.providers import PROVIDERS
+    from app.providers.base import PollResult
+
+    class Done:
+        async def poll(self, tid):
+            return PollResult(status="succeeded", output="https://example.invalid/gone.mp4", credits=40)
+    monkeypatch.setitem(PROVIDERS, "stub_done", Done())
+    async def boom(job, src):
+        raise RuntimeError("link expired")
+    monkeypatch.setattr(worker, "_finish", boom)
+    j = store.create_job(task_type="image_to_video", provider="stub_done", model="m", params={}, inputs={},
+                         est_seconds=5, est_credits=40, est_usd=0.4)
+    store.update_job(j["id"], status="running", provider_task_id="t1")
+    asyncio.run(worker.poll(store.get_job(j["id"])))
+    got = store.get_job(j["id"])
+    assert got["status"] == "failed" and "link expired" in got["error"]
+    assert any(r["job_id"] == j["id"] for r in store.usage_rows())
+
+
+def test_the_keep_faces_in_rule_looks_at_the_whole_video_and_doubts_what_it_cant_read(tmp_path, monkeypatch):
+    """With faces kept in-house, a video was only looked at in its first 10 seconds (and needed a face in half the
+    frames looked at), and a file it couldn't read or an unknown kind of picture counted as no face: a person
+    appearing at 12 s, or a .gif, would have gone out (2026-12-11)."""
+    import cv2
+    from app import egress, faces
+    src = tmp_path / "late.mp4"
+    vw = cv2.VideoWriter(str(src), cv2.VideoWriter_fourcc(*"mp4v"), 10, (160, 90))
+    for i in range(150):                                         # 15 s; "a person" (a bright frame) from 12 s
+        vw.write(np.full((90, 160, 3), 220 if i >= 120 else 30, np.uint8))
+    vw.release()
+    monkeypatch.setattr(faces, "detect", lambda fr: [(0.4, 0.3, 0.2, 0.3, 0.9)] if fr.mean() > 128 else [])
+    assert egress.has_face(src)
+    (tmp_path / "x.gif").write_bytes(b"GIF89a")
+    assert egress.has_face(tmp_path / "x.gif")                   # can't look: counts as a face
+    (tmp_path / "v.mp3").write_bytes(b"ID3")
+    assert not egress.has_face(tmp_path / "v.mp3")                # sound has no face
+
+
+def test_hiding_faces_ends_the_job_on_any_failure_and_refuses_impossible_areas(client, monkeypatch):
+    """Hiding faces only caught two kinds of error, so a broken pipe or an OpenCV error left the new job "running"
+    for good; an area at Infinity was accepted and crashed it (2026-12-11)."""
+    import subprocess
+    from app import mosaic, store
+    from app.config import OUTPUTS
+    v = store.create_job(task_type="image_to_video", provider="mock", model="m", params={}, inputs={},
+                         est_seconds=1, est_credits=0, est_usd=0)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=160x90:d=1:r=10",
+                    "-pix_fmt", "yuv420p", str(OUTPUTS / f"{v['id']}.mp4")], check=True)
+    store.update_job(v["id"], status="succeeded", output_path=f"{v['id']}.mp4")
+    jid = v["id"]
+    r = client.post(f"/api/jobs/{jid}/hide-faces", json={"mode": "pick", "areas": [{"t": 0, "box": [2, 0, 0.1, 0.1]}]})
+    assert r.status_code == 422                                   # outside the picture: refused up front
+    def boom(*a, **k):
+        raise BrokenPipeError("encoder went away")
+    monkeypatch.setattr(mosaic, "hide", boom)
+    r = client.post(f"/api/jobs/{jid}/hide-faces", json={"mode": "all"})
+    assert r.status_code == 400
+    face_jobs = [j for j in store.list_jobs(50) if j["task_type"] == "face_blur"]
+    assert face_jobs and face_jobs[0]["status"] == "failed"
+
+
+def test_a_damaged_settings_file_fails_closed_and_saves_are_whole(client):
+    """The rules, budgets and sign-offs were written in place, and a file that couldn't be read counted as empty:
+    a reader caught mid-write saw "no rules", "no limits" or "no sign-offs", and the next save kept the loss
+    (2026-12-11). Saves now replace the file in one step; a damaged file stops things instead."""
+    import pytest
+    from app import approvals, budget, egress, safefile
+    saved = {p: (p.read_text() if p.exists() else None) for p in (egress.POLICY_PATH, budget.PATH, approvals.PATH)}
+    try:
+        egress.POLICY_PATH.write_text('{"external_generation": tr')
+        pol = egress.policy()
+        assert pol["damaged"] and not pol["external_generation"] and not pol["faces_external"]
+        budget.PATH.write_text("{")
+        with pytest.raises(budget.OverBudget, match="damaged"):
+            budget.check(0.5)
+        approvals.PATH.write_text('{"run_1": {"tok')
+        with pytest.raises(safefile.Unreadable):
+            approvals.run_for_token("anything")
+        safefile.write(budget.PATH, {"monthly_usd": 3})
+        assert budget.settings()["monthly_usd"] == 3
+        assert not [f for f in budget.PATH.parent.iterdir() if f.name.endswith(".tmp")]
+    finally:
+        for p, text in saved.items():
+            if text is None:
+                p.unlink(missing_ok=True)
+            else:
+                p.write_text(text)
+
+
+def test_a_picture_swapped_during_review_goes_back_to_the_maker_and_a_stale_page_cant_approve(client, photos, monkeypatch):
+    """A picture changed while the set was with the art director or the client stayed in review, and the client's
+    approval was recorded against pictures nobody had seen; a signed-in maker could also approve in the client's
+    name through the link (2026-12-11)."""
+    run = _listing(client, photos)
+    rid = run["id"]
+    token = client.get(f"/api/runs/{rid}/approval").json()["approval"]["token"]
+    step = lambda action, role, who="Kim": client.post(f"/api/runs/{rid}/approval", json={"action": action, "who": who, "role": role})
+    step("submit", "maker"); step("ad_approve", "ad", who="Lee")
+    page = client.get(f"/api/review/{token}").json()
+    assert page["approval"]["stage"] == "client_review" and page["fingerprint"]
+    client.post(f"/api/runs/{rid}/slots/steps", json={"changes": {"steps_headline": "Swapped while in review."}})
+    assert client.get(f"/api/runs/{rid}/approval").json()["approval"]["stage"] == "draft"   # back to the maker
+    r = client.post(f"/api/review/{token}", json={"action": "client_approve", "who": "Park", "seen": page["fingerprint"]})
+    assert r.status_code in (400, 409)
+    # sent again, the client sees the new version; an approval from the old page is refused
+    step("submit", "maker"); step("ad_approve", "ad", who="Lee")
+    r = client.post(f"/api/review/{token}", json={"action": "client_approve", "who": "Park", "seen": page["fingerprint"]})
+    assert r.status_code == 409
+    fresh = client.get(f"/api/review/{token}").json()["fingerprint"]
+    # staff signed in can't approve as the client
+    monkeypatch.setenv("STUDIO_AUTH", "header")
+    try:
+        r = client.post(f"/api/review/{token}", json={"action": "client_approve", "who": "Park", "seen": fresh},
+                        headers={"X-Forwarded-Email": "min@co.test"})
+        assert r.status_code == 403
+    finally:
+        monkeypatch.delenv("STUDIO_AUTH", raising=False)
+        client.cookies.clear()
+    r = client.post(f"/api/review/{token}", json={"action": "client_approve", "who": "Park", "seen": fresh})
+    assert r.status_code == 200 and r.json()["approval"]["stage"] == "approved"
+
+
+def test_a_job_stopped_by_the_budget_is_logged_as_blocked_not_sent(client, monkeypatch):
+    """A paid job stopped by a monthly limit appeared in "Data sent out" as a normal request to Runway, though
+    nothing had left (2026-12-11)."""
+    import asyncio
+    from app import egress, store, worker
+    from app.providers import PROVIDERS
+    from app.providers.runway import RunwayProvider
+
+    class Stub(RunwayProvider):
+        async def submit(self, job):
+            raise AssertionError("should not be sent")
+    monkeypatch.setitem(PROVIDERS, "stub_rw2", Stub())
+    try:
+        client.put("/api/budget", json={"monthly_usd": 0.01})
+        j = store.create_job(task_type="image_to_video", provider="stub_rw2", model="m", params={"prompt": "x"},
+                             inputs={}, est_seconds=5, est_credits=100, est_usd=1.0)
+        asyncio.run(worker.submit(j))
+        row = next(r for r in egress.log(50) if r["job"] == j["id"])
+        assert row["blocked"]
+    finally:
+        client.put("/api/budget", json={"monthly_usd": 0})
+
+
+def test_jobs_cut_off_by_a_restart_are_failed_instead_of_running_for_good(client):
+    """A job marked "running" whose sending (or local work) was cut off by a restart had no task at the provider,
+    so polling skipped it and it stayed "running" for good (2026-12-11)."""
+    from app import store, worker
+    j = store.create_job(task_type="face_blur", provider="local", model="yunet", params={}, inputs={},
+                         est_seconds=1, est_credits=0, est_usd=0)
+    store.update_job(j["id"], status="running")
+    sent = store.create_job(task_type="image_to_video", provider="mock", model="m", params={}, inputs={},
+                            est_seconds=1, est_credits=0, est_usd=0)
+    store.update_job(sent["id"], status="running", provider_task_id="task_9")
+    assert j["id"] in worker.fail_interrupted()
+    assert store.get_job(j["id"])["status"] == "failed"
+    assert store.get_job(sent["id"])["status"] == "running"          # one with a task is still polled
