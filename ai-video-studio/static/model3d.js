@@ -141,7 +141,7 @@ const VIEW_NAMES = { 'eye level': 'eye level', 'a little above': 'a little above
 async function plCamera() {
   PL.cam = null; $('m3Cam').hidden = true;
   if (!PL.bg) return;
-  try { PL.cam = await api(`/api/place/camera?background=${encodeURIComponent(PL.bg)}`); } catch { return; }
+  try { PL.cam = await api(`/api/place/camera?background=${encodeURIComponent(PL.bg)}&foot=${PL.y.toFixed(3)}`); } catch { return; }
   const saved = M3.orbits[PL.product];
   const diff = saved ? Math.round(saved.phi - PL.cam.phi) : null;
   let txt = `${t('This background looks shot from')} ${t(VIEW_NAMES[PL.cam.view] || PL.cam.view)} (${PL.cam.phi}°).`;
@@ -197,7 +197,7 @@ $('m3Bgs').addEventListener('click', e => { const b = e.target.closest('button[d
 $('m3PlaceImg').addEventListener('click', e => {
   const r = e.currentTarget.getBoundingClientRect();
   PL.x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); PL.y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
-  plPreview();
+  plPreview(); plCamera();          // the camera height is read at the spot where the product stands
 });
 for (const id of ['m3Size', 'm3Shadow', 'm3Light']) $(id).addEventListener('input', plPreview);
 $('m3BgFile').addEventListener('change', async e => {

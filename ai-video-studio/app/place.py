@@ -129,32 +129,94 @@ def demo_backgrounds(size=(1600, 1200)) -> list[tuple[str, Image.Image]]:
     return [(name, Image.fromarray(np.clip(i + rng.normal(0, 1.2, i.shape), 0, 255).astype(np.uint8))) for name, i in out]
 
 
-def horizon(bg: Image.Image) -> float | None:
-    """Where the back edge of the surface (table, counter, floor line) crosses the frame, as a fraction of its height,
-    or None for a seamless backdrop. The strongest straight change in brightness from one row to the next, taken as
-    the median across the frame so a lamp or a plant on one side doesn't decide it."""
+def _edges(bg: Image.Image) -> np.ndarray:
+    """Per row (180 rows), how sharply brightness changes to the rows below, as the median across the frame, so a
+    lamp or a plant on one side doesn't decide it."""
     g = np.asarray(bg.convert("L").resize((240, 180)).filter(ImageFilter.GaussianBlur(1.2)), dtype=np.float32)
-    d = np.abs(g[3:] - g[:-3])                       # change over three rows, per column
-    score = np.median(d, axis=1)
-    lo, hi = int(len(score) * 0.12), int(len(score) * 0.9)
-    i = lo + int(np.argmax(score[lo:hi]))
-    if score[i] < 5:
+    return np.median(np.abs(g[3:] - g[:-3]), axis=1)
+
+
+def horizon(bg: Image.Image, below: float | None = None) -> float | None:
+    """Where the back edge of the surface (table, counter, floor line) crosses the frame, as a fraction of its height,
+    or None for a seamless backdrop. With `below` (where the product stands), the nearest clear edge above that
+    point the strongest edge above it: in a real photo the strongest edge overall was the table's front edge, under the
+    spot, and the nearest one above was a seam between planks (2026-12-11)."""
+    score = _edges(bg)
+    n = len(score)
+    lo, hi = int(n * 0.12), int(n * 0.9)
+    top = float(score[lo:hi].max())
+    if top < 5:
         return None
-    return round((i + 1.5) / g.shape[0], 3)
+    if below is not None:
+        # only edges above the spot count (seams on the tabletop are weaker than its back edge)
+        stop = min(hi, int(below * 180) - 2)
+        if stop <= lo or score[lo:stop].max() < 5:
+            return None
+        return round((lo + int(np.argmax(score[lo:stop])) + 1.5) / 180, 3)
+    i = lo + int(np.argmax(score[lo:hi]))
+    return round((i + 1.5) / 180, 3)
+
+
+def vanishing_horizon(bg: Image.Image) -> float | None:
+    """The horizon from lines that recede into the picture (counter and table edges, floorboards): where they meet,
+    as a fraction of the height (may be above the frame). None when too few receding lines are found, e.g. a table
+    seen square-on."""
+    import cv2
+    g = np.asarray(bg.convert("L"))
+    sc = 900 / max(g.shape)
+    g = cv2.resize(g, (round(g.shape[1] * sc), round(g.shape[0] * sc)))
+    h, w = g.shape
+    e = cv2.Canny(cv2.GaussianBlur(g, (5, 5), 0), 30, 100)
+    found = cv2.HoughLinesP(e, 1, np.pi / 360, 50, minLineLength=w * 0.08, maxLineGap=8)
+    segs = []
+    for x1, y1, x2, y2 in (found.reshape(-1, 4).astype(float) if found is not None else []):
+        ang = abs(np.degrees(np.arctan2(y2 - y1, x2 - x1))) % 180
+        if 8 < min(ang, 180 - ang) < 75:          # neither flat across nor upright: receding
+            segs.append((x1, y1, x2, y2, np.hypot(x2 - x1, y2 - y1)))
+    ys, wts = [], []
+    for i in range(len(segs)):
+        for j in range(i + 1, len(segs)):
+            x1, y1, x2, y2, l1 = segs[i]
+            x3, y3, x4, y4, l2 = segs[j]
+            da = abs(np.degrees(np.arctan2(y2 - y1, x2 - x1) - np.arctan2(y4 - y3, x4 - x3))) % 180
+            d = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4)
+            if min(da, 180 - da) < 6 or abs(d) < 1e-6:
+                continue
+            py = ((x1 * y2 - y1 * x2) * (y3 - y4) - (y1 - y2) * (x3 * y4 - y3 * x4)) / d
+            # where receding edges meet lies beyond both, above them; a meeting on a line is a corner (a table's
+            # far edge, slightly tilted, met its side edges there and pulled the horizon down to the table)
+            if -2 * h < py < min(y1, y2, y3, y4) - 0.02 * h:
+                ys.append(py)
+                wts.append(min(l1, l2))
+    if len(ys) < 2:            # one counter's two receding edges (often found as a few pieces) are enough
+        return None
+    o = np.argsort(ys)
+    cw = np.cumsum(np.array(wts)[o])
+    return round(float(np.array(ys)[o][np.searchsorted(cw, cw[-1] / 2)] / h), 3)
 
 
 VIEWS = [(78, "eye level"), (62, "a little above"), (45, "above"), (0, "high above")]
+FOCAL = 1.37        # focal length in frame widths: a 50 mm lens on full frame, the usual product-shot framing
 
 
-def camera_for(bg: Image.Image) -> dict:
-    """How high the camera seems to stand in a background, as the 3D viewer's angle from straight above (phi: 90 is
-    eye level, 0 looks straight down). Product scenes are framed with the surface's back edge lower in the frame the
-    nearer to eye level the camera is; this maps that edge's height to an angle. A seamless backdrop gets "a little
-    above", the usual packshot. A rule of thumb to start from, not a measurement: the person can still turn it."""
-    h = horizon(bg)
-    if h is None:
-        phi = 70.0
+def camera_for(bg: Image.Image, foot: float = 0.75) -> dict:
+    """How high the camera seems to stand where the product will be (`foot`, a fraction of the height), as the 3D
+    viewer's angle from straight above (phi: 90 is eye level, 0 looks straight down).
+
+    1. Lines receding into the picture meet on the horizon; the angle down from it to the product's spot, for a
+       usual lens, is how far the camera looks down there. 2. Without such lines, the surface's back edge above the
+       spot: the lower in the frame, the nearer to eye level. 3. A seamless backdrop gets "a little above", the
+       usual packshot. A starting point, not a measurement: the person can still turn the model."""
+    W, H = bg.size
+    hv = vanishing_horizon(bg)
+    if hv is not None and hv < foot:
+        down = np.degrees(np.arctan((foot - hv) * H / (FOCAL * W)))
+        phi, how, h = float(np.clip(90 - down, 20, 88)), "lines", hv
     else:
-        phi = float(np.clip(35 + (h - 0.15) * (82 - 35) / (0.62 - 0.15), 30, 84))
+        h = horizon(bg, below=foot)
+        if h is None:
+            phi, how = 70.0, "backdrop"
+        else:
+            phi, how = float(np.clip(35 + (h - 0.15) * (82 - 35) / (0.62 - 0.15), 30, 84)), "edge"
     label = next(name for lim, name in VIEWS if phi >= lim)
-    return {"horizon": h, "phi": round(phi), "view": label}
+    return {"horizon": h, "phi": round(phi), "view": label, "how": how}

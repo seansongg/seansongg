@@ -149,8 +149,9 @@ def demo_backgrounds():
 
 
 @api.get("/api/place/camera")
-def camera(background: str):
-    """How high the background's camera seems to be, so the 3D angle can be saved from the same height."""
+def camera(background: str, foot: float = 0.75):
+    """How high the background's camera seems to be where the product stands (foot: a fraction of the height), so
+    the 3D angle can be saved from the same height."""
     from PIL import Image
     with Image.open(_picture(background)) as im:
-        return place.camera_for(im.convert("RGB"))
+        return place.camera_for(im.convert("RGB"), min(0.98, max(0.05, foot)))

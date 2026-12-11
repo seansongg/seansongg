@@ -179,3 +179,37 @@ def test_the_backgrounds_camera_height_is_read_from_its_table_line():
     assert phis == sorted(phis) and phis[-1] >= 78 and phis[0] <= 55
     sweep = place.demo_backgrounds()[2][1]
     assert place.horizon(sweep) is None and place.camera_for(sweep)["view"] == "a little above"
+
+
+def test_a_real_tables_back_edge_is_found_not_its_front_edge_or_a_seam():
+    """In a generated photo of a wooden table the strongest edge was the table's front edge (under the product's spot)
+    and the nearest edge above the spot was a seam between planks, so the camera height was read from the wrong line
+    (2026-12-11). The strongest edge above the spot is the back edge."""
+    from PIL import ImageDraw
+    from app import place
+    im = Image.new("RGB", (1200, 900), (205, 185, 150))                 # wall
+    d = ImageDraw.Draw(im)
+    d.rectangle([0, 450, 1200, 675], fill=(175, 130, 85))               # tabletop, back edge at 0.5
+    for y in (520, 590):                                                # seams between planks, weaker
+        d.line([0, y, 1200, y], fill=(160, 117, 75), width=3)
+    d.rectangle([0, 675, 1200, 900], fill=(70, 45, 25))                 # dark apron under the front edge: strongest
+    assert abs(place.horizon(im, below=0.62) - 0.5) < 0.02
+    assert place.camera_for(im, 0.62)["how"] == "edge"
+
+
+def test_lines_receding_into_the_picture_give_the_horizon_and_the_camera_angle():
+    """A counter whose two edges recede and meet at 20% of the height: the horizon is read from them, and the camera
+    looks down less at a spot nearer the horizon."""
+    from PIL import ImageDraw
+    from app import place
+    W, H, vy = 1200, 900, 0.2 * 900
+    im = Image.new("RGB", (W, H), (60, 50, 45))
+    d = ImageDraw.Draw(im)
+    vx, t = 900, 0.6
+    left, right = (0, H * 0.95), (W, H * 0.7)                          # the near ends of the two edges
+    toward = lambda p: (p[0] + t * (vx - p[0]), p[1] + t * (vy - p[1]))  # 60% of the way to where they meet
+    d.polygon([(0, H), (W, H), right, toward(right), toward(left), left], fill=(235, 235, 230))
+    hv = place.vanishing_horizon(im)
+    assert hv is not None and abs(hv - 0.2) < 0.04
+    near, far = place.camera_for(im, 0.9), place.camera_for(im, 0.5)
+    assert near["how"] == "lines" and far["phi"] > near["phi"]
