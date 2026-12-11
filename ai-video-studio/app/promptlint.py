@@ -8,7 +8,7 @@ Each prompt was readable for free before the money was spent. These checks read 
 import re
 
 # things a model will draw when it sees the word; flagged when the person's own words don't mention them
-OBJECTS = (r"cars?|car doors?|car paint|keys?|keychains?|phones?|smartphones?|watch(?:es)?|wallets?|laptops?|doors?|"
+OBJECTS = (r"car doors?|car paint|cars?|keychains?|phones?|smartphones?|watch(?:es)?|wallets?|laptops?|doors?|"
            r"bottles?|candles?|shoes?|sneakers?|handbags?|bags?|bikes?|bicycles?|dogs?|cats?|pets?|babies|baby|"
            r"children|child|kids?|flowers?|plants?|books?|glasses|sunglasses|jewell?ery|rings?|necklaces?|bracelets?|"
            r"coffee|tea|wine|food|fruit|cups?|mugs?|towels?|pillows?|guitars?|headphones?")   # not "camera": prompts use it for the shot itself
@@ -26,14 +26,35 @@ CONTRADICTIONS = [
 LEFTOVERS = re.compile(r"\{[a-z_]+\}|\bNone\b|\bnull\b|\bundefined\b|\[[^\]]{0,20}__[^\]]*\]|\bTODO\b|\bXXX\b")
 
 
+def _forms(word: str) -> set[str]:
+    """A word and its singular, so "mugs" matches "mug" and "watches" matches "watch", but "car" never matches "Carry"
+    (substring matching let the original car through when the person had written "Carry it", 2026-12-11)."""
+    w = word.lower()
+    out = {w}
+    if w.endswith("ies") and len(w) > 4:
+        out.add(w[:-3] + "y")
+    elif w.endswith(("ches", "shes", "sses", "xes")):
+        out.add(w[:-2])
+    elif w.endswith("s") and not w.endswith("ss") and len(w) > 3:
+        out.add(w[:-1])
+    if w == "children":
+        out.add("child")
+    return out
+
+
+def _words(text: str) -> set[str]:
+    return {f for t in re.findall(r"[a-z]+", text.lower()) for f in _forms(t)}
+
+
 def strays(prompt: str, own: str) -> list[str]:
-    """Object words in the prompt that the person's own text (product name, steps, shots, look, card) doesn't have."""
-    own_l = own.lower()
+    """Object words in the prompt that the person's own text (product name, steps, shots, look, card) doesn't have,
+    whole word for whole word."""
+    have = _words(own)
     out = []
     for m in _OBJ.finditer(prompt):
         w = m.group(1).lower()
-        stem = re.sub(r"(es|s)$", "", w)
-        if stem in own_l or w in own_l:
+        parts = w.split()
+        if all(_forms(x) & have for x in parts):
             continue
         if _SAFE_BEFORE.search(prompt[max(0, m.start() - 40):m.start()]):
             continue
@@ -41,14 +62,23 @@ def strays(prompt: str, own: str) -> list[str]:
     return sorted(set(out))
 
 
-def check(prompt: str, own: str) -> list[str]:
-    """Plain-language problems with one prompt; empty when it is clean."""
+def check(prompt: str, own: str, product: str | None = None) -> list[str]:
+    """Plain-language problems with one prompt; empty when it is clean. product: what the product is (name and card);
+    contradictions are judged against it alone, since a glossy counter in a shot of a matte mug, or "no people" in a
+    look, is the person's own choice (2026-12-11)."""
     notes = []
     s = strays(prompt, own)
     if s:
         notes.append("Names things nobody asked for (the model tends to draw them): " + ", ".join(s) + ".")
+    side = own if product is None else product
     for need, bad, why in CONTRADICTIONS:
-        if re.search(need, own, re.I) and re.search(bad, prompt, re.I):
+        if not re.search(need, side, re.I):
+            continue
+        # a clashing word the person wrote themselves (a glossy counter in their shot) is their choice
+        hits = [m.group(0) for m in re.finditer(bad, prompt, re.I)]
+        if product is not None:
+            hits = [h for h in hits if not re.search(rf"\b{re.escape(h)}\b", own, re.I)]
+        if hits:
             notes.append(why)
     left = LEFTOVERS.findall(prompt)
     if left:

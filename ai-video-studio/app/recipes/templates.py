@@ -8,7 +8,7 @@ from pathlib import Path
 from .. import assets, media, voice, store
 from ..config import OUTPUTS
 from ..providers.audio import DUB_LANGS
-from .core import Ctx
+from .core import Ctx, precheck
 
 
 # ---------------------------------------------------------------- templates
@@ -44,6 +44,7 @@ async def _deliver(ctx: Ctx, job: dict, formats: list[str], title: str) -> None:
 async def run_product_launch(ctx: Ctx, f: dict) -> None:
     name, project, board = f["product_name"], f.get("project_code", ""), f.get("board") or None
     s = ctx.step("Three product shots from the photo")
+    precheck([prompt.format(name=name) for _, prompt in CAMERA_SHOTS], "clip")
     jobs = []
     for title, prompt in CAMERA_SHOTS:
         j = await ctx.act["generate"](prompt.format(name=name), image=f["product_photo"], duration=5, brand=True,
@@ -143,6 +144,7 @@ async def run_social_3cut(ctx: Ctx, f: dict) -> None:
     project, board = f.get("project_code", ""), f.get("board") or None
     prompts = [p for p in (f.get("shot1"), f.get("shot2"), f.get("shot3")) if p and p.strip()]
     s = ctx.step(f"{len(prompts)} shots from the prompts")
+    precheck(prompts, "clip")
     jobs = [ctx.add_job(s, await ctx.act["generate"](p, duration=4, ratio="720:1280", project_code=project, board=board, brand=True))
             for p in prompts]
     shots = await ctx.wait([j["id"] for j in jobs])
@@ -182,6 +184,7 @@ async def run_lookbook(ctx: Ctx, f: dict) -> None:
     scenes = [x for x in (f.get("scene1"), f.get("scene2"), f.get("scene3"), f.get("scene4")) if x and x.strip()]
     refs = [{"asset": f["subject_photo"], "tag": "subject", "person": f.get("subject_kind") == "person"}]
     s = ctx.step(f"{len(scenes)} scenes with the same subject")
+    precheck(scenes)
     jobs = []
     for sc in scenes:
         j = await ctx.act["images"](sc, refs=refs, aspect=f.get("aspect") or "4:5", project_code=f.get("project_code", ""), brand=True,

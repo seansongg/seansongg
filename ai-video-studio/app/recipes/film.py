@@ -9,7 +9,7 @@ from .. import (
 )
 from ..config import OUTPUTS
 from .. import recipes  # the package: names other parts or tests may swap are read from it when used
-from .core import ACT, _tasks, _save, list_runs, Ctx, _run_lock, _once, get_run
+from .core import ACT, _tasks, _save, list_runs, Ctx, _run_lock, _once, get_run, precheck
 from .amazon import _about, _lines, LISTING_LOOK, _fit_prompt, SCENE_CREDITS, _check_credits
 
 
@@ -255,6 +255,7 @@ async def run_storyboard(ctx: Ctx, f: dict) -> None:
         ctx.done(s, " | ".join(warn))
     s = ctx.step(f"{len(shots)} keyframe(s): stills first, motion only after you approve them")
     # the first still sets the room, table and light: make it first, then the rest with it as a reference
+    precheck([_keyframe_prompt(i, f, brand) for i in range(len(shots))])   # every shot before the first is paid for
     first = ctx.add_job(s, await ctx.act["images"](_keyframe_prompt(0, f, brand), refs=_keyframe_refs(0, f), aspect=aspect,
                                                     project_code=f.get("project_code", ""), board=f.get("board") or None))
     (first,) = await ctx.wait([first["id"]])
@@ -593,7 +594,8 @@ def animate_quote(rid: str, takes: int = 1, only: list[int] | None = None, compa
         warnings += [{"shot": i + 1, "text": w} for w in shot_warnings(shots[i]["text"])]   # spent credits on these once
         # what the prompt checks would stop at the send, shown before the button is pressed
         from .. import promptlint
-        warnings += [{"shot": i + 1, "text": w} for w in promptlint.check(_video_prompt(shots[i], f), recipes._own_text(f))]
+        warnings += [{"shot": i + 1, "text": w} for w in promptlint.check(_video_prompt(shots[i], f), recipes._own_text(f),
+                                                                       product=recipes._product_text(f))]
     models = sorted({p["model"] for p in plan})
     # why there is nothing to animate: "approve a still" is wrong advice once every approved shot has its clip
     note = "" if todo else (QUOTE_ALL_DONE if any(sh["approved"] for sh in shots) else QUOTE_NONE_APPROVED)
@@ -623,6 +625,10 @@ async def animate(rid: str, takes: int = 1, only: list[int] | None = None, compa
         f = run["fields"]
     q = animate_quote(rid, takes, only, compare)
     _check_credits(q["credits"])
+    # every clip's prompt before the first is paid for: a refusal at shot 2 came after shot 1's clip was paid, and that
+    # clip was never joined to its shot, so the next click paid for it again (2026-12-11)
+    precheck([_video_prompt(f["_shots"][i], f) for i in todo
+              if any(o["provider"] != "still" for o in [_shot_route(f, f["_shots"][i])["pick"]])], "clip")
     made = {}
     for i in todo:
         sh = f["_shots"][i]

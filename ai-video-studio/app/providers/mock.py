@@ -70,7 +70,7 @@ def _studio_scene(ref: str, prompt: str, seed: int, w: int, h: int, out) -> str:
     rows = np.where(y < horizon / h, 1.0, 0.92 - 0.12 * (y - horizon / h))
     base = np.where((y < horizon / h)[..., None], np.array(wall, float), np.array(table, float))
     bg = Image.fromarray(np.clip(base * (light * rows)[..., None], 0, 255).astype("uint8"), "RGB")
-    head = prompt.split(":", 2)[1] if prompt.count(":") >= 2 else prompt
+    head = (prompt.split(":", 2)[1] if prompt.count(":") >= 2 else prompt).lower()   # "Macro detail" missed "macro"
     frac = next((f for k, f in SIZES if k in head), 0.6)
     pw = int(w * min(frac, 0.9))
     ph = max(1, int(prod.height * pw / prod.width))

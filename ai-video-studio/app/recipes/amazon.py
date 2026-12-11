@@ -9,9 +9,9 @@ import tempfile
 from pathlib import Path
 
 from .. import aplus, assets, direction, lessons, listing, products, promptlint, regions, review, store, metrics
-from .core import _own_text  # noqa: F401 - kept here for the experiment code
+from .core import _own_text, _product_text
 from .. import recipes  # the package: names other parts or tests may swap are read from it when used
-from .core import ACT, _tasks, _save, Ctx, _run_lock, _once, get_run
+from .core import ACT, _tasks, _save, Ctx, _run_lock, _once, get_run, precheck
 
 
 def _about(f: dict) -> str:
@@ -331,6 +331,7 @@ async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
                [f"step{i}" for i in range(len(caps)) if not scenes[f"step{i}"]]
         if keys:
             s = ctx.step(f"{len(keys)} scene(s) with the product as reference")
+            precheck([_scene_prompt(k, f, brand) for k in keys])      # all of them before the first is paid for
             jobs = [ctx.add_job(s, await ctx.act["images"](_scene_prompt(k, f, brand), refs=_scene_refs(f, k), aspect="1:1",
                                                             project_code=project, board=f.get("board") or None))
                     for k in keys]
@@ -700,15 +701,17 @@ def experiment_preview(rid: str, keys: list[str]) -> list[dict]:
     appeared in 4 of 6 paid pictures from sentences that could have been read first (2026-12-11)."""
     run = get_run(rid)
     f = run["fields"]
+    if run["recipe"] != "amazon_listing":           # checked first: other runs have no scenes to build (a 500 before)
+        raise ValueError("Experiments run on a listing.")
     steps = _lines(f.get("steps"))
     keys = [k for k in keys if k in SCENE_SLOT and (k == "life" or int(k[-1]) < len(steps))]
     brand, _ = ACT["brand"](f.get("brand_kit"))
-    own = _own_text(f)
+    own, product = _own_text(f), _product_text(f)
     out = []
     for k in keys:
         for arm in ("studio", "plain"):
             prompt = _scene_prompt(k, f, brand) if arm == "studio" else _plain_prompt(k, f, brand)
-            out.append({"key": k, "arm": arm, "prompt": prompt, "notes": promptlint.check(prompt, own)})
+            out.append({"key": k, "arm": arm, "prompt": prompt, "notes": promptlint.check(prompt, own, product=product)})
     return out
 
 

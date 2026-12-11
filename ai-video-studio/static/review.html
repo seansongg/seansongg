@@ -47,6 +47,27 @@ figure video{width:100%;border-radius:8px;background:#000}
 .ba{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .ba small{display:block;font-size:11px;color:var(--muted);text-align:center}
 .zoom{font-size:12px;color:var(--muted);background:none;border:0;cursor:pointer;padding:0;text-align:left}
+/* the name sits at the top: comments need it, and on a phone the bar at the bottom was out of sight (2026-12-11) */
+.who-row{display:flex;gap:10px;align-items:center;margin-top:12px;max-width:420px;font-size:13px;color:var(--muted)}
+.who-row input{flex:1}
+.fig-err{color:#d33;font-size:13px;margin:0}
+/* phones: clients open the link on a phone. The fixed bar took a third of the screen and hid the pictures, the
+   change box cut its own hint off, and the language and "view large" taps were 14-28 px tall (2026-12-11) */
+@media (max-width:600px){
+  main{padding-bottom:16px}
+  .bar{position:static;margin:20px 16px 32px;border:1px solid var(--line);border-radius:12px}
+  .bar-in input{max-width:none}
+  textarea,input{font-size:16px}      /* under 16 px, an iPhone zooms the page when a box is tapped */
+  .bar-in textarea{flex-basis:100%;min-width:100%;height:96px}
+  .bar-in .btn{flex:1 1 40%;min-height:48px}
+  button.btn{min-height:44px}
+  .lang button{min-height:40px;padding:8px 14px}
+  .zoom{min-height:40px;font-size:14px}
+  .sub,.cm,figcaption,.msg,.err{font-size:14px}
+  .stage{font-size:13px;padding:5px 12px}
+  .ba small{font-size:13px}
+  .at{font-size:13px;padding:4px 10px}
+}
 </style>
 </head>
 <body>
@@ -57,12 +78,12 @@ figure video{width:100%;border-radius:8px;background:#000}
   </header>
   <p class="sub" id="how">Look at each picture. Leave a comment on any picture, then approve the set or ask for changes at the bottom.</p>
   <p class="sub">Click a picture to pin a spot for your comment. On a video, pause where you mean: the comment keeps that moment.</p>
+  <label class="who-row"><span>Your name</span><input id="who" placeholder="Your name" autocomplete="name"></label>
   <div class="grid" id="grid"></div>
   <h2 style="font-size:16px;margin-top:28px">Comments on the whole set</h2>
   <ul class="cm" id="general"></ul>
 </main>
 <div class="bar"><div class="bar-in" id="bar">
-  <input id="who" placeholder="Your name" autocomplete="name">
   <textarea id="note" placeholder="What should change? (needed to ask for changes)"></textarea>
   <button type="button" class="btn ghost" id="changes">Ask for changes</button>
   <button type="button" class="btn" id="approve">Approve</button>
@@ -129,7 +150,11 @@ $('grid').addEventListener('click', async e => {
   try {
     D = await api(`/api/review/${token}/comments`, { who: name(), text: t.value, slot, at: v ? Number(v.currentTime.toFixed(2)) : null, pin: PIN[slot] || null });
     delete PIN[slot]; render();
-  } catch (x) { err(x); }
+  } catch (x) {
+    fig.querySelector('.fig-err')?.remove();
+    b.insertAdjacentHTML('afterend', `<p class="fig-err">${esc(x.message)}</p>`);
+    if (!$('who').value.trim()) $('who').focus();
+  }
 });
 $('approve').onclick = async () => {
   try { const who = name(); if (!confirm('Approve this set as it is?')) return; D = await api('/api/review/' + token, { action: 'client_approve', who, note: $('note').value, seen: D.fingerprint }); render(); } catch (x) { err(x); }

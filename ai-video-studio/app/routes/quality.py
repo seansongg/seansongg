@@ -56,7 +56,10 @@ class PreviewReq(BaseModel):
 def experiment_preview(req: PreviewReq):
     """The exact prompts an experiment would send, with what the prompt checks found. Free: nothing is sent."""
     _run_or_404(req.rid)
-    return {"prompts": recipes.experiment_preview(req.rid, req.keys)}
+    try:
+        return {"prompts": recipes.experiment_preview(req.rid, req.keys)}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @api.post("/api/experiments")

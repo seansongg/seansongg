@@ -883,7 +883,7 @@ PEOPLE = {
     "gender": {"any": "", "men": "a man", "women": "a woman", "mixed": "men and women"},
     "style": {
         "refined": "refined and well groomed: clean, trimmed nails, crisp neutral clothing (fine knit, tailored cuff), "
-                   "at most a slim minimal watch, no tattoos or chunky jewellery; understated, modern and gender-neutral "
+                   "minimal, discreet accessories, no tattoos; understated, modern and gender-neutral "
                    "in feel, so the product appeals to everyone",
         "casual": "relaxed and casual: soft everyday knitwear or cotton, natural grooming, easy and unposed",
         "sporty": "active and sporty: technical or athletic clothing, fit and energetic",

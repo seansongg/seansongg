@@ -158,7 +158,7 @@ def guards(product: str | None, skip: tuple = (), text: str | None = None) -> st
         # a lesson learned on another product can name its things ("the car key hung under the fingers"): it would
         # invite them into this product's pictures, so it is left out where this product has none of them (2026-12-11)
         from . import promptlint
-        g = [x for x in g if not promptlint.strays(x, text)]
+        g = [x for x in g if not promptlint.check(x, text, product=text)]   # nor a sentence fighting the product
     return ("Known mistakes to avoid: " + " ".join(g)) if g else ""
 
 

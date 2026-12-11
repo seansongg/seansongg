@@ -3243,3 +3243,76 @@ def test_a_template_wont_pay_for_a_prompt_naming_what_nobody_asked_for(client, p
     r = wait_until(lambda: (lambda x: x if x["status"] != "running" else None)(client.get(f"/api/runs/{run['id']}").json()))
     assert r["status"] == "failed" and "Nothing was sent" in (r.get("error") or "") and "car" in r["error"]
     assert len([j for j in store.list_jobs(500) if j["task_type"] == "image_gen"]) == before
+
+
+def test_the_prompt_gate_doesnt_refuse_what_the_person_chose(monkeypatch):
+    """Code review 3 (2026-12-11): the new prompt gate refused legitimate work. A "refined" people style wrote "a slim
+    watch, no chunky jewellery" into every prompt; a matte mug on a "glossy marble counter" (the person's own shot)
+    and a "no people" look clashed with studio sentences; product-card parts like a "phone pocket" were not counted
+    as the person's words. Contradictions are judged on the product only; the card, the kit and its people sentence
+    count as the person's own; studio sentences name no objects."""
+    from app import listing, promptlint, recipes
+    assert not promptlint.strays(listing.people_prompt({"people_style": "refined"}), "a mug")
+    own, product = "a matte black mug. Wide shot: the mug on a glossy marble counter. Look: empty room, no people", "a matte black mug"
+    assert promptlint.check("The mug on a glossy marble counter. Hands keep five fingers.", own, product=product) == []
+    assert promptlint.check("The mug, high-gloss lacquered finish.", own, product=product)       # the product itself
+    f = {"product_name": "a canvas tote", "product_card": None, "steps": "Fill it.", "_shots": []}
+    monkeypatch.setattr(recipes.products, "get", lambda pid: {"name": "Tote", "colours": [{"part": "phone pocket lining"}]})
+    assert "phone" in recipes._own_text({**f, "product_card": "pc_1"})
+
+
+def test_object_words_match_whole_words_only():
+    """"car" passed because the person had written "Carry it", "cup" because of "cupboard", "tea" because of "Teal"
+    (code review 3, 2026-12-11): words are matched whole, with their plurals."""
+    from app import promptlint
+    own = "Teal mug, morning light. Carry it to the cupboard. Wide shot."
+    got = promptlint.strays("polished car paint, a cup of tea, shoes, a gold ring", own)
+    assert {"car paint", "cup", "tea", "shoes", "ring"} <= set(got), got
+    assert promptlint.strays("two mugs on a table", "a teal mug") == []
+
+
+def test_a_batch_is_checked_before_anything_in_it_is_paid(client, photos, monkeypatch):
+    """A refusal at the second scene came after the first was paid, and a paid clip was never joined to its shot
+    (code review 3, 2026-12-11). A batch's prompts are all checked before the first is sent; the gate reads the run as
+    it is when the prompt goes out; free camera moves are never refused."""
+    from app import recipes, store
+    import app.recipes.amazon as amazon
+    real = amazon._scene_prompt
+    monkeypatch.setattr(amazon, "_scene_prompt", lambda k, f, b: real(k, f, b) + (" A polished car outside." if k == "step1" else ""))
+    before = len([j for j in store.list_jobs(500) if j["task_type"] == "image_gen"])
+    run = client.post("/api/templates/amazon_listing/run", json={"fields": {
+        "product_photo": photos["product"]["id"], "product_name": "a matte teal ceramic mug", "generate_scenes": True,
+        "steps": "Pour in your coffee.\nHold it by the handle.", "life_headline": "A slower morning."}}).json()
+    r = wait_until(lambda: (lambda x: x if x["status"] != "running" else None)(client.get(f"/api/runs/{run['id']}").json()))
+    assert r["status"] == "failed" and "Nothing was sent" in (r.get("error") or "")
+    assert len([j for j in store.list_jobs(500) if j["task_type"] == "image_gen"]) == before      # not even the first
+    tok = recipes.RUN.set(run["id"])
+    try:
+        assert recipes.problems("A polished car outside.")
+        rr = recipes.get_run(run["id"]); rr["fields"]["look"] = "a vintage car showroom"; recipes._save(rr)
+        assert not recipes.problems("A polished car outside.")              # read when the prompt goes out
+        called = []
+        wrapped = recipes.core._checked("generate", lambda p, **k: called.append(p))
+        wrapped("A polished bicycle.", provider="still")                    # free: never refused
+        assert called
+    finally:
+        recipes.RUN.reset(tok)
+
+
+def test_an_experiment_on_another_kind_of_run_is_a_plain_refusal(client):
+    """Previewing an experiment on a run that isn't a listing answered with a server error (code review 3)."""
+    from app import recipes
+    run = {"id": "run_notlisting", "created_at": recipes.now(), "updated_at": recipes.now(), "recipe": "social_3cut",
+           "status": "done", "fields": {}, "steps": [], "outputs": [], "error": None, "project_code": None}
+    recipes._save(run)
+    assert client.post("/api/experiments/preview", json={"rid": "run_notlisting", "keys": ["life"]}).status_code == 400
+
+
+def test_a_client_on_a_phone_sees_the_pictures_and_can_comment(client):
+    """On a phone the fixed bar took a third of the screen, the change box cut its own hint, taps were 14-28 px, inputs
+    under 16 px made an iPhone zoom, and the name a comment needs sat out of sight at the bottom (2026-12-11)."""
+    import pathlib
+    html = (pathlib.Path(__file__).resolve().parents[1] / "static" / "review.html").read_text()
+    phone = html[html.index("@media (max-width:600px)"):]
+    assert ".bar{position:static" in phone and "font-size:16px" in phone and "min-height:44px" in phone
+    assert html.index('id="who"') < html.index('id="grid"')            # the name comes before the pictures

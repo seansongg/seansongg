@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from .. import assets, boards, router, listing, media, regions, store, worker
 from .. import speechcheck
+from .. import recipes
 from ..config import INPUTS, OUTPUTS, RUNWAY
 from ..providers import PROVIDERS, pick
 from .models import GenReq, ImageReq
@@ -203,6 +204,8 @@ async def generate(req: GenReq):
     text = boards.apply(req.prompt, board)
     if req.brand:
         text = text.rstrip(". ") + ". " + listing.brand_prompt(brand(), short=True)
+    if prov.id != "still":                        # a camera move on a still is free
+        recipes.precheck([text[:1000]], "clip")   # the text as sent, brand look and board notes included (in a run)
     params = {"prompt": text[:1000], "brand": req.brand, "duration": duration, "camera": req.camera,
               **({"used": req.used} if req.used else {}), **({"sweep": True} if req.sweep else {}),
               "ratio": ratio, "audio": audio, "board": board["name"] if board else None}
@@ -305,6 +308,7 @@ async def images(req: ImageReq):
         prompt = boards.apply(prompt, board)[:3000]
     if req.brand:
         prompt = (prompt.rstrip(". ") + ". " + listing.brand_prompt(brand()))[:3000]
+    recipes.precheck([prompt])                    # the text as sent, brand look and board notes included (in a run)
     params = {"prompt": prompt, "aspect": req.aspect, "quality": req.quality, "board": board["name"] if board else None,
               "refs": [{"tag": r["tag"], "person": r["person"], "url": r["url"]} for r in refs]}
     try:

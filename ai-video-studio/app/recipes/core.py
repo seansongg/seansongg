@@ -16,9 +16,10 @@ POLL = 3                  # parts read it as recipes.POLL, where tests set it
 _tasks: set = set()
 
 
-# what the person wrote for the run being worked on, so a paid prompt naming something nobody asked for is caught
-# before it is sent (a car in 4 of 6 paid mug pictures, 2026-12-11)
-OWN = contextvars.ContextVar("own_text", default=None)
+# the run being worked on: a paid prompt is checked against what the person wrote for it, read when the prompt goes
+# out (the run can be edited while it works), so one naming something nobody asked for is caught before it is sent
+# (a car in 4 of 6 paid mug pictures, 2026-12-11)
+RUN = contextvars.ContextVar("run_id", default=None)
 CHECKED = ("images", "generate")      # the paid actions whose prompt the studio writes
 
 
@@ -26,16 +27,43 @@ class PromptProblem(ValueError):
     pass
 
 
+def _texts() -> tuple[str, str] | None:
+    rid = RUN.get()
+    if not rid:
+        return None
+    try:
+        f = get_run(rid)["fields"]
+    except KeyError:
+        return None
+    return _own_text(f), _product_text(f)
+
+
+def problems(prompt) -> list[str]:
+    """What the prompt checks find in one prompt for the run being worked on (none outside a run)."""
+    t = _texts()
+    if t is None or not isinstance(prompt, str):
+        return []
+    from .. import promptlint
+    return promptlint.check(prompt, t[0], product=t[1])
+
+
+def precheck(prompts, what: str = "picture") -> None:
+    """Every prompt of a batch checked before the first is paid for: a refusal at the third shot used to come after
+    the first two were paid, and a clip already paid for was never joined to its shot (2026-12-11)."""
+    for p in prompts:
+        notes = problems(p)
+        if notes:
+            raise PromptProblem(f"Nothing was sent: the prompt for this {what} has a problem. {notes[0]}")
+
+
 def _checked(name: str, fn):
     def call(prompt, *a, **k):
-        own = OWN.get()
-        if own is not None and isinstance(prompt, str):
-            from .. import promptlint
-            notes = promptlint.check(prompt, own)
+        if not (name == "generate" and k.get("provider") == "still"):      # a camera move on a still is free
+            notes = problems(prompt)
             if notes:
                 import os
                 if os.getenv("STUDIO_DEBUG_PROMPTS"):
-                    print("PROMPT REFUSED:", notes, "\nOWN:", own[:400], "\nPROMPT:", prompt)
+                    print("PROMPT REFUSED:", notes, "\nPROMPT:", prompt)
                 raise PromptProblem(f"Nothing was sent: the prompt for this {'picture' if name == 'images' else 'clip'} "
                                     f"has a problem. {notes[0]}")
         return fn(prompt, *a, **k)
@@ -47,19 +75,44 @@ def bind(actions: dict) -> None:
     ACT.update({k: (_checked(k, v) if k in CHECKED else v) for k, v in actions.items()})
 
 
+def _strings(x) -> list[str]:
+    if isinstance(x, str):
+        return [x]
+    if isinstance(x, dict):
+        return [s for v in x.values() for s in _strings(v)]
+    if isinstance(x, (list, tuple)):
+        return [s for v in x for s in _strings(v)]
+    return []
+
+
 def _own_text(f: dict) -> str:
-    """Everything the person wrote for this run: what a prompt may name without inviting something nobody asked for."""
+    """Everything the person wrote or chose for this run: what a prompt may name without inviting something nobody
+    asked for. The whole product card (parts, colours, sizes, what to avoid), the brand kit (its look and the people
+    sentence it makes) and the moodboard count too."""
     card = products.get(f.get("product_card")) or {}
     bits = [str(v) for k, v in f.items() if not k.startswith("_") and isinstance(v, str)]
     bits += [sh.get("text") or "" for sh in f.get("_shots") or []]
-    bits += [str(x) for x in card.get("facts") or []] + [str(card.get("name") or "")]
-    try:                                  # the brand kit's look and words are the person's too
-        brand = ACT["brand"](f.get("brand_kit"))[0] if "brand" in ACT else {}
-        bits += [str(v) for v in brand.values() if isinstance(v, str)]
-    except Exception:  # noqa: BLE001 - a missing kit adds nothing
+    bits += _strings(card)
+    try:
+        from .. import boards
+        board = boards.get(f.get("board")) if f.get("board") else None
+        bits += _strings(board or {})
+    except Exception:  # noqa: BLE001
         pass
+    for kit in {f.get("brand_kit"), None}:
+        try:
+            brand = ACT["brand"](kit)[0] if "brand" in ACT else {}
+            bits += _strings(brand)       # what the person typed into the kit; the studio's own sentences stay checked
+        except Exception:  # noqa: BLE001 - a missing kit adds nothing
+            pass
     return " ".join(bits)
 
+
+def _product_text(f: dict) -> str:
+    """What the product is (its name and card): the side a contradiction is judged on. A glossy counter in a shot of a
+    matte mug, or "no people" in a look, is the person's choice, not a conflict (2026-12-11)."""
+    from .. import lessons
+    return lessons.about(f.get("product_name"), products.get(f.get("product_card")))
 
 
 def now() -> str:
@@ -180,7 +233,7 @@ _heavy: dict[int, asyncio.Semaphore] = {}       # one queue per event loop (test
 
 async def _go(run: dict, recipe: dict) -> None:
     ctx = Ctx(run)
-    OWN.set(_own_text(run["fields"]))
+    RUN.set(run["id"])
     try:
         if recipe.get("heavy"):
             sem = _heavy.setdefault(id(asyncio.get_running_loop()), asyncio.Semaphore(1))
@@ -241,10 +294,7 @@ def _once(what):
         @functools.wraps(fn)
         async def wrapped(rid, *a, **k):
             key = (rid, what(rid, *a, **k) if callable(what) else what)
-            try:
-                OWN.set(_own_text(get_run(rid)["fields"]))
-            except KeyError:
-                pass
+            RUN.set(rid)
             with _inflight_lock:
                 if key in _inflight:
                     raise ValueError("This is already being made: wait for it to finish.")

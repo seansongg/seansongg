@@ -2771,12 +2771,11 @@ async function openStart() {
     done.kit = !!(b.logo || (b.name && b.name !== 'Aurum'));
     const runs = await api('/api/runs');
     done.run = runs.some(r => r.status === 'done');
+    done.signoff = runs.some(r => r.approval && r.approval.stage && r.approval.stage !== 'draft');
   } catch {}
   for (const li of $('startSteps').children) li.classList.toggle('done', !!done[li.dataset.step]);
-  try { $('startHide').checked = localStorage.getItem('aurum.start') === 'hide'; } catch {}
 }
 $('startBtn').onclick = openStart;
-$('startHide').onchange = () => { try { localStorage.setItem('aurum.start', $('startHide').checked ? 'hide' : 'seen'); } catch {} };
 $('startDlg').addEventListener('click', e => {
   const g = e.target.closest('[data-go]')?.dataset.go; if (!g) return;
   $('startDlg').close();
@@ -2785,11 +2784,14 @@ $('startDlg').addEventListener('click', e => {
   else if (g === 'templates' || g === 'runs') { setMode('templates'); if (g === 'runs') document.getElementById('runsTitle')?.scrollIntoView({ block: 'start' }); }
   else if (g === 'timeline') setMode('timeline');
 });
-// opens by itself on a first visit to this computer (not again once seen or turned off)
-setTimeout(() => {
+// opens by itself once, on a first visit to this computer, after the settings have loaded (so step 1 can tick)
+(async () => {
   let seen = null; try { seen = localStorage.getItem('aurum.start'); } catch {}
-  if (!seen) { try { localStorage.setItem('aurum.start', 'seen'); } catch {} openStart(); }
-}, 600);
+  if (seen) return;
+  for (let i = 0; i < 50 && !S.cfg; i++) await new Promise(r => setTimeout(r, 100));
+  try { localStorage.setItem('aurum.start', 'seen'); } catch {}
+  openStart();
+})();
 
 /* ---------- setup check: what this computer has, and what to do about what's missing ---------- */
 $('setupBtn').onclick = async () => {
