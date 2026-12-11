@@ -2544,7 +2544,7 @@ def compose(slot: str, f: dict, scenes: dict, st: listing.Style):
     raise ValueError("Unknown slot.")
 
 
-def _store_slot(run: dict, slot: str, img, checks: list[dict]) -> dict:
+def _store_slot(run: dict, slot: str, img, checks: list[dict], save: bool = True) -> dict:
     """Save the image as an asset and put it in the run's outputs, replacing that slot's previous image."""
     fd, tmp = tempfile.mkstemp(suffix=".jpg")
     os.close(fd)
@@ -2560,7 +2560,8 @@ def _store_slot(run: dict, slot: str, img, checks: list[dict]) -> dict:
     for n, o in enumerate(run["outputs"], 1):
         if o.get("slot"):
             o["label"] = f"{n} {SLOTS[o['slot']]}"
-    _save(run)
+    if save:
+        _save(run)
     return entry
 
 
@@ -2611,7 +2612,8 @@ async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
         s = ctx.step(titles[slot])
         try:
             img, checks = await asyncio.to_thread(compose, slot, f, scenes, st)
-            _store_slot(ctx.run, slot, img, checks)
+            _store_slot(ctx.run, slot, img, checks, save=False)
+            ctx.save()
             ctx.done(s, _report(checks) if checks else "")
         except ValueError as e:
             ctx.done(s, f"Fix: {e}")
@@ -3066,16 +3068,20 @@ def get_run(rid: str) -> dict:
 
 def recompose(rid: str, slot: str, changes: dict) -> dict:
     """Apply text changes for one slot and rebuild only that image. Local, no credits."""
-    run = get_run(rid)
-    if run["recipe"] != "amazon_listing" or slot not in SLOTS:
-        raise ValueError("This run has no such image.")
-    f = run["fields"]
-    for k, v in (changes or {}).items():
-        if k in SLOT_FIELDS[slot]:
-            f[k] = str(v)[:2000]
+    with _run_lock(rid):   # each scene change reads and saves the run under its lock, so two at once can't undo each other
+        run = get_run(rid)
+        if run["recipe"] != "amazon_listing" or slot not in SLOTS:
+            raise ValueError("This run has no such image.")
+        f = run["fields"]
+        mine = {k: str(v)[:2000] for k, v in (changes or {}).items() if k in SLOT_FIELDS[slot]}
+        if mine:
+            f.update(mine)
+            _save(run)
     brand, logo = ACT["brand"](f.get("brand_kit"))
-    img, checks = compose(slot, f, f.get("_scenes") or {}, _style(brand, logo))
-    _store_slot(run, slot, img, checks)
+    img, checks = compose(slot, f, f.get("_scenes") or {}, _style(brand, logo))   # slow: built outside the lock
+    with _run_lock(rid):
+        run = get_run(rid)
+        _store_slot(run, slot, img, checks)
     return run
 
 
@@ -3088,52 +3094,57 @@ async def _regen(rid: str, key: str, job_id: str, source: str = "new") -> None:
         await asyncio.sleep(POLL)
         waited += POLL
     run = get_run(rid)
-    busy = run["fields"].setdefault("_busy", {})
-    busy.pop(key, None)
     if j["status"] == "succeeded":
         new = j["inputs"]["result_asset"]["id"]
         r = await asyncio.to_thread(_auto_review, run, key, new)
         if r and r.get("verdict") == "fail":   # never swap a picture that failed its checks in on its own
             metrics.log("fixed" if source == "fix" else "made", rid=rid, key=key, asset=None if source == "fix" else new,
                         credits=metrics.job_credits(job_id), source=source, used=False)
-            run = get_run(rid)
-            run["fields"].setdefault("_busy", {}).pop(key, None)
-            t = run["fields"].setdefault("_takes", {}).setdefault(key, {"jobs": [], "assets": []})
-            t["assets"] = [new] + [a for a in t.get("assets", []) if a != new]
-            run["error"] = f"The new picture failed its check ({r.get('summary', '')[:160]}). Kept the current one; it is under Pick."
-            _save(run)
+            with _run_lock(rid):
+                run = get_run(rid)
+                run["fields"].setdefault("_busy", {}).pop(key, None)
+                t = run["fields"].setdefault("_takes", {}).setdefault(key, {"jobs": [], "assets": []})
+                t["assets"] = [new] + [a for a in t.get("assets", []) if a != new]
+                run["error"] = f"The new picture failed its check ({r.get('summary', '')[:160]}). Kept the current one; it is under Pick."
+                _save(run)
             return
-        run = get_run(rid)
-        run["fields"].setdefault("_busy", {}).pop(key, None)    # re-read after the check: clear the flag again
-        scenes = run["fields"].setdefault("_scenes", {})
-        if scenes.get(key):   # keep the earlier picture so the change can be undone
-            hist = run["fields"].setdefault("_history", {}).setdefault(key, [])
-            hist.append(scenes[key])
-            del hist[:-10]
-        scenes[key] = j["inputs"]["result_asset"]["id"]
-        _save(run)
+        with _run_lock(rid):
+            run = get_run(rid)
+            run["fields"].setdefault("_busy", {}).pop(key, None)    # re-read after the check: clear the flag again
+            scenes = run["fields"].setdefault("_scenes", {})
+            if scenes.get(key):   # keep the earlier picture so the change can be undone
+                hist = run["fields"].setdefault("_history", {}).setdefault(key, [])
+                hist.append(scenes[key])
+                del hist[:-10]
+            scenes[key] = j["inputs"]["result_asset"]["id"]
+            _save(run)
         metrics.log("fixed" if source == "fix" else "made", rid=rid, key=key, asset=scenes[key],
                     credits=metrics.job_credits(job_id), source=source, used=True)
         try:
             await asyncio.to_thread(recompose, rid, SCENE_SLOT[key], {})
         except ValueError as e:
-            run = get_run(rid)
-            run["error"] = str(e)
-            _save(run)
+            with _run_lock(rid):
+                run = get_run(rid)
+                run["error"] = str(e)
+                _save(run)
     else:
         metrics.log("failed", rid=rid, key=key, source=source, credits=metrics.job_credits(job_id) if j["status"] == "failed" and source == "fix" else 0)
-        run["error"] = f"Picture change failed: {j.get('error') or j['status']}"
-        _save(run)
+        with _run_lock(rid):
+            run = get_run(rid)
+            run["fields"].setdefault("_busy", {}).pop(key, None)
+            run["error"] = f"Picture change failed: {j.get('error') or j['status']}"
+            _save(run)
 
 
 def track_scene_job(rid: str, key: str, job_id: str, source: str = "fix") -> dict:
     """Wait for a job that changes one picture (e.g. a partial fix), then rebuild its image."""
-    run = get_run(rid)
-    if run["recipe"] != "amazon_listing" or key not in SCENE_SLOT:
-        raise ValueError("This run has no such picture.")
-    run["fields"].setdefault("_busy", {})[key] = job_id
-    run["error"] = None
-    _save(run)
+    with _run_lock(rid):
+        run = get_run(rid)
+        if run["recipe"] != "amazon_listing" or key not in SCENE_SLOT:
+            raise ValueError("This run has no such picture.")
+        run["fields"].setdefault("_busy", {})[key] = job_id
+        run["error"] = None
+        _save(run)
     t = asyncio.create_task(_regen(rid, key, job_id, source))
     _tasks.add(t)
     t.add_done_callback(_tasks.discard)
@@ -3178,24 +3189,26 @@ def _set_review_view(f: dict) -> dict | None:
 
 def set_person_ref(rid: str, key: str | None) -> dict:
     """Make one scene the person reference for the set (or clear it). Free."""
-    run = get_run(rid)
-    if key and not (run["fields"].get("_scenes") or {}).get(key):
-        raise ValueError("That picture is empty.")
-    run["fields"]["person_ref"] = run["fields"]["_scenes"][key] if key else None
-    _save(run)
+    with _run_lock(rid):
+        run = get_run(rid)
+        if key and not (run["fields"].get("_scenes") or {}).get(key):
+            raise ValueError("That picture is empty.")
+        run["fields"]["person_ref"] = run["fields"]["_scenes"][key] if key else None
+        _save(run)
     return get_run(rid)
 
 
 def undo_scene(rid: str, key: str) -> dict:
     """Put the previous picture back and rebuild its image. Local, no credits."""
-    run = get_run(rid)
-    hist = (run["fields"].get("_history") or {}).get(key) or []
-    if run["recipe"] != "amazon_listing" or key not in SCENE_SLOT or not hist:
-        raise ValueError("There is no earlier picture to go back to.")
-    if (run["fields"].get("_busy") or {}).get(key):
-        raise ValueError("This picture is being changed; wait for it to finish.")
-    run["fields"]["_scenes"][key] = hist.pop()
-    _save(run)
+    with _run_lock(rid):
+        run = get_run(rid)
+        hist = (run["fields"].get("_history") or {}).get(key) or []
+        if run["recipe"] != "amazon_listing" or key not in SCENE_SLOT or not hist:
+            raise ValueError("There is no earlier picture to go back to.")
+        if (run["fields"].get("_busy") or {}).get(key):
+            raise ValueError("This picture is being changed; wait for it to finish.")
+        run["fields"]["_scenes"][key] = hist.pop()
+        _save(run)
     metrics.log("undone", rid=rid, key=key, asset=run["fields"]["_scenes"][key])
     return recompose(rid, SCENE_SLOT[key], {})
 
@@ -3220,18 +3233,22 @@ async def regenerate_scene(rid: str, key: str, count: int = 1) -> dict:
                                 project_code=f.get("project_code", ""), board=f.get("board") or None)
             for _ in range(count)]
     if count > 1:
-        f.setdefault("_busy", {})[key] = jobs[0]["id"]
-        f.setdefault("_takes", {})[key] = {"jobs": [j["id"] for j in jobs], "assets": []}
-        run["error"] = None
-        _save(run)
+        with _run_lock(rid):
+            run = get_run(rid)
+            run["fields"].setdefault("_busy", {})[key] = jobs[0]["id"]
+            run["fields"].setdefault("_takes", {})[key] = {"jobs": [j["id"] for j in jobs], "assets": []}
+            run["error"] = None
+            _save(run)
         t = asyncio.create_task(_collect_takes(rid, key, [j["id"] for j in jobs]))
         _tasks.add(t)
         t.add_done_callback(_tasks.discard)
         return run
     j = jobs[0]
-    f.setdefault("_busy", {})[key] = j["id"]
-    run["error"] = None
-    _save(run)
+    with _run_lock(rid):
+        run = get_run(rid)
+        run["fields"].setdefault("_busy", {})[key] = j["id"]
+        run["error"] = None
+        _save(run)
     t = asyncio.create_task(_regen(rid, key, j["id"], "new"))
     _tasks.add(t)
     t.add_done_callback(_tasks.discard)
@@ -3247,8 +3264,6 @@ async def _collect_takes(rid: str, key: str, job_ids: list[str]) -> None:
         await asyncio.sleep(POLL)
         waited += POLL
     run = get_run(rid)
-    f = run["fields"]
-    f.setdefault("_busy", {}).pop(key, None)
     got = [j["inputs"]["result_asset"]["id"] for j in done if j and j["status"] == "succeeded"]
     for j in done:
         if j and j["status"] == "succeeded":
@@ -3261,12 +3276,16 @@ async def _collect_takes(rid: str, key: str, job_ids: list[str]) -> None:
         r = await asyncio.to_thread(_auto_review, run, key, a)
         verdicts[a] = (r or {}).get("verdict")
     got.sort(key=lambda a: {"pass": 0, None: 1, "fail": 2}.get(verdicts[a], 1))   # passing pictures first
-    f.setdefault("_takes", {})[key] = {"jobs": job_ids, "assets": got}
-    if not got:
-        run["error"] = "None of the new pictures came through."
-    elif len(got) < len(job_ids):
-        run["error"] = f"{len(job_ids) - len(got)} of {len(job_ids)} new pictures failed; pick from the rest."
-    _save(run)
+    with _run_lock(rid):   # re-read: the reviews take minutes, and the user may have changed other pictures meanwhile
+        run = get_run(rid)
+        f = run["fields"]
+        f.setdefault("_busy", {}).pop(key, None)
+        f.setdefault("_takes", {})[key] = {"jobs": job_ids, "assets": got}
+        if not got:
+            run["error"] = "None of the new pictures came through."
+        elif len(got) < len(job_ids):
+            run["error"] = f"{len(job_ids) - len(got)} of {len(job_ids)} new pictures failed; pick from the rest."
+        _save(run)
 
 
 SCENE_CREDITS = 7
@@ -3465,19 +3484,20 @@ def review_scene(rid: str, key: str, asset_id: str) -> dict:
 
 def pick_take(rid: str, key: str, asset_id: str) -> dict:
     """Use one of the new pictures; the one it replaces can be brought back with Undo. Local, no credits."""
-    run = get_run(rid)
-    f = run["fields"]
-    takes = ((f.get("_takes") or {}).get(key) or {}).get("assets") or []
-    if asset_id not in takes:
-        raise ValueError("That picture is not one of the new ones.")
-    scenes = f.setdefault("_scenes", {})
-    if scenes.get(key) and scenes[key] != asset_id:
-        hist = f.setdefault("_history", {}).setdefault(key, [])
-        hist.append(scenes[key])
-        del hist[:-10]
-    scenes[key] = asset_id
-    f["_takes"][key]["picked"] = asset_id
-    _save(run)
+    with _run_lock(rid):
+        run = get_run(rid)
+        f = run["fields"]
+        takes = ((f.get("_takes") or {}).get(key) or {}).get("assets") or []
+        if asset_id not in takes:
+            raise ValueError("That picture is not one of the new ones.")
+        scenes = f.setdefault("_scenes", {})
+        if scenes.get(key) and scenes[key] != asset_id:
+            hist = f.setdefault("_history", {}).setdefault(key, [])
+            hist.append(scenes[key])
+            del hist[:-10]
+        scenes[key] = asset_id
+        f["_takes"][key]["picked"] = asset_id
+        _save(run)
     metrics.log("used", rid=rid, key=key, asset=asset_id)
     return recompose(rid, SCENE_SLOT[key], {})
 
@@ -3524,17 +3544,19 @@ async def _make_video(rid: str, formats: list[str], music_job: str | None) -> No
             shutil.rmtree(work, ignore_errors=True)
             a = assets.register(Path(tmp), origin=f"run:{rid}")
             vids.append({"format": fmt, "url": a["url"], "asset": a["id"], "seconds": round(secs, 1)})
-        run = get_run(rid)
-        run["fields"]["_videos"] = vids
-        run["fields"].pop("_video_busy", None)
-        if music_job and not music:
-            run["error"] = "The music didn't come through, so the video is silent."
-        _save(run)
+        with _run_lock(rid):
+            run = get_run(rid)
+            run["fields"]["_videos"] = vids
+            run["fields"].pop("_video_busy", None)
+            if music_job and not music:
+                run["error"] = "The music didn't come through, so the video is silent."
+            _save(run)
     except Exception as e:  # noqa: BLE001 - report on the run instead of losing it
-        run = get_run(rid)
-        run["fields"].pop("_video_busy", None)
-        run["error"] = f"Video failed: {e}"[:400]
-        _save(run)
+        with _run_lock(rid):
+            run = get_run(rid)
+            run["fields"].pop("_video_busy", None)
+            run["error"] = f"Video failed: {e}"[:400]
+            _save(run)
         traceback.print_exc()
 
 
@@ -3568,9 +3590,11 @@ async def make_video(rid: str, formats: list[str], with_music: bool = True) -> d
         j = await ACT["audio"]("music", prompt=LISTING_MUSIC, duration=round(listing.video_seconds(durs, opener) + 1),
                                instrumental=True, project_code=run["fields"].get("project_code", ""))
         music_job = j["id"]
-    run["fields"]["_video_busy"] = True
-    run["error"] = None
-    _save(run)
+    with _run_lock(rid):   # the music request took a while: save on top of the run as it is now
+        run = get_run(rid)
+        run["fields"]["_video_busy"] = True
+        run["error"] = None
+        _save(run)
     t = asyncio.create_task(_make_video(rid, formats, music_job))
     _tasks.add(t)
     t.add_done_callback(_tasks.discard)
@@ -3578,16 +3602,17 @@ async def make_video(rid: str, formats: list[str], with_music: bool = True) -> d
 
 
 def reorder(rid: str, order: list[str]) -> dict:
-    run = get_run(rid)
-    have = [o["slot"] for o in run["outputs"] if o.get("slot")]
-    if sorted(order) != sorted(have):
-        raise ValueError("The order must list every image once.")
-    run["fields"]["_order"] = order
-    run["outputs"] = sorted(run["outputs"], key=lambda o: order.index(o["slot"]) if o.get("slot") in order else 99)
-    for n, o in enumerate(run["outputs"], 1):
-        if o.get("slot"):
-            o["label"] = f"{n} {SLOTS[o['slot']]}"
-    _save(run)
+    with _run_lock(rid):
+        run = get_run(rid)
+        have = [o["slot"] for o in run["outputs"] if o.get("slot")]
+        if sorted(order) != sorted(have):
+            raise ValueError("The order must list every image once.")
+        run["fields"]["_order"] = order
+        run["outputs"] = sorted(run["outputs"], key=lambda o: order.index(o["slot"]) if o.get("slot") in order else 99)
+        for n, o in enumerate(run["outputs"], 1):
+            if o.get("slot"):
+                o["label"] = f"{n} {SLOTS[o['slot']]}"
+        _save(run)
     return run
 
 

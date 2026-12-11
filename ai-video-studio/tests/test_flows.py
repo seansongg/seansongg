@@ -2984,3 +2984,30 @@ def test_uploads_must_be_real_media_and_huge_requests_are_refused_early(client):
     assert r.status_code == 400
     r = client.post("/api/assets", content=b"x", headers={"content-length": str(5 << 30), "content-type": "application/octet-stream"})
     assert r.status_code == 413
+
+
+def test_new_scene_pictures_arriving_dont_undo_a_change_made_meanwhile(client, monkeypatch):
+    """Scene changes read the run, waited minutes for pictures and reviews, then saved their old copy: a picture picked
+    for another scene in the meantime was undone (code review 2, 2026-12-11). Every scene save now re-reads under the
+    run's lock."""
+    import asyncio
+    from app import recipes
+    run = {"id": "run_takes1", "created_at": recipes.now(), "updated_at": recipes.now(), "recipe": "amazon_listing",
+           "status": "done", "fields": {"_scenes": {"life": "a_life", "step0": "a_old"}, "_busy": {"life": "j1"}},
+           "steps": [], "outputs": [], "error": None, "project_code": None}
+    recipes._save(run)
+    jobs = {"j1": {"id": "j1", "status": "succeeded", "inputs": {"result_asset": {"id": "a_new1"}}},
+            "j2": {"id": "j2", "status": "succeeded", "inputs": {"result_asset": {"id": "a_new2"}}}}
+    monkeypatch.setattr(recipes.store, "get_job", lambda i: jobs.get(i))
+
+    def review_meanwhile(run, key, aid):       # while the new pictures are checked, the user picks another scene
+        with recipes._run_lock("run_takes1"):
+            r = recipes.get_run("run_takes1")
+            r["fields"]["_scenes"]["step0"] = "a_picked"
+            recipes._save(r)
+        return None
+    monkeypatch.setattr(recipes, "_auto_review", review_meanwhile)
+    asyncio.run(recipes._collect_takes("run_takes1", "life", ["j1", "j2"]))
+    f = recipes.get_run("run_takes1")["fields"]
+    assert f["_scenes"]["step0"] == "a_picked"
+    assert f["_takes"]["life"]["assets"] == ["a_new1", "a_new2"] and not f["_busy"].get("life")
