@@ -1994,6 +1994,8 @@ const label = s => ({ queued: 'Queued', running: 'Generating', succeeded: 'Done'
 // dates in the page's language: "Dec 12, 01:23 PM" stayed English on the Korean page (2026-12-12)
 const LOCALE = { ko: 'ko-KR', es: 'es-ES', en: 'en-US' };
 const when = iso => new Date(iso).toLocaleString(LOCALE[window.studioLang?.get?.()] || 'en-US', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+// a face that got only the material's pattern is not "Real logo laid" (2026-12-12)
+const kindOf = j => j.task_type === 'logo_lay' && j.params?.face && j.params.face !== 'top' ? 'Real material laid' : (KIND[j.task_type] || j.task_type);
 const IMG_TASKS = ['photo_edit', 'image_gen', 'image_upscale', 'logo_lay', 'erase'];
 const isImg = j => IMG_TASKS.includes(j.task_type);
 const outUrl = j => (isImg(j) || ['tts', 'music', 'sfx', 'video_sfx'].includes(j.task_type)) ? j.inputs.result_asset?.url : `/files/outputs/${j.output_path}`;
@@ -2061,7 +2063,7 @@ async function refresh() {
       // only the real sign-off says approved; a person's own call is shortlist (star) or reject
       const rv = j.signoff ? `<span class="badge rv-${j.signoff.stage === 'approved' ? 'approved' : 'review'}">${esc(j.signoff.label)}</span>`
         : j.review_status === 'rejected' ? `<span class="badge rv-rejected">${esc('Rejected')}</span>` : '';
-      const kind = j.inputs.test ? '3 s test' : (KIND[j.task_type] || j.task_type);
+      const kind = j.inputs.test ? '3 s test' : kindOf(j);
       // a title a person reads (product · template · shot); the full prompt stays in the tooltip and the monitor
       // the studio's own words in a title ("Storyboard", "Shot 2 clip") in the page's language; a person's prompt as written
       // (titles sit where the page's translator never looks, so they stayed English, 2026-12-12)
@@ -2133,7 +2135,7 @@ function showMonitor() {
     : gen ? (j.inputs.character_url ? `<img src="${esc(j.inputs.character_url)}" alt="First frame">` : `<p class="prompt">${esc(j.params.prompt)}</p>`)
     : `<video src="${esc(j.inputs.reference_url)}" muted loop autoplay playsinline></video>`;
   refFig.querySelector('figcaption').textContent = aud ? (j.task_type === 'tts' ? `Script · voice ${j.params.voice}` : 'Prompt') : img ? 'Prompt and references' : photo ? 'Original' : gen ? (j.inputs.continues ? 'Continues from the last frame' : j.inputs.character_url ? 'First frame' : 'Prompt') : j.task_type === 'video_edit' ? 'Original clip' : 'Reference (what the model saw)';
-  $('outCap').textContent = j.task_type === 'video_upscale' || j.task_type === 'frame_rate' ? j.params.prompt : aud ? `${KIND[j.task_type]} · ${j.model}` : j.task_type === 'dub' ? j.params.prompt : img ? `${j.model}${j.group_id ? ` · image ${j.take}` : ''}` : j.task_type === 'image_upscale' ? 'Upscaled' : local ? KIND[j.task_type] : photo ? 'Cleaned photo' : seq ? j.params.prompt : j.task_type === 'video_edit' ? `Edited: ${j.params.prompt}` : (j.inputs.audio ? 'Result, with the song' : 'Result');
+  $('outCap').textContent = j.task_type === 'video_upscale' || j.task_type === 'frame_rate' ? j.params.prompt : aud ? `${KIND[j.task_type]} · ${j.model}` : j.task_type === 'dub' ? j.params.prompt : img ? `${j.model}${j.group_id ? ` · image ${j.take}` : ''}` : j.task_type === 'image_upscale' ? 'Upscaled' : local ? kindOf(j) : photo ? 'Cleaned photo' : seq ? j.params.prompt : j.task_type === 'video_edit' ? `Edited: ${j.params.prompt}` : (j.inputs.audio ? 'Result, with the song' : 'Result');
   $('scrOut').innerHTML = j.status === 'succeeded'
     ? (aud ? `<div class="aud-player"><span class="wave big">${'<i></i>'.repeat(28)}</span><audio src="${esc(outUrl(j))}" controls></audio></div>` : photo || img ? `<img src="${esc(outUrl(j))}" alt="Result">` : `<video src="${esc(outUrl(j))}" controls loop autoplay playsinline></video>`)
     : `<span class="empty">${['failed', 'cancelled'].includes(j.status) ? label(j.status) : 'Generating…'}</span>`;

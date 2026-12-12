@@ -4631,6 +4631,9 @@ def test_every_picture_kind_shows_as_a_picture_in_the_monitor():
     # shown only for generated and edited ones, so a picture made here was a dead end (2026-12-12)
     done = re.search(r"const imgDone = ([^;]+);", js).group(1)
     assert "photo" in done and "local" in block[block.index("const photo"):]
+    # a face that got only the material's pattern was captioned "Real logo laid"
+    assert "local ? kindOf(j)" in js and re.search(r"kindOf = j => .*face !== 'top' \? 'Real material laid'", js)
+    assert re.search("[가-힣]", _korean(["Real material laid"])[0])
 
 
 def _table_scene(mug=True, W=900, H=1200):

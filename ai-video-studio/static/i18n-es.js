@@ -466,6 +466,7 @@
   'Add the product\'s three sizes to its card (for example 19 x 12 x 7 cm): a face\'s real size sets how large the pattern is on it.': 'Añade las tres medidas del producto a su ficha (por ejemplo 19 x 12 x 7 cm): el tamaño real de una cara fija el tamaño del dibujo.',
   'Set the logo on the product card again: its close-up also gives the material\'s pattern.': 'Vuelve a poner el logo en la ficha del producto: su primer plano también da el dibujo del material.',
   'The product picture looks like a drawing, not a photo: the pictures will copy its drawn shape and shading whatever the words say. Use a real photo of the product.': 'La imagen del producto parece un dibujo, no una foto: las imágenes copiarán su forma y sombreado dibujados, digan lo que digan las palabras. Usa una foto real del producto.',
+  'Real material laid': 'Material real puesto',
   '+7 if it fails the check': '+7 si no pasa la revisión',
   'When a new scene picture fails that check, make it once more (one more picture: about 7 credits)': 'Si una imagen de escena nueva no pasa la revisión, crearla una vez más (una imagen más: unos 7 créditos)',
   'Three steps from a product photo to a client sign-off. Nothing costs money until you press a button that shows a price.': 'Tres pasos de una foto de producto a la aprobación del cliente. Nada cuesta dinero hasta que pulsas un botón que muestra un precio.',
