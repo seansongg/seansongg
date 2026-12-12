@@ -324,7 +324,9 @@ async def _finish_one(film: dict, it: dict, vjob: dict | None, mjob: dict | None
         if note:
             checks.append({"level": "info", "text": note})
         capped = OUTPUTS / f"{mix['id']}_captions.mp4"
-        if font and await asyncio.to_thread(voice.burn, level_out, cs, capped, (meta.get("width") or 720, meta.get("height") or 1280), font):
+        avoid = voice.product_spans(cs, path)       # captions clear of the product while each one shows
+        if font and await asyncio.to_thread(voice.burn, level_out, cs, capped, (meta.get("width") or 720, meta.get("height") or 1280),
+                                            font, avoid=avoid):
             final = capped
             checks.append({"level": "ok", "text": f"Captions burned in ({len(cs)} lines), kept above the bottom bar; SRT file too."})
         elif font:

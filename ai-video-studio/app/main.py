@@ -76,6 +76,22 @@ async def sign_in(request: Request, call_next):
     return await call_next(request)
 
 
+class _TextGzip:
+    """Compress only text (pages, scripts, styles, JSON): about 800 KB of scripts and styles went uncompressed on every
+    first load (2026-12-11). Pictures, videos, downloads and ZIPs pass untouched, so a video's range requests work."""
+
+    def __init__(self, app_):
+        from starlette.middleware.gzip import GZipMiddleware
+        self.app, self.gzip = app_, GZipMiddleware(app_, minimum_size=1024)
+
+    async def __call__(self, scope, receive, send):
+        path = scope.get("path", "") if scope["type"] == "http" else ""
+        text = (path.startswith("/static/") and path.endswith((".js", ".css", ".html"))) or path == "/" or \
+            (path.startswith("/api/") and "/zip" not in path and not path.endswith(".hdr"))
+        await (self.gzip if text else self.app)(scope, receive, send)
+
+
+app.add_middleware(_TextGzip)
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 # only uploads and results are served. The whole data folder was, so the database and approvals.json (with every
 # client review link's token) could be downloaded by anyone who could reach the studio (2026-12-10)

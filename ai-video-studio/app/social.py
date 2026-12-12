@@ -73,7 +73,9 @@ def _draw_words(c, st, f, x, y, width, align, text_col, pill_fill, pill_text, of
     each piece's box [x0, y0, x1, y1]."""
     d = ImageDraw.Draw(c)
     w = FORMATS[fmt]["size"][0]
-    anchor = "mt" if align == "center" else "lt"
+    # the font's ascender line, not the top of each line's own letters: a line without tall letters ("every") rode up
+    # into the one above (2026-12-11)
+    anchor = "ma" if align == "center" else "la"
     area = 0
     parts = parts or {}
     rects = rects if rects is not None else {}

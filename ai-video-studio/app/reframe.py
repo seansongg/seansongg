@@ -174,11 +174,65 @@ def render(src: Path, out: Path, size: tuple[int, int], path: list[tuple[float, 
     return p
 
 
+DETAIL_KEEP = 0.6      # a detail crop must keep this share of the shot's detail, else the whole picture is shown
+
+
+def detail_window(frames: list, cw: float, ch: float) -> tuple[float, float, float]:
+    """Where a crop of cw x ch keeps the most of a macro shot's detail (edges, highlights) across these frames: the
+    centre and the share of the detail it keeps. Cropping around the product's middle dropped a mug's gold rim from
+    the square version, leaving a plain teal frame (2026-12-11)."""
+    acc = None
+    for fr in frames:
+        g = cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY).astype("float32")
+        e = cv2.magnitude(cv2.Sobel(g, cv2.CV_32F, 1, 0, ksize=3), cv2.Sobel(g, cv2.CV_32F, 0, 1, ksize=3))
+        e[e < 40] = 0                                                   # grain and compression noise are not detail
+        hsv = cv2.cvtColor(fr, cv2.COLOR_BGR2HSV).astype("float32")
+        e += 0.5 * hsv[..., 2] * (hsv[..., 2] > 200)                    # highlights: a metal rim's sheen
+        acc = e if acc is None else acc + e
+    H, W = acc.shape
+    total = float(acc.sum())
+    if total <= 0:                                   # nothing that reads as detail: show the whole picture
+        return W / 2, H / 2, 0.0
+    cols, rows = acc.sum(0), acc.sum(1)
+    def best(line, size, n):                         # the window of this size with the most detail along one axis
+        size = max(1, int(round(min(size, n))))
+        c = np.concatenate([[0.0], np.cumsum(line)])
+        sums = c[size:] - c[:-size]
+        i = int(sums.argmax())
+        return i + size / 2, float(sums[i])
+    cx, sx = best(cols, cw, W) if cw < W - 1 else (W / 2, total)
+    cy, sy = best(rows, ch, H) if ch < H - 1 else (H / 2, total)
+    return cx, cy, min(sx, sy) / total
+
+
+def _detail_frames(cap, t0: float, t1: float, n: int = 5) -> list:
+    out = []
+    for k in range(n):
+        cap.set(cv2.CAP_PROP_POS_MSEC, (t0 + (t1 - t0) * (k + 0.5) / n) * 1000)
+        ok, fr = cap.read()
+        if ok:
+            out.append(fr)
+    cap.set(cv2.CAP_PROP_POS_MSEC, 0)
+    return out
+
+
 def _render_shots(src: Path, out: Path, size, path, segments, src_w, src_h, dur) -> dict:
     w, h = size
     shots = plan_shots(src_w, src_h, size, path, segments)
     cap = cv2.VideoCapture(str(src))
     fps = cap.get(cv2.CAP_PROP_FPS) or 24.0
+    for s in shots:                       # a detail crop goes where the detail is, or shows the whole picture
+        if s["mode"] == "detail":
+            frames = _detail_frames(cap, s["t0"], s["t1"])
+            if frames:
+                cx, cy, kept = detail_window(frames, *s["crop"])
+                if kept < DETAIL_KEEP:
+                    s.update(mode="fill", why=f"A crop would keep only {kept:.0%} of the detail: shown whole on a blurred fill.")
+                else:
+                    cw, ch = s["crop"]
+                    s["centre"] = (min(max(cx, cw / 2), src_w - cw / 2), min(max(cy, ch / 2), src_h - ch / 2))
+    cap.release()
+    cap = cv2.VideoCapture(str(src))
     for s in shots:
         if s["mode"] == "follow":
             n = max(1, round((s["t1"] - s["t0"]) * fps) + 1)

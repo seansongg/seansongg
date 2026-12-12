@@ -126,10 +126,25 @@ def get_job(jid: str) -> dict | None:
         return _row(c.execute("select * from jobs where id=?", (jid,)).fetchone())
 
 
-def list_jobs(limit: int = 50) -> list[dict]:
+def list_jobs(limit: int = 50, before: str | None = None) -> list[dict]:
+    """The newest jobs, or (before = a job id) the ones made before that job: older work used to vanish from the
+    library past the newest 50 (2026-12-11)."""
     with conn() as c:
-        rows = c.execute("select * from jobs order by created_at desc limit ?", (limit,)).fetchall()
+        if before:
+            ref = c.execute("select created_at, rowid from jobs where id=?", (before,)).fetchone()
+            if not ref:
+                return []
+            rows = c.execute("select * from jobs where created_at < ? or (created_at = ? and rowid < ?) "
+                             "order by created_at desc, rowid desc limit ?", (ref[0], ref[0], ref[1], limit)).fetchall()
+        else:
+            rows = c.execute("select * from jobs order by created_at desc, rowid desc limit ?", (limit,)).fetchall()
     return [_row(r) for r in rows]
+
+
+def project_codes() -> list[str]:
+    with conn() as c:
+        return [r[0] for r in c.execute("select distinct project_code from jobs where project_code is not null and "
+                                        "project_code != '' order by project_code").fetchall()]
 
 
 def jobs_in(statuses: tuple[str, ...]) -> list[dict]:

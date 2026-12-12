@@ -15,7 +15,8 @@ from .templates import _url
 
 def _ad_checks(texts: list[str], f: dict) -> list[dict]:
     """Claim checks for ad words: as for listings, except that offers ("Summer sale", "20% off") are allowed in ads."""
-    return listing.text_checks(texts, "ad") + products.fact_checks(texts, products.get(f.get("product_card")))
+    card = products.get(f.get("product_card"))
+    return listing.text_checks(texts, "ad") + products.fact_checks(texts, card) + products.care_checks(texts, f.get("product_name"), card)
 from .amazon import _about, _lines, _report, LISTING_LOOK, _style, _scene_refs
 
 
@@ -236,11 +237,14 @@ def build_social_reel(run: dict) -> float:
     os.close(fd)
     work = Path(tempfile.mkdtemp())
     secs = listing.slideshow([Path(assets.get(story["asset"])["path"])], st, "9:16", Path(tmp), music, work, [3.4], 0.6,
-                             words["ad_cta"] or "", scene, (words["ad_headline"].strip(), words["ad_sub"].strip()))
+                             words["ad_cta"] or "", scene, (words["ad_headline"].strip(), words["ad_sub"].strip()),
+                             end_product=Path(assets.get(f["product_photo"])["path"]),
+                             end_name=brand.get("name") or "", end_pill=True)
     shutil.rmtree(work, ignore_errors=True)
     a = assets.register(Path(tmp), origin=f"run:{run['id']}")
     run["outputs"] = [o for o in run["outputs"] if not o.get("reel") and not o["url"].endswith(".mp4")] + [
-        {"label": f"Reel 9:16 · {secs:.1f} s", "url": a["url"], "job": None, "reel": True, "asset": a["id"]}]
+        # a slot of its own: without one the reel was kept twice when the run saved, and left out of "Download all"
+        {"label": f"Reel 9:16 · {secs:.1f} s", "url": a["url"], "job": None, "reel": True, "asset": a["id"], "slot": "reel"}]
     _save(run)
     return secs
 

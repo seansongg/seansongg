@@ -969,3 +969,21 @@ body[data-mode=timeline] .monitor,body[data-mode=timeline] .runs,body[data-mode=
 .m3-up { cursor: pointer; }
 /* Korean wraps at word boundaries, not in the middle of a word */
 html:lang(ko) body{word-break:keep-all;overflow-wrap:anywhere}
+/* phones: nothing wider than the screen. The rail's buttons (language, quality, brand kit, data sent out, setup, start)
+   sat in one row 560 px wide and the whole page scrolled sideways; full dialogs and the layout editor were cut off
+   (2026-12-11) */
+@media(max-width:860px){
+  .rail-foot{flex:1 1 auto;min-width:0;max-width:100%;overflow-x:auto;scrollbar-width:none;
+    -webkit-mask-image:linear-gradient(to right,#000 85%,transparent);mask-image:linear-gradient(to right,#000 85%,transparent)}
+  .rail-foot::-webkit-scrollbar{display:none}
+  .rail-foot > *,.rail-foot .langsw,.rail-foot .kit-btn{flex:none}
+  .rail-foot .langsw button,.rail-foot .kit-btn{white-space:nowrap;width:auto}
+  .rail-foot .langsw{display:flex;gap:2px}
+  dialog.full{width:calc(100vw - 16px);max-width:calc(100vw - 16px)}
+  dialog{max-width:calc(100vw - 16px)}
+  .cv-grp{flex-wrap:wrap}
+  .cv-add .btn{white-space:nowrap;flex:none}
+  .lay-body{overflow:auto;align-items:flex-start}
+  .lay-body img,#layImg{max-height:55vh}
+  body{overflow-x:hidden}
+}

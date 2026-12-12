@@ -587,7 +587,7 @@ async function priceImgActions(j) {
 }
 const priceOk = (what, credits) => credits == null || credits <= 20 || confirm(tr(`${what} for about ${credits} credits?`));
 $('imgVary').onclick = async () => {
-  const j = S.jobs.find(x => x.id === S.sel); imgActionErr('');
+  const j = allJobs().find(x => x.id === S.sel); imgActionErr('');
   if (!priceOk('Make 4 pictures', S.prices?.vary)) return;
   try { await runImages(varyBody(j)); } catch (x) { imgActionErr(x.message); }
 };
@@ -597,7 +597,7 @@ $('imgUpscale').onclick = async () => {
   try { const n = await post(`/api/jobs/${S.sel}/upscale`, { scale: 2 }); S.sel = n.id; S.shown = ''; libKey = ''; await refresh(); } catch (x) { imgActionErr(x.message); }
 };
 $('imgAnimate').onclick = () => {
-  const j = S.jobs.find(x => x.id === S.sel);
+  const j = allJobs().find(x => x.id === S.sel);
   S.genImg = j.inputs.result_asset;
   $('genImgPreview').innerHTML = `<img src="${esc(S.genImg.url)}" alt="First frame">`; $('genImgPreview').classList.add('has');
   $('genImgLabel').textContent = 'First frame'; $('genImgClear').hidden = false;
@@ -605,7 +605,7 @@ $('imgAnimate').onclick = () => {
   setMode('text_to_video'); genOptions(); window.scrollTo({ top: 0, behavior: 'smooth' });
 };
 $('imgAsRef').onclick = () => {
-  const j = S.jobs.find(x => x.id === S.sel);
+  const j = allJobs().find(x => x.id === S.sel);
   addRefAsset(j.inputs.result_asset); setMode('image_gen'); window.scrollTo({ top: 0, behavior: 'smooth' });
 };
 
@@ -856,9 +856,9 @@ function pickTpl(id) {
     const fs = sec.fields.map(id => byId[id]).filter(Boolean);
     const need = fs.some(f => f.required);
     const head = sec.toggle
-      ? `<label class="switch sec-sw"><input type="checkbox" class="sec-toggle" data-id="${esc(sec.toggle)}" checked><span>Make it</span></label>`
+      ? `<label class="switch sec-sw"><input type="checkbox" class="sec-toggle" data-id="${esc(sec.toggle)}" ${sec.toggle_on === false ? '' : 'checked'}><span>Make it</span></label>`
       : need ? '<span class="sec-req">Required</span>' : '';
-    return `<section class="tsec" data-sec="${esc(sec.id)}">
+    return `<section class="tsec${sec.toggle && sec.toggle_on === false ? ' off' : ''}" data-sec="${esc(sec.id)}">
       <header><span class="sec-n">${i + 1}</span><div><h3>${esc(sec.title)}</h3>${sec.hint ? `<p class="sub">${esc(sec.hint)}</p>` : ''}</div>${head}</header>
       <div class="tgrid">${fs.map(f => `<div class="tcell ${wide(f) ? 'wide' : ''}">${field(f)}</div>`).join('')}</div></section>`;
   }).join('');
@@ -1801,9 +1801,19 @@ const REVIEW = { draft: 'Draft', review: 'In review', approved: 'Approved', reje
 const isAud = j => ['tts', 'music', 'sfx', 'video_sfx'].includes(j.task_type);
 const isVideo = j => j.status === 'succeeded' && !isImg(j) && !isAud(j);
 
+// older work, loaded on request ("Show older work"); the newest come with every refresh
+S.older = []; S.olderDone = false;
+async function loadOlderJobs() {
+  const last = (S.older.length ? S.older : S.jobs).at(-1); if (!last) return;
+  const more = await api(`/api/jobs?limit=60&before=${encodeURIComponent(last.id)}`).catch(() => []);
+  const have = new Set([...S.jobs, ...S.older].map(j => j.id));
+  S.older.push(...more.filter(j => !have.has(j.id)));
+  S.olderDone = more.length < 60; S.libAll = true; libKey = ''; refresh();
+}
+const allJobs = () => { const ids = new Set(S.jobs.map(j => j.id)); return [...S.jobs, ...S.older.filter(j => !ids.has(j.id))]; };
 function filtered() {
   const p = $('fProject').value, st = $('fStatus').value, k = $('fKind').value, star = $('fStar').checked;
-  return S.jobs.filter(j => (!p || (j.project_code || '') === p) && (!st || (j.review_status || 'draft') === st)
+  return allJobs().filter(j => (!p || (j.project_code || '') === p) && (!st || (j.review_status || 'draft') === st)
     && (!k || (k === 'gen' ? ['text_to_video', 'image_to_video'].includes(j.task_type) : k === 'img' ? ['image_gen', 'image_upscale'].includes(j.task_type) : k === 'aud' ? isAud(j) : j.task_type === k)) && (!star || j.starred));
 }
 let libKey = '';
@@ -1811,13 +1821,16 @@ async function refresh() {
   try { S.jobs = await api('/api/jobs'); } catch { return; }
   checkEdit();
   if (!S.sel && S.jobs[0]) S.sel = S.jobs[0].id;
-  const projects = [...new Set(S.jobs.map(j => j.project_code).filter(Boolean))].sort();
+  if (!S.projects || Date.now() - (S.projectsAt || 0) > 30000) {      // every project, not only the newest jobs'
+    S.projectsAt = Date.now(); S.projects = await api('/api/projects').catch(() => S.projects || []);
+  }
+  const projects = [...new Set([...(S.projects || []), ...S.jobs.map(j => j.project_code).filter(Boolean)])].sort();
   const curP = $('fProject').value;
   $('fProject').innerHTML = '<option value="">All projects</option>' + projects.map(p => `<option ${p === curP ? 'selected' : ''}>${esc(p)}</option>`).join('');
   const groups = {}; for (const j of S.jobs) if (j.group_id) groups[j.group_id] = (groups[j.group_id] || 0) + 1;
   // the newest few, the rest on request: all 126 at once made the page 120 phone screens long (2026-12-09)
   const all = filtered(), list = S.libAll ? all : all.slice(0, LIB_SHOWN);
-  const key = JSON.stringify([S.libAll, all.length, list.map(j => [j.id, j.status, Math.round((j.progress || 0) * 20), j.review_status, j.starred, j.id === S.sel])]);
+  const key = JSON.stringify([S.libAll, all.length, S.older.length, S.olderDone, list.map(j => [j.id, j.status, Math.round((j.progress || 0) * 20), j.review_status, j.starred, j.id === S.sel])]);
   if (key !== libKey) {   // rebuild only when something changed, so hover-play isn't interrupted
     libKey = key;
     $('jobs').innerHTML = list.length ? list.map(j => {
@@ -1831,11 +1844,12 @@ async function refresh() {
       const rv = j.review_status && j.review_status !== 'draft' ? `<span class="badge rv-${esc(j.review_status)}">${REVIEW[j.review_status]}</span>` : '';
       const kind = j.inputs.test ? '3 s test' : (KIND[j.task_type] || j.task_type);
       const title = j.params.prompt || j.params.instruction || kind;
-      return `<li data-id="${esc(j.id)}" class="${j.id === S.sel ? 'sel' : ''}">
+      return `<li data-id="${esc(j.id)}" class="${j.id === S.sel ? 'sel' : ''}" tabindex="0" role="button" aria-label="${esc(kind)}, ${esc(label(j.status))}: ${esc(title.slice(0, 80))}">
         <span class="g-media">${media}${pct}<span class="g-badges">${take}${rv}${j.starred ? '<span class="badge star-b">★</span>' : ''}</span></span>
         <span class="g-text"><b class="st-${esc(j.status)}">${esc(kind)}${j.status !== 'succeeded' ? ' · ' + label(j.status) : ''}</b>
         <small title="${esc(title)}">${esc(title)}</small><small>${when(j.created_at)}${j.project_code ? ' · ' + esc(j.project_code) : ''}</small></span></li>`;
     }).join('') + (all.length > LIB_SHOWN ? `<li class="more-row"><button type="button" class="linkbtn lib-toggle">${S.libAll ? 'Show fewer' : `Show all ${all.length}`}</button></li>` : '')
+      + (S.libAll && !S.olderDone && S.jobs.length >= 50 ? `<li class="more-row"><button type="button" class="linkbtn lib-older">Show older work</button></li>` : '')
       : '<li class="none">Nothing here yet.</li>';
   }
   showMonitor();
@@ -1847,14 +1861,28 @@ for (const id of ['fProject', 'fStatus', 'fKind', 'fStar']) $(id).addEventListen
 $('jobs').addEventListener('mouseover', e => { const v = e.target.closest('li')?.querySelector('video'); if (v) v.play().catch(() => {}); });
 $('jobs').addEventListener('mouseout', e => { const v = e.target.closest('li')?.querySelector('video'); if (v && !e.relatedTarget?.closest?.('li')?.contains(v)) v.pause(); });
 const LIB_SHOWN = 12;
+// opening a library item shows it in the monitor and brings the monitor into view: on Templates the monitor was hidden
+// and elsewhere it updated far above the library, so a click seemed to do nothing (2026-12-11)
+async function openLibraryItem(id) {
+  document.body.classList.add('tpl-view');
+  S.sel = id; S.shown = ''; libKey = '';
+  await refresh();
+  const m = document.querySelector('.monitor'), r = m.getBoundingClientRect();
+  if (r.top < 0 || r.top > innerHeight * 0.6) m.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
 $('jobs').addEventListener('click', e => {
   if (e.target.closest('.lib-toggle')) { S.libAll = !S.libAll; libKey = ''; refresh(); return; }
+  if (e.target.closest('.lib-older')) { loadOlderJobs(); return; }
   const li = e.target.closest('li[data-id]'); if (!li) return;
-  S.sel = li.dataset.id; S.shown = ''; libKey = ''; refresh();
+  openLibraryItem(li.dataset.id);
+});
+$('jobs').addEventListener('keydown', e => {          // the library works from the keyboard too
+  const li = e.target.closest('li[data-id]'); if (!li || (e.key !== 'Enter' && e.key !== ' ')) return;
+  e.preventDefault(); openLibraryItem(li.dataset.id);
 });
 
 function showMonitor() {
-  const j = S.jobs.find(x => x.id === S.sel); if (!j) return;
+  const j = allJobs().find(x => x.id === S.sel); if (!j) return;
   const st = $('monStatus');
   st.className = 'status st-' + j.status;
   st.textContent = label(j.status) + (j.status === 'running' ? ` ${Math.round((j.progress || 0) * 100)}%` : '');
@@ -1928,7 +1956,7 @@ $('setStrip').addEventListener('click', e => { const b = e.target.closest('butto
 
 /* review */
 async function saveReview(data) {
-  const j = S.jobs.find(x => x.id === S.sel); if (!j) return;
+  const j = allJobs().find(x => x.id === S.sel); if (!j) return;
   try { Object.assign(j, await api(`/api/jobs/${j.id}/review`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) })); } catch { return; }
   S.shown = ''; libKey = ''; showMonitor(); refresh();
 }
@@ -1948,7 +1976,7 @@ $('actions').addEventListener('click', e => {
   }
 });
 $('contGo').onclick = async () => {
-  const j = S.jobs.find(x => x.id === S.sel); $('contErr').hidden = true;
+  const j = allJobs().find(x => x.id === S.sel); $('contErr').hidden = true;
   const prompt = $('contPrompt').value.trim();
   if (prompt.length < 3) { $('contErr').textContent = 'Say what happens next.'; $('contErr').hidden = false; return; }
   $('contGo').disabled = true;
@@ -1960,7 +1988,7 @@ $('contGo').onclick = async () => {
 };
 const fileLi = f => `<li><a href="${esc(f.url)}" ${f.format === 'provenance' ? 'target="_blank" rel="noopener"' : 'download'}>${f.format === 'provenance' ? 'Provenance (JSON)' : `${esc(f.format)} · ${f.width}×${f.height}`}</a>${f.how ? ` <small class="sub">${esc(f.how)}</small>` : ''}</li>`;
 $('dGo').onclick = async () => {
-  const j = S.jobs.find(x => x.id === S.sel);
+  const j = allJobs().find(x => x.id === S.sel);
   const formats = [...$('fmtChips').querySelectorAll('.chip.on')].map(c => c.dataset.f);
   if (!formats.length) { $('dFiles').innerHTML = '<li class="err">Pick at least one format.</li>'; return; }
   $('dGo').disabled = true; $('dGo').textContent = 'Rendering…'; $('dFiles').innerHTML = '';
@@ -2430,14 +2458,14 @@ $('mmList').addEventListener('click', e => {
   const vid = $('scrOut').querySelector('video'); if (vid) { vid.currentTime = Number(b.dataset.t); vid.pause(); }
 });
 $('mmMark').onclick = () => {
-  const j = S.jobs.find(x => x.id === S.sel); if (!j) return;
+  const j = allJobs().find(x => x.id === S.sel); if (!j) return;
   const url = j.inputs.character_url && !j.inputs.continues ? j.inputs.character_url : (j.inputs.thumb ? `/files/outputs/${j.inputs.thumb}` : null);
   if (!url) return;
   S.boxJob = j.id;
   openBox(null, url, j.inputs.vcheck_box || null, null);
 };
 $('mmClaude').onclick = async () => {
-  const j = S.jobs.find(x => x.id === S.sel); if (!j) return;
+  const j = allJobs().find(x => x.id === S.sel); if (!j) return;
   if (!confirm('Have Claude check the frames for about $0.08?')) return;
   $('mmClaude').disabled = true; $('mmClaude').textContent = 'Checking…';
   try { const nj = await post(`/api/jobs/${j.id}/motion-review`, {}); Object.assign(j, nj); S.shown = ''; showMonitor(); }
@@ -2732,7 +2760,7 @@ function shapeLinks(shapes, inline) {
 
 /* ---------- finish any video: voice, captions, languages, shapes ---------- */
 let finTimer, finFitT;
-$('finOpen').onclick = () => { const j = S.jobs.find(x => x.id === S.sel); if (j) openFinish(j.id); };
+$('finOpen').onclick = () => { const j = allJobs().find(x => x.id === S.sel); if (j) openFinish(j.id); };
 async function openFinish(jid) {
   S.fin = await api(`/api/jobs/${jid}/finish`);
   $('finErr').hidden = true; $('finVid').src = S.fin.url || '';

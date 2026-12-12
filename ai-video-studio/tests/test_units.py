@@ -1881,3 +1881,154 @@ def test_a_clip_whose_motion_check_never_ran_is_not_shown_as_passed():
     body = js[js.index("function sbClip("):js.index("function sbClip(") + 900]
     assert "'Not checked'" in body
     assert not re.search(r":\s*\['pass',\s*'[^']*'\];", body)          # the pass is no longer the catch-all
+
+
+def test_a_shot_written_in_korean_gets_the_same_guards_as_in_english():
+    """A shot written in Korean skipped every learnt guard: shot-size framing, risky wording, hand physics, the model
+    choice for hands and the open/closed reference photos (2026-12-11)."""
+    import app.main  # noqa: F401
+    from app import direction, router
+    from app.recipes import film
+    pairs = [("A hand presses the latch then drops the key", "손이 걸쇠를 누른 뒤 열쇠를 떨어뜨린다"),
+             ("Macro detail: extreme close-up of the gold rim", "매크로 디테일: 금색 테두리 클로즈업"),
+             ("Wide shot of the open box on a table, window light", "창문 빛이 드는 테이블 위 열린 상자 와이드 샷"),
+             ("A hand closes the lid and fastens the latch", "손이 뚜껑을 닫고 걸쇠를 잠근다")]
+    for en, ko in pairs:
+        assert len(film.shot_warnings(ko)) == len(film.shot_warnings(en)), ko
+        assert direction.shot_size(ko) == direction.shot_size(en), ko
+        assert film.shot_state(ko) == film.shot_state(en), ko
+        assert router.read_need(ko).hands == router.read_need(en).hands, ko
+    # only for matching: words like "열 방울" (ten drops) or "상자 뒤" (behind the box) add nothing
+    assert direction.en_hints("매일 아침, 열 방울") == "매일 아침, 열 방울"
+    assert film.shot_warnings("상자 뒤에 놓인 머그") == []
+    assert direction.en_hints("A hand on the lid") == "A hand on the lid"
+
+
+def test_scripts_and_json_are_compressed_but_media_is_not(client, tmp_path):
+    """About 800 KB of scripts and styles went uncompressed on every first load (2026-12-11). Text is compressed;
+    pictures and videos are not, so their range requests keep working."""
+    r = client.get("/static/app.js", headers={"Accept-Encoding": "gzip"})
+    assert r.status_code == 200 and r.headers.get("content-encoding") == "gzip"
+    r = client.get("/api/jobs", headers={"Accept-Encoding": "gzip"})
+    assert r.headers.get("content-encoding") in ("gzip", None)          # small replies may stay plain
+    from PIL import Image
+    import io as _io
+    b = _io.BytesIO(); Image.new("RGB", (400, 400), (10, 120, 120)).save(b, "PNG")
+    a = client.post("/api/assets", files={"file": ("p.png", b.getvalue(), "image/png")}).json()
+    r = client.get(a["url"], headers={"Accept-Encoding": "gzip", "Range": "bytes=0-99"})
+    assert r.headers.get("content-encoding") is None and r.status_code in (200, 206)
+
+
+def test_headline_lines_sit_on_evenly_spaced_baselines():
+    """Ad headline lines were placed by the top of their own letters: a line without tall letters ("every") rode up
+    into the one above (2026-12-11). Lines now sit on evenly spaced baselines."""
+    import numpy as np
+    from PIL import Image
+    from app import listing, social
+    st = listing.Style({}, None, {})
+    st.start("Ten ace mom")
+    hf = st.font("serif", 80)
+    f = dict(hf=hf, hl=["Ten", "ace", "mom"], sf=st.font("light", 30), sl=[], cf=st.font("text", 30),
+             of=st.font("num", 26), pill_h=60, inline_offer=False)
+    c = Image.new("RGB", (1080, 1080), (255, 255, 255))
+    social._draw_words(c, st, f, 60, 100, 900, "left", (0, 0, 0), (255, 255, 255), (255, 255, 255), "", "", "feed_1x1")
+    ink = (np.asarray(c.convert("L")) < 128).any(1)
+    rows = np.where(ink)[0]
+    groups = np.split(rows, np.where(np.diff(rows) > 3)[0] + 1)
+    bottoms = [g.max() for g in groups[:3]]                             # no descenders: the ink ends on the baseline
+    gaps = np.diff(bottoms)
+    assert len(groups) >= 3 and abs(int(gaps[0]) - int(gaps[1])) <= 2, bottoms
+
+
+def test_captions_move_clear_of_the_product_while_it_is_low_in_the_frame(tmp_path):
+    """In the finished film the burned-in caption sat across the bottom of the mug (2026-12-11). Each caption is
+    placed clear of where the product is while it shows: above it when the product is low, as usual otherwise."""
+    from app import voice
+    cs = [(0.0, 1.5, "A slower morning."), (1.5, 3.0, "Gold only on the rim.")]
+    path = [(0.2, [0.3, 0.55, 0.7, 0.95]), (1.0, [0.3, 0.56, 0.7, 0.95]),     # low in the frame
+            (2.0, [0.3, 0.10, 0.7, 0.40]), (2.8, [0.3, 0.12, 0.7, 0.42])]     # high in the frame
+    spans = voice.product_spans(cs, path)
+    assert spans[0] == (0.55, 0.95) and spans[1] == (0.10, 0.42)
+    ass = tmp_path / "c.ass"
+    voice.caption_filter(cs, ass, (720, 1280), None, avoid=spans)
+    ev = [l for l in ass.read_text().splitlines() if l.startswith("Dialogue:")]
+    assert "{\\an8}" in ev[0] and int(ev[0].split(",")[7]) > 0          # moved above the product
+    assert "{\\an" not in ev[1] and ev[1].split(",")[7] == "0"           # the usual place, below
+    import pathlib
+    src = (pathlib.Path(__file__).resolve().parents[1] / "app" / "recipes" / "finish.py").read_text()
+    assert "voice.product_spans(cs, path)" in src and "avoid=avoid" in src
+
+
+def test_a_korean_product_name_gets_the_same_picture_rules_as_in_english():
+    """"무광 청록 세라믹 머그, 얇은 골드 림" gave no rules, while the English name gave "matte" and "gold only on the
+    rim", the guards from two paid experiments (2026-12-11). Korean names are read word for word into English, and
+    the English words count as the person's own, so the prompt gate doesn't refuse them as uninvited objects."""
+    import app.main  # noqa: F401
+    from app import lessons, products, promptlint
+    from app.recipes import core
+    ko, en = "무광 청록 세라믹 머그, 얇은 골드 림", "a matte teal ceramic mug with a thin gold rim"
+    def rules(n):
+        t = products.from_name(n)
+        return t[t.index("): ") + 3:] if "): " in t else t.split(": ", 1)[1]
+    assert rules(ko) == rules(en)
+    assert "matte" in products.from_name(ko) and "Gold only on the rim" in products.from_name(ko)
+    assert "Silver only on the cap" in products.from_name("브러시드 실버 캡의 앰버 유리 세럼 병")
+    assert products.english_name("Slow mornings mug") == "Slow mornings mug"
+    f = {"product_name": ko}
+    prompt = "Medium shot of the product on a stone counter. " + products.from_name(ko)
+    assert promptlint.strays(prompt, core._own_text(f)) == []
+    assert "matte" in lessons.about(ko) and "rim" in lessons.about(ko)
+
+
+def test_a_safety_claim_the_product_cant_back_is_caught_and_the_sample_no_longer_makes_one():
+    """The listing template's own sample called a gold-rimmed mug microwave safe, no check caught it, and the key box's
+    inside view (shielding layers) was drawn for every product (2026-12-11)."""
+    from app import products
+    from app.recipes import amazon, registry
+    gold = "a matte teal ceramic mug with a thin gold rim"
+    hits = products.care_checks(["Microwave safe, dishwasher safe."], gold, None)
+    assert hits and hits[0]["level"] == "warn" and "spark" in hits[0]["text"]
+    assert products.care_checks(["전자레인지 사용 가능"], "무광 청록 머그, 얇은 골드 림", None)
+    assert products.care_checks(["Microwave safe."], "a plain white porcelain mug", None) == []
+    assert products.care_checks(["BPA-free bottle"], "a glass bottle", None)[0]["level"] == "check"
+    assert products.care_checks(["BPA-free bottle"], "a glass bottle", {"facts": ["BPA-free (test report 2026)"]}) == []
+    src = __import__("pathlib").Path(registry.__file__).read_text()
+    assert "Microwave safe" not in src and '"toggle_on": False' in src
+    f = {"product_name": gold, "features": "A: b"}
+    assert amazon._checks(["Microwave safe."], f)
+
+
+def test_a_macro_detail_shot_is_cropped_where_the_detail_is():
+    """The square version of a "Macro detail" shot cropped around the product's middle and dropped the mug's gold rim,
+    leaving a plain teal frame (2026-12-11). The crop goes where the detail is; when no crop keeps most of it, the
+    whole picture is shown."""
+    import numpy as np
+    from app import reframe
+    noise = np.random.default_rng(0).normal(0, 2, (1280, 720, 3))
+    def frame(*bands):
+        f = np.zeros((1280, 720, 3)); f[:] = (118, 120, 20)                       # teal
+        for y0, y1 in bands:
+            f[y0:y1] = (70, 160, 200)                                              # a gold band
+        return np.clip(f + noise, 0, 255).astype(np.uint8)
+    cx, cy, kept = reframe.detail_window([frame((90, 150))], 720, 720)
+    assert cy - 360 <= 90 and cy + 360 >= 150 and kept > 0.9                       # the rim is in the square
+    assert reframe.detail_window([frame()], 720, 720)[2] < reframe.DETAIL_KEEP      # nothing to keep: shown whole
+    assert reframe.detail_window([frame((90, 150), (1100, 1160))], 720, 720)[2] < reframe.DETAIL_KEEP
+    import pathlib
+    src = (pathlib.Path(__file__).resolve().parents[1] / "app" / "reframe.py").read_text()
+    assert "detail_window(frames" in src[src.index("def _render_shots"):]
+
+
+def test_offline_partial_fix_always_changes_the_painted_part(tmp_path):
+    """The offline partial fix drew a whole new random studio scene, so the painted corner could come back the same
+    cream wall: the fix looked like it did nothing, and the partial-fix test passed or failed by luck (2026-12-12).
+    It now tints the photo toward the colour asked for and hatches it, even when the photo is that colour already."""
+    from app.providers import mock
+    for name, colour in (("cream", (232, 224, 210)), ("blue", mock.DEMO_COLOURS["blue"]), ("black", (30, 30, 34))):
+        src = tmp_path / f"{name}.png"
+        Image.new("RGB", (300, 200), colour).save(src)
+        job = {"id": f"e_{name}", "task_type": "photo_edit", "params": {"instruction": "make this corner blue"},
+               "inputs": {"image": str(src), "mask": {"path": "m.png"}}}
+        out = np.asarray(Image.open(mock.MockProvider()._make(job)).convert("RGB")).astype(int)
+        assert out.shape == (200, 300, 3)                                    # same frame as the photo
+        assert np.abs(out - np.array(colour)).mean() > 20, name               # visibly changed everywhere it lands

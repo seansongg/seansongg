@@ -117,6 +117,22 @@ def pronounce(text: str, lines: str | None) -> str:
     return text
 
 
+def script_cues(text: str, start: float, dur: float) -> list[tuple[float, float, str]]:
+    """Captions from a pasted script over [start, start + dur]: every line break starts a new caption, and long lines
+    are split by length and sentence ends (Korean ad copy without full stops became one caption for the whole video,
+    2026-12-11). Time is shared by length."""
+    paras = [p.strip() for p in re.split(r"\n+", text or "") if p.strip()]
+    if not paras or dur <= 0:
+        return []
+    total = sum(len(p) + 4 for p in paras)
+    out, at = [], start
+    for p in paras:
+        d = dur * (len(p) + 4) / total
+        out += cues(p, at, d)
+        at += d
+    return out
+
+
 def cues(text: str, start: float, dur: float, max_chars: int | None = None, lang: str | None = None) -> list[tuple[float, float, str]]:
     """Two-line caption cues timed across [start, start + dur] by length."""
     lang = lang or lang_of(text)
@@ -179,11 +195,11 @@ def ass_text(t: str) -> str:
 
 def burn(video: Path, cs: list, out: Path, size: tuple[int, int], font: Path | None, ink: str = "#ffffff",
          box: str = "#000000", safe: tuple[float, float, float] | None = None, style: str = "clean",
-         place: str = "bottom") -> bool:
+         place: str = "bottom", avoid=None) -> bool:
     """Burn captions in with the brand font, above the bottom 20% where apps put their own bar. safe: (bottom, left,
     right) shares of the frame the captions keep clear of (TikTok's buttons on the right, its caption at the bottom).
     False when this ffmpeg can't draw subtitles (the SRT is still made)."""
-    vf = caption_filter(cs, out.with_suffix(".ass"), size, font, ink, box, safe, style=style, place=place)
+    vf = caption_filter(cs, out.with_suffix(".ass"), size, font, ink, box, safe, style=style, place=place, avoid=avoid)
     try:
         subprocess.run(FF + ["-i", str(video), "-vf", vf, "-c:a", "copy", "-movflags", "+faststart", str(out)],
                        check=True, capture_output=True, timeout=900)
@@ -224,17 +240,34 @@ def caption_filter(cs: list, ass: Path, size: tuple[int, int], font: Path | None
         align = 5
     elif place == "top":                         # under the top edge, clear of the apps' status bar
         align, margin = 8, round(h * (0.12 if h > w else 0.06))
-    if avoid and place == "bottom":
-        # avoid: the face's top and bottom as shares of the frame. Captions over it sat across a speaker's mouth
-        # (2026-12-10): below the chin when there is room above the apps' bottom band, else above the head
+    def placed(av):
+        """(alignment, vertical margin) clear of av = (top, bottom) as shares of the frame: below it when there is
+        room above the apps' bottom band, else above it. A face's box ends above the chin; captions sat on it."""
+        al, mg = align, margin
+        if not av or place != "bottom":
+            return al, mg
         block, pad, floor = fs * 2.6 / h, 0.02, 1 - (safe[0] if safe else 0.08)
-        top, bottom = avoid
-        bottom += (bottom - top) * 0.15             # the detector's box ends above the chin: captions sat on it
-        if not (floor - block > bottom + pad or floor < top - pad):        # the usual place overlaps the face
+        top, bottom = av
+        bottom += (bottom - top) * 0.15
+        if not (floor - block > bottom + pad or floor < top - pad):        # the usual place overlaps it
             if bottom + pad + block <= floor:
-                margin = round(h * (1 - (bottom + pad + block)))
+                mg = round(h * (1 - (bottom + pad + block)))
             elif top - pad - block >= 0.1:
-                align, margin = 8, round(h * (top - pad - block))
+                al, mg = 8, round(h * (top - pad - block))
+        return al, mg
+    # avoid: one (top, bottom) for the whole clip (a speaker's face, 2026-12-10), or one per caption (where the
+    # product is while that caption shows: captions sat across the mug in the finished film, 2026-12-11)
+    per = avoid if isinstance(avoid, list) else None
+    if avoid and not per:
+        align, margin = placed(avoid)
+
+    def event(a, b, t, i):
+        """One caption line; with a place per caption, its own alignment and margin when they differ from the style's."""
+        if not per or i >= len(per):
+            return line(a, b, t)
+        al, mg = placed(per[i])
+        tag = "{\\an%d}" % al if al != align else ""
+        return f"Dialogue: 0,{_ts(a, '.')[1:-1]},{_ts(b, '.')[1:-1]},{name},,0,0,{mg if mg != margin else 0},,{tag}{t}"
     if by_word:
         events = []
         for a, b, words in cs:
@@ -246,7 +279,8 @@ def caption_filter(cs: list, ass: Path, size: tuple[int, int], font: Path | None
                 events.append(line(start, max(end, start + 0.05), text))
         events = "\n".join(events)
     else:
-        events = "\n".join(line(a, b, clean(t if isinstance(t, str) else " ".join(x for _, _, x in t))) for a, b, t in cs)
+        events = "\n".join(event(a, b, clean(t if isinstance(t, str) else " ".join(x for _, _, x in t)), i)
+                           for i, (a, b, t) in enumerate(cs))
     ass.write_text(f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {w}
@@ -383,7 +417,7 @@ def translate(text: str, langs: list[str], seconds: float, keep: list[str] | Non
               + (f" ({', '.join(keep)})" if keep else "")
               + ". Do not add claims, numbers or promises that are not in the original. Original:\n" + text)
     from . import egress
-    client = egress.claude("voiceover translation", chars=len(text))
+    client = egress.claude("voiceover translation", chars=len(text), usd=USD_PER_TRANSLATE)
     try:
         resp = client.beta.messages.create(
             model=review.MODEL, max_tokens=4000,
@@ -471,3 +505,17 @@ def tone(src: Path, out: Path, name: str) -> Path:
     if name not in TUNE_PRESETS:
         raise ValueError(f"Unknown voice tone: {name}.")
     return tune(src, out, {"preset": name})
+
+
+def product_spans(cs: list, path: list | None) -> list | None:
+    """For each caption, the product's top and bottom (shares of the frame) while it shows, from the film's product
+    path [(t, [x0, y0, x1, y1], ...)], so it can be placed clear of it. None without a path."""
+    if not path:
+        return None
+    out = []
+    for a, b, *_ in cs:
+        boxes = [p[1] for p in path if a - 0.25 <= p[0] <= b + 0.25]
+        if not boxes:                              # the nearest point when none falls inside
+            boxes = [min(path, key=lambda p: min(abs(p[0] - a), abs(p[0] - b)))[1]]
+        out.append((min(x[1] for x in boxes), max(x[3] for x in boxes)))
+    return out

@@ -73,10 +73,10 @@ def _video_prompt(sh: dict, f: dict) -> str:
     about the parts the shot names (the latch's two halves were never sent to the video model, 2026-12-08)."""
     name = direction.bare(f["product_name"])
     card = products.get(f.get("product_card"))
-    said = sh["text"].lower()
+    said = direction.en_hints(sh["text"]).lower()
     facts = [x.rstrip(".") for x in (card or {}).get("facts") or [] if any(p in said and p in x.lower() for p in CARD_PARTS)]
     bits = [f"{sh['text']} The {name}.", CAMERA[sh["camera"]], HOLD_STILL]
-    if HAND_ACTION.search(sh["text"]):
+    if HAND_ACTION.search(direction.en_hints(sh["text"])):
         bits.append(VIDEO_PHYSICS)
     # within the video model's limit: longer card facts made the prompt 1000+ characters and every clip of a
     # storyboard was refused (2026-12-09). The facts go last first, the action, camera and shape rules never
@@ -100,6 +100,7 @@ CLOSED_RX = re.compile(r"\b(closed|shut|fasten\w*|latch\w*|locks?|locked|clasp\w
 
 def shot_state(text: str) -> str | None:
     """'open', 'closed' or None, from what the shot says happens."""
+    text = direction.en_hints(text)
     o, c = bool(OPEN_RX.search(text)), bool(CLOSED_RX.search(text))
     if o and not re.search(r"\b(closed|shut)\b", text, re.I):
         return "open"
@@ -144,7 +145,8 @@ def _place(i: int, f: dict) -> str | None:
 
 def shot_warnings(text: str) -> list[str]:
     """Wording that makes still pictures go wrong, learnt from real failures."""
-    return [why for rx, why in SHOT_RULES if re.search(rx, text, re.I)]
+    t = direction.en_hints(text)
+    return [why for rx, why in SHOT_RULES if re.search(rx, t, re.I)]
 
 
 def parse_shots(text: str) -> list[dict]:

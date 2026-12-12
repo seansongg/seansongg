@@ -186,6 +186,38 @@ def act(run: dict, action: str, who: str, role: str, note: str = "", via: str = 
     return view(run)
 
 
+DONE_WORDS = {"submit": "sent it to the art director", "ad_approve": "passed it to the client",
+              "client_approve": "approved it (client link)", "client_recorded": "recorded the client's approval",
+              "request_changes": "asked for changes", "reopen": "reopened it"}
+
+
+def record_text(run: dict, v: dict | None = None) -> str:
+    """The sign-off record that goes into a download: stage, who decided what and when (and how a client approval
+    arrived), the comments and whether they were answered, and which file each approved slot was."""
+    v = v or view(run)
+    t = lambda x: time.strftime("%Y-%m-%d %H:%M", time.localtime(x))
+    out = [f"Sign-off record · {run.get('recipe', '')} · {run['id']}", f"Project: {run.get('project_code') or '-'}",
+           f"Stage: {v['label']}" + ("" if v["stage"] == "approved" else " (NOT APPROVED: draft files)")]
+    ap = v.get("approved")
+    if ap and v["stage"] == "approved":
+        out.append(f"Approved {t(ap['t'])} by {ap['by']}" + (" (recorded in the studio, not through the client's link)"
+                                                           if ap.get("recorded") else " (through the client's link)"))
+        out.append("Approved files: " + ", ".join(f"{k} = {x}" for k, x in sorted((ap.get("outputs") or {}).items())))
+    out.append("")
+    out.append("History:")
+    for h in v.get("history") or []:
+        out.append(f"- {t(h['t'])} · {h['who']} ({h['role']}): {DONE_WORDS.get(h['action'], h['action'])}"
+                   + (f" · \"{h['note']}\"" if h.get("note") else "") + (f" · via {h['via']}" if h.get("via") else ""))
+    out.append("")
+    out.append("Comments:")
+    for c in v.get("comments") or []:
+        out.append(f"- [{'resolved' if c.get('resolved') else 'OPEN'}] {c['who']} ({c['role']})"
+                   + (f" on {c['slot']}" if c.get("slot") else "") + f": {c['text']}")
+    if not v.get("comments"):
+        out.append("- none")
+    return "\n".join(out) + "\n"
+
+
 def view_stage(a: dict, run: dict) -> str:
     """Back to the maker when what is handed over changed after it was approved, or while it is with a reviewer:
     a picture swapped during the art director's or the client's review was approved without anyone having seen it

@@ -221,7 +221,8 @@ def _scene_refs(f: dict, key: str | None = None) -> list[dict]:
 
 
 def _checks(texts: list[str], f: dict) -> list[dict]:
-    return listing.text_checks(texts) + products.fact_checks(texts, products.get(f.get("product_card")))
+    card = products.get(f.get("product_card"))
+    return listing.text_checks(texts) + products.fact_checks(texts, card) + products.care_checks(texts, f.get("product_name"), card)
 
 
 def _slot_texts(slot: str, f: dict) -> list[str]:
@@ -314,8 +315,11 @@ async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
     brand, logo = ctx.act["brand"](f.get("brand_kit"))
     st = _style(brand, logo)
     on = lambda k: f.get(k, True) is not False
+    # the inside view drew a key box's shielding layers for any product (grey slabs for a mug): only when it is turned
+    # on, or its layers were written (2026-12-11)
+    layers_on = f.get("make_layers") is True or (f.get("make_layers") is None and bool(_features(f.get("layers"))))
     want = ["main"] + [k for k, t in (("benefits", "make_benefits"), ("layers", "make_layers"), ("lifestyle", "make_lifestyle"),
-                                      ("steps", "make_steps"), ("size", "make_size")) if on(t)]
+                                      ("steps", "make_steps"), ("size", "make_size")) if (layers_on if k == "layers" else on(t))]
     caps = _lines(f.get("steps"))[:3] if "steps" in want else []
 
     s = ctx.step("Check the wording")

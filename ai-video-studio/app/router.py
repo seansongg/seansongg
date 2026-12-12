@@ -18,7 +18,7 @@ camera move, the studio's own numbers outweigh them.
 import re
 from dataclasses import dataclass, field
 
-from . import motion_stats
+from . import direction, motion_stats
 
 # Rough starting assumptions (0-1, higher is better) until the studio's own clips say otherwise. "physics":
 # hands and objects behaving; "steady": camera moves without cuts or melting. Gen-4.5's come from our own
@@ -63,7 +63,7 @@ def read_need(text: str, camera: str | None = None, seconds: int = 5, ratio: str
     m = SOUND.search(text or "")
     return Need(task="image_to_video" if image else "text_to_video", seconds=int(seconds), ratio=ratio,
                 camera=motion_stats.PRESET.get(camera or "", camera or "") or motion_stats.camera_of({"prompt": text}),
-                hands=bool(HANDS.search(text or "")), sound=bool(m) if sound is None else bool(sound),
+                hands=bool(HANDS.search(direction.en_hints(text or ""))), sound=bool(m) if sound is None else bool(sound),
                 hd=hd or ratio in ("1080:1920", "1920:1080"),
                 priority=priority if priority in PRIORITIES else "balanced",
                 why_sound=m.group(0) if (m and sound is None) else "")

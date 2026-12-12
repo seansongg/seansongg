@@ -187,13 +187,43 @@ def attach(path) -> None:
 
 
 
-def claude(purpose: str, files: list | None = None, chars: int = 0):
-    """An Anthropic client for one request, logged; Blocked when the rules have Claude off or a face may not leave."""
+def _where() -> tuple[str, str]:
+    """(project, person) of the work being done now: the job's, else the template run's, else the signed-in person."""
+    ctx = _ctx.get() or {}
+    project, who = ctx.get("project") or "", ctx.get("who") or current_user()
+    if not project:
+        try:
+            from .recipes import core
+            rid = core.RUN.get()
+            if rid:
+                project = core.get_run(rid).get("project_code") or ""
+        except Exception:  # noqa: BLE001 - outside a run
+            pass
+    return project, who
+
+
+def claude(purpose: str, files: list | None = None, chars: int = 0, usd: float | None = None):
+    """An Anthropic client for one request, logged; Blocked when the rules have Claude off or a face may not leave.
+    usd: the call's estimated price. It is checked against the budgets first and recorded as spending: Claude checks
+    (picture check about $0.08, set check $0.12, finding the product $0.02) never reached Spend or the budgets
+    (2026-12-11)."""
     import os
     import anthropic
     if not claude_allowed():
         record("claude", purpose, blocked=True, note="Claude is off in the studio's rules.")
         raise Blocked("Claude is turned off in the studio's rules.")
+    if usd:
+        from . import budget, store
+        project, who = _where()
+        try:
+            budget.check(usd, project, who)
+        except budget.OverBudget as e:
+            record("claude", purpose, blocked=True, note=str(e)[:200])
+            raise Blocked(str(e)) from None
+        import uuid
+        store.add_usage({"id": "claude_" + uuid.uuid4().hex[:10], "provider": "claude", "model": "claude",
+                         "task_type": purpose[:40], "project_code": project or None, "user_name": who or None,
+                         "est_seconds": 0}, 0, usd, "succeeded")
     queued = _pending.get() or []
     _pending.set(None)
     described = [check_file(Path(f), "claude") for f in list(files or []) + queued]

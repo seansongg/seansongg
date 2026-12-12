@@ -8,6 +8,22 @@ const TL = { list: [], doc: null, rev: 0, id: null, name: '', sel: null, bin: 'v
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const err = m => { $('tlErr').textContent = m || ''; $('tlErr').hidden = !m; };
 
+function scriptBox() {
+  return new Promise(res => {
+    const d = document.createElement('dialog');
+    d.className = 'tl-script';
+    d.innerHTML = `<h3>${esc(t('Captions from a script'))}</h3><p class="sub">${esc(t('Each line becomes a caption; long lines are split. Spread over the whole video.'))}</p>
+      <textarea rows="8" style="width:100%" aria-label="${esc(t('Script'))}"></textarea>
+      <div class="m3-row"><button type="button" class="btn" data-ok>${esc(t('Make captions'))}</button><button type="button" class="btn ghost" data-no>${esc(t('Cancel'))}</button></div>`;
+    document.body.appendChild(d);
+    const done = v => { d.close(); d.remove(); res(v); };
+    d.querySelector('[data-ok]').onclick = () => done(d.querySelector('textarea').value.trim());
+    d.querySelector('[data-no]').onclick = () => done('');
+    d.addEventListener('cancel', () => done(''));
+    d.showModal(); d.querySelector('textarea').focus();
+  });
+}
+
 // another screen asked to put a clip on the open edit (canvas: "Add to timeline")
 window.tlAdd = async (source, label, secs) => {
   let id = null; try { id = localStorage.getItem('studio-timeline'); } catch {}
@@ -265,13 +281,13 @@ $('tlAddCap').onclick = () => {
   TL.sel = { type: 'cap', i: TL.doc.captions.findIndex(c => c.start === Number(TL.T.toFixed(2))) }; draw(); changed();
 };
 // a script spread over the edit: each sentence on screen for as long as it takes to read
-$('tlCapScript').onclick = () => {
-  const text = prompt(t('Paste the script: each sentence becomes a caption, spread over the video.')); if (!text || !TL.doc) return;
-  snap(); const lines = text.split(/(?<=[.!?。？！])\s+|\n+/).map(s => s.trim()).filter(Boolean); if (!lines.length) return;
-  const tot = Math.max(1, total() - 0.4), w = lines.map(l => l.length + 4), sum = w.reduce((a, b) => a + b, 0);
-  let at = 0.2;
-  TL.doc.captions = lines.map((l, i) => { const d = tot * w[i] / sum, c = { start: Number(at.toFixed(2)), end: Number((at + d - 0.05).toFixed(2)), text: l.slice(0, 200) }; at += d; return c; });
-  TL.sel = null; draw(); changed();
+$('tlCapScript').onclick = async () => {
+  // a multi-line box (a one-line prompt lost the line breaks), split the way the film finish does it: line breaks
+  // and sentence ends, long lines by length (Korean copy without full stops became one caption, 2026-12-11)
+  const text = await scriptBox(); if (!text || !TL.doc) return;
+  let caps; try { caps = await post('/api/timeline-captions', { text, start: 0.2, seconds: Math.max(1, total() - 0.4) }); } catch (x) { err(x.message); return; }
+  if (!caps.length) return;
+  snap(); TL.doc.captions = caps; TL.sel = null; draw(); changed();
 };
 $('tlFormat').onchange = () => { snap(); TL.doc.format = $('tlFormat').value; changed(); };
 $('tlXf').onchange = () => { snap(); TL.doc.crossfade = Number($('tlXf').value); looks(); draw(); changed(); };

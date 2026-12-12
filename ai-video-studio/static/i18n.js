@@ -900,6 +900,9 @@
     'Record the client\'s approval': '클라이언트 승인 기록',
     'recorded the client\'s approval': '클라이언트 승인을 기록함',
     'Pass it on anyway?': '그래도 넘길까요?',
+    'Show older work': '이전 작업 더 보기',
+    'Each line becomes a caption; long lines are split. Spread over the whole video.': '줄마다 자막이 되고, 긴 줄은 나뉘어요. 영상 전체에 나눠 배치됩니다.',
+    'Make captions': '자막 만들기',
     '+7 if it fails the check': '검수에서 떨어지면 +7',
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',

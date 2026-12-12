@@ -132,9 +132,12 @@ NEEDS = {
 
 
 def about(name: str | None, card: dict | None = None) -> str:
-    """The words that say what a product is made of and how it works: its name, the card's name, facts and parts."""
+    """The words that say what a product is made of and how it works: its name (and, for a Korean name, its English
+    words: the built-in lessons and rules read English), the card's name, facts and parts."""
+    from . import products
     card = card or {}
-    return " ".join([name or "", card.get("name") or "", *(card.get("facts") or []),
+    en = products.english_name(name)
+    return " ".join([name or "", en if en != (name or "").strip() else "", card.get("name") or "", *(card.get("facts") or []),
                      *[p.get("part") or "" for p in card.get("photos") or []]]).lower()
 
 

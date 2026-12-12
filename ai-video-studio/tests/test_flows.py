@@ -34,7 +34,7 @@ def test_listing_kit_runs_edits_and_zips(client, photos):
     r = client.post(f"/api/runs/{run['id']}/slots/steps", json={"changes": {"steps_headline": "Test it now."}})
     assert r.status_code == 200
     z = client.get(f"/api/runs/{run['id']}/zip")
-    assert z.status_code == 200 and len(zipfile.ZipFile(io.BytesIO(z.content)).namelist()) == len(slots)
+    assert z.status_code == 200 and len([n for n in zipfile.ZipFile(io.BytesIO(z.content)).namelist() if n != "sign-off.txt"]) == len(slots)
 
 
 def test_new_pictures_wait_to_be_picked_and_undo_brings_back_the_old_one(client, photos):
@@ -148,7 +148,7 @@ def test_social_set_review_words_versions_and_background(client, photos):
     r = client.post(f"/api/runs/{rid}/social", json={"version": "a", "scene": ""}).json()
     assert r["fields"]["_scene"] is None
     z = client.get(f"/api/runs/{rid}/zip")
-    assert len(zipfile.ZipFile(io.BytesIO(z.content)).namelist()) == 6
+    assert len([n for n in zipfile.ZipFile(io.BytesIO(z.content)).namelist() if n != "sign-off.txt"]) == 6
 
 
 def test_overlapping_edits_to_one_ad_set_do_not_undo_each_other(client, photos):
@@ -189,7 +189,7 @@ def test_aplus_blocks_rejected_claims_and_ships_images_with_a_copy_sheet(client,
     assert "Best-selling" in texts and "Free shipping" in texts and "www." in texts and "limit is 100" in texts
     assert "same picture appears in feature 1, feature 2, feature 3, highlights" in texts
     assert run["error"]                                            # a run Amazon would reject says so
-    z = zipfile.ZipFile(io.BytesIO(client.get(f"/api/runs/{run['id']}/zip").content)).namelist()
+    z = [n for n in zipfile.ZipFile(io.BytesIO(client.get(f"/api/runs/{run['id']}/zip").content)).namelist() if n != "sign-off.txt"]
     assert z[0] == "01_header.jpg" and z[-1].endswith("_copy.txt") and len(z) == 6
     assert any(o.get("preview") for o in run["outputs"])          # page preview is made, but not put in the upload ZIP
     header = next(o for o in run["outputs"] if o.get("slot") == "header")
@@ -3663,3 +3663,130 @@ def _png_bytes(im):
     b = io.BytesIO()
     im.save(b, "PNG")
     return b.getvalue()
+
+
+def test_older_work_can_be_paged_into_the_library_and_every_project_is_listed(client):
+    """The library, the canvas picker and the 3D background picker saw only the newest 50 jobs: older work and its
+    projects vanished (2026-12-11). Older jobs come page by page, and the project filter lists every code."""
+    from app import store
+    made = [store.create_job(task_type="image_gen", provider="mock", model="x", params={"prompt": f"p{i}"}, inputs={},
+                             est_seconds=0, est_credits=0, est_usd=0, project_code=("OLDPROJ" if i == 0 else None))["id"]
+            for i in range(60)]
+    newest = client.get("/api/jobs").json()
+    assert len(newest) == 50 and made[0] not in {j["id"] for j in newest}
+    older = client.get(f"/api/jobs?limit=60&before={newest[-1]['id']}").json()
+    ids = [j["id"] for j in newest + older]
+    assert made[0] in ids and len(ids) == len(set(ids))                      # nothing twice, nothing skipped
+    assert "OLDPROJ" in client.get("/api/projects").json()
+    import pathlib
+    js = (pathlib.Path(__file__).resolve().parents[1] / "static" / "app.js").read_text()
+    assert "openLibraryItem(" in js and 'tabindex="0" role="button"' in js and "lib-older" in js
+
+
+def test_the_download_carries_the_sign_off_record_and_says_draft_until_approved(client, photos):
+    """The ZIP was the same at any stage and carried no record of who approved what (2026-12-11). A set not yet
+    approved downloads as DRAFT, and every download holds sign-off.txt with the history and comments."""
+    run = _social(client, photos, scene_photo=photos["scene"]["id"])
+    rid = run["id"]
+    z = client.get(f"/api/runs/{rid}/zip")
+    assert "DRAFT_" in z.headers["content-disposition"]
+    zf = zipfile.ZipFile(io.BytesIO(z.content))
+    rec = zf.read("sign-off.txt").decode()
+    assert "NOT APPROVED" in rec and "Comments:" in rec
+    tok = client.get(f"/api/runs/{rid}/approval").json()["approval"]["token"]
+    step = lambda a, r: client.post(f"/api/runs/{rid}/approval", json={"action": a, "who": "Kim", "role": r})
+    step("submit", "maker"); step("ad_approve", "ad")
+    client.post(f"/api/review/{tok}", json={"action": "client_approve", "who": "Client Park"})
+    client.cookies.clear()
+    z = client.get(f"/api/runs/{rid}/zip")
+    assert "DRAFT_" not in z.headers["content-disposition"]
+    rec = zipfile.ZipFile(io.BytesIO(z.content)).read("sign-off.txt").decode()
+    assert "Approved" in rec and "Client Park" in rec and "through the client's link" in rec and "passed it to the client" in rec
+
+
+def test_the_reel_is_kept_once_downloads_and_ends_on_the_product(client, photos, tmp_path):
+    """The social reel ended on a nearly blank card with a small grey "Shop now", put its headline in the Reels button
+    zone, was kept twice when the run saved, and was missing from "Download all" (2026-12-11)."""
+    import numpy as np
+    from PIL import Image
+    from app import listing
+    run = _social(client, photos, scene_photo=photos["scene"]["id"], make_reel=True)
+    reels = [o for o in run["outputs"] if o.get("reel")]
+    assert len(reels) == 1 and reels[0]["slot"] == "reel"
+    names = zipfile.ZipFile(io.BytesIO(client.get(f"/api/runs/{run['id']}/zip").content)).namelist()
+    assert any(n.endswith("_reel.mp4") for n in names)
+    st = listing.Style({}, None, {})
+    st.start("Shop now Aurum")
+    from app import assets as _assets
+    import pathlib
+    card = np.asarray(listing.end_card_image(st, (1080, 1920), "Shop now", pathlib.Path(_assets.get(photos["product"]["id"])["path"]), "Aurum", True))
+    paper = np.array(st.paper)
+    assert (np.abs(card.astype(int) - paper).sum(-1) > 30).mean() > 0.05      # the product, the name and the button
+    ov = tmp_path / "ov.png"
+    listing._caption_overlay(st, (1080, 1920), "Ten drops every morning", "Vitamin C", ov)
+    a = np.asarray(Image.open(ov))[..., 3]
+    assert a[int(1920 * 0.8):].max() == 0 and a[:int(1920 * 0.78)].max() > 0      # the band clears the button zone
+
+
+def test_the_offline_demo_answers_a_typed_prompt_with_a_set_not_colour_bars(client):
+    """The offline demo answered a typed prompt with TV colour bars (the first thing a pitch audience sees), and
+    takes without a take number came out identical (2026-12-11). It draws a calm set with the prompt's object in the
+    prompt's colour, different per picture."""
+    import time
+    import numpy as np
+    from PIL import Image
+    from app import assets, store
+    r = client.post("/api/images", json={"prompt": "A teal mug on a wooden table", "count": 2, "provider": "mock"})
+    assert r.status_code == 200, r.text
+    first = r.json()
+    ids = [j["id"] for j in store.list_jobs(50) if j.get("group_id") and j.get("group_id") == first.get("group_id")]
+    assert len(ids) == 2
+    end = time.time() + 60
+    while time.time() < end and any(store.get_job(i)["status"] in ("queued", "running") for i in ids):
+        time.sleep(0.3)
+    pics = [np.asarray(Image.open(assets.get(store.get_job(i)["inputs"]["result_asset"]["id"])["path"]).convert("RGB")).astype(int) for i in ids]
+    teal = np.array([20, 120, 118])
+    for p in pics:
+        near = (np.abs(p - teal).sum(-1) < 90).mean()
+        assert near > 0.01                                          # the object is there, in the prompt's colour
+        assert len(np.unique(p[5, ::8] // 32, axis=0)) < 6           # no rainbow of test-card stripes along the top
+    assert not np.array_equal(pics[0], pics[1])
+
+
+def test_claude_checks_count_as_spending_and_stop_at_a_budget(client, monkeypatch):
+    """Claude checks (picture check about $0.08, set check $0.12, finding the product $0.02) never reached Spend or the
+    budgets, so a budget could be passed with them and the spend panel undercounted (2026-12-11)."""
+    from app import budget, egress, store
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    try:
+        client.put("/api/budget", json={"monthly_usd": 0, "projects": {}, "person_usd": 0, "project_usd": 0})
+        before = len([r for r in store.usage_rows() if r["provider"] == "claude"])
+        egress.claude("picture check", usd=0.08)
+        rows = [r for r in store.usage_rows() if r["provider"] == "claude"]
+        assert len(rows) == before + 1 and abs(rows[0]["cost_usd"] - 0.08) < 1e-9
+        spent = sum(r["cost_usd"] or 0 for r in store.usage_rows())
+        client.put("/api/budget", json={"monthly_usd": spent + 0.05})   # room for less than one more check
+        try:
+            egress.claude("picture check", usd=0.08)
+            raise AssertionError("a Claude check past the budget should be stopped")
+        except egress.Blocked as e:
+            assert "budget" in str(e).lower()
+        assert len([r for r in store.usage_rows() if r["provider"] == "claude"]) == before + 1
+        log = client.get("/api/egress").json()["log"]
+        assert log[0]["service"] == "claude" and log[0]["blocked"]
+    finally:
+        client.put("/api/budget", json={"monthly_usd": 0, "projects": {}, "person_usd": 0, "project_usd": 0})
+
+
+def test_a_pasted_korean_script_becomes_several_timed_captions(client):
+    """"Captions from a script" took one line (a pasted script lost its line breaks) and split only on full stops, so
+    Korean ad copy without them became one caption for the whole video (2026-12-11)."""
+    text = "느린 아침\n얇은 금색 테두리\n손에 쥐는 순간 따뜻함이 오래 가는 무광 청록 세라믹 머그를 만나 보세요"
+    caps = client.post("/api/timeline-captions", json={"text": text, "seconds": 12}).json()
+    assert len(caps) >= 4 and caps[0]["text"] == "느린 아침" and caps[1]["text"] == "얇은 금색 테두리"
+    assert all(c["end"] > c["start"] for c in caps) and caps[-1]["end"] <= 12.3
+    assert all(a["end"] <= b["start"] + 0.01 for a, b in zip(caps, caps[1:]))
+    import pathlib
+    js = (pathlib.Path(__file__).resolve().parents[1] / "static" / "timeline.js").read_text()
+    body = js[js.index("$('tlCapScript')"):js.index("$('tlCapScript')") + 600]
+    assert "prompt(" not in body and "scriptBox()" in body

@@ -107,7 +107,7 @@ def review(asset_id: str, product_photo: str | None, card: dict | None, product_
         + "\n".join(f"- {q['id']}: {q['question']}" for q in qs)
         + "\nThen give a one-sentence summary of the most important problem, or 'No problems found.'")})
     # base_url is set explicitly so a host's ANTHROPIC_BASE_URL meant for something else is never used
-    client = egress.claude("picture check")
+    client = egress.claude("picture check", usd=USD_PER_REVIEW)
     try:
         resp = client.beta.messages.create(
             model=MODEL, max_tokens=16000,
@@ -164,7 +164,7 @@ def compare_set(items: list[tuple[str, str, str]], person_ref: str | None, card:
         "but the person, watch, clothing and product must still match. For each picture give same true or false and "
         "short concrete differences (what differs and from which picture). Then one sentence on what to fix first, "
         "or 'The set is consistent.'")})
-    client = egress.claude("set check")
+    client = egress.claude("set check", usd=USD_PER_SET)
     try:
         resp = client.beta.messages.create(
             model=MODEL, max_tokens=16000,
@@ -281,7 +281,7 @@ def locate(scene: Path, product_photo: Path, name: str) -> tuple[float, float, f
                    "as absolute pixel coordinates in the SCENE: x0, y0 (top left) and x1, y1 (bottom right). "
                    "If it is not in the scene, set found to false.")}]
     try:
-        client = egress.claude("find the product in a scene")
+        client = egress.claude("find the product in a scene", usd=USD_PER_LOCATE)
     except egress.Blocked:                           # a face that may not leave: the photo is shown whole, never cropped
         return None
     try:

@@ -413,12 +413,19 @@ def run_zip(rid: str):
             if o.get("slot") and o.get("asset"):
                 n += 1
                 src = Path(assets.get(o["asset"])["path"])
+                keep = (".txt", ".png", ".mp4", ".mov", ".webm", ".mp3", ".wav", ".m4a")
                 z.write(src, recipes.batch_file(o) if run.get("recipe") == "ad_batch" and o["slot"].startswith("ad_")
-                        else f"{n:02d}_{o['slot']}{src.suffix if src.suffix in ('.txt', '.png') else '.jpg'}")
+                        else f"{n:02d}_{o['slot']}{src.suffix if src.suffix in keep else '.jpg'}")
         if run.get("recipe") == "ad_batch":
             z.writestr("ads.csv", recipes.ad_batch_manifest(run))
+        # the sign-off record travels with the files, and a set not yet approved says so in its name (the ZIP was the
+        # same at any stage, 2026-12-11)
+        ap = approvals.view(run)
+        z.writestr("sign-off.txt", approvals.record_text(run, ap))
     buf.seek(0)
     name = (run.get("project_code") or "listing").replace(" ", "_")
+    if ap["stage"] != "approved":
+        name = "DRAFT_" + name
     # a project code in Korean broke the download (the header takes Latin-1 only): ASCII name plus the real one
     from urllib.parse import quote
     plain = re.sub(r"[^A-Za-z0-9._-]", "_", name) or "listing"

@@ -56,8 +56,14 @@ class SequenceReq(BaseModel):
 
 
 @api.get("/api/jobs")
-def jobs():
-    return store.list_jobs()
+def jobs(limit: int = 50, before: str | None = None):
+    return store.list_jobs(max(1, min(200, limit)), before)
+
+
+@api.get("/api/projects")
+def projects():
+    """Every project code used, for the library's filter (not only those among the newest jobs)."""
+    return store.project_codes()
 
 
 @api.get("/api/jobs/{jid}")

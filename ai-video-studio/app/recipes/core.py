@@ -91,6 +91,7 @@ def _own_text(f: dict) -> str:
     sentence it makes) and the moodboard count too."""
     card = products.get(f.get("product_card")) or {}
     bits = [str(v) for k, v in f.items() if not k.startswith("_") and isinstance(v, str)]
+    bits.append(products.english_name(f.get("product_name")))     # a Korean name's English words are the person's too
     bits += [sh.get("text") or "" for sh in f.get("_shots") or []]
     bits += _strings(card)
     try:

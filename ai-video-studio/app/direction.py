@@ -35,9 +35,44 @@ PARTS = ("latch", "clasp", "zip", "zipper", "buckle", "stitching", "logo", "hand
          "hinge", "texture", "grain", "seam", "edge")
 
 
+# Korean shot words and the English words the shot rules look for. A shot written in Korean skipped every learnt
+# guard: framing, risky wording, hand physics, model choice and the open/closed reference photos (2026-12-11).
+# Grouped so a verb comes before the part it acts on, as the rules read ("press ... latch").
+KO_WORDS = [
+    ("people", [(r"손가락", "fingers"), (r"손", "hand"), (r"팔", "arm"), (r"여성|여자", "woman"), (r"남성|남자", "man"),
+                (r"사람|누군가|모델이", "person")]),
+    ("verbs", [(r"누르|누른|눌러", "press"), (r"돌리|돌린|돌려|비틀", "turn"), (r"잠그|잠근|잠가|채우|채운|채워", "fasten"),
+               (r"닫고|닫으며|닫는다|닫아", "closes the"), (r"떨어뜨|떨어트|떨군", "drops"), (r"던지|던진|던져", "throws"),
+               (r"떨어지|떨어진다", "falls"), (r"내려놓|놓는|놓고|올려놓", "places"), (r"들어\s?올리|들어\s?올린", "lifts"),
+               (r"집어|집는", "picks up"), (r"붓는|부어|따르", "pours"), (r"잡고|잡는|잡은|쥐고|쥔|들고", "holds"),
+               (r"그리고\s|그\s?다음|(은|는|른|운|한|던|간|온|린|친|낸)\s?(뒤|다음)|후에|하고\s?나서|이어서", "then")]),
+    ("parts", [(r"걸쇠", "latch"), (r"잠금장치", "lock"), (r"버클", "buckle"), (r"지퍼", "zip"), (r"단추|버튼", "button"),
+               (r"경첩", "hinge"), (r"스위치", "switch"), (r"클라스프|잠금쇠", "clasp"), (r"뚜껑", "lid"), (r"손잡이", "handle"),
+               (r"스트랩|끈", "strap"), (r"캡", "cap"), (r"테두리|림", "rim"), (r"로고", "logo"), (r"질감|텍스처", "texture")]),
+    ("state", [(r"열린|열고|열리|열어|여는|열려", "open"), (r"안쪽|안에|속에|내부", "inside"), (r"닫힌|닫혀", "closed"),
+               (r"잠긴|잠겨", "locked"), (r"매달린|늘어진|풀린|헐거운", "loose hanging")]),
+    ("framing", [(r"매크로|디테일|접사|익스트림\s?클로즈업", "macro detail"), (r"히어로|패킷샷|팩샷|엔드\s?카드|마지막\s?컷", "hero packshot"),
+                 (r"클로즈업|근접", "close-up"), (r"와이드|풀샷|전경|설정\s?샷", "wide"), (r"미디엄|미드\s?샷", "medium"),
+                 (r"측면|옆모습|비스듬|사선|45도", "side view at an angle")]),
+    ("light", [(r"빛|조명|그림자|햇빛|햇살|창문|역광|골든\s?아워", "light")]),
+]
+_HANGUL = re.compile(r"[가-힣]")
+
+
+def en_hints(text: str) -> str:
+    """The text with the English words the rules look for added after it, when it is written in Korean. Only for
+    matching: what is sent to a model is the person's own text."""
+    t = text or ""
+    if not _HANGUL.search(t):
+        return t
+    found = [en for _, pairs in KO_WORDS for rx, en in pairs if re.search(rx, t)]
+    return f"{t} ({' '.join(found)})" if found else t
+
+
 def shot_size(text: str) -> str | None:
+    t = en_hints(text)
     for name, rx in SIZES:
-        if re.search(rx, text or "", re.I):
+        if re.search(rx, t, re.I):
             return name
     return None
 
@@ -100,14 +135,14 @@ def check(shots: list[dict], boxes: list | None = None, look: str = "", stills: 
             out.append({"level": "warn", "shot": i + 1,
                         "text": f"Shots {i} and {i + 1} came out as the same picture.",
                         "fix": f"Make another still for shot {i + 1}; its size and angle must differ."})
-    people = [bool(PERSON.search(s["text"])) for s in shots]
+    people = [bool(PERSON.search(en_hints(s["text"]))) for s in shots]
     if n >= 3 and 0 < sum(people) < n and sum(people) == 1:
         k = people.index(True) + 1
         out.append({"level": "check", "shot": k,
                     "text": f"A person appears only in shot {k}; one shot with a hand among product-only shots looks "
                             "like a different film.",
                     "fix": "Keep the same person through several shots, or none at all."})
-    if not LIGHT.search(look or "") and not any(LIGHT.search(s["text"]) for s in shots):
+    if not LIGHT.search(en_hints(look or "")) and not any(LIGHT.search(en_hints(s["text"])) for s in shots):
         out.append({"level": "check", "shot": None,
                     "text": "Nothing says how the light falls; flat, even light is what makes a product look cheap.",
                     "fix": "Use a preset's look, or describe one directed light (\"soft window light from the side, "

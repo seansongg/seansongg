@@ -100,6 +100,91 @@ def _studio_scene(ref: str, prompt: str, seed: int, w: int, h: int, out) -> str:
     return str(out)
 
 
+DEMO_COLOURS = {"teal": (20, 120, 118), "black": (34, 34, 38), "white": (238, 236, 232), "red": (178, 40, 44),
+                "blue": (44, 82, 160), "navy": (30, 40, 80), "green": (52, 120, 72), "pink": (226, 150, 170),
+                "yellow": (230, 196, 70), "orange": (226, 120, 50), "purple": (110, 70, 150), "grey": (130, 132, 136),
+                "gray": (130, 132, 136), "brown": (120, 80, 50), "amber": (190, 120, 40), "gold": (200, 160, 70),
+                "silver": (190, 192, 196), "cream": (236, 226, 204), "beige": (214, 196, 168),
+                "청록": (20, 120, 118), "검정": (34, 34, 38), "블랙": (34, 34, 38), "흰": (238, 236, 232), "빨간": (178, 40, 44),
+                "파란": (44, 82, 160), "초록": (52, 120, 72), "분홍": (226, 150, 170), "노란": (230, 196, 70)}
+
+
+def _demo_set(prompt: str, seed: int, w: int, h: int, out) -> str:
+    """A typed prompt with no product photo: a calm set (wall, table, window light) with a simple object shaped and
+    coloured from the prompt's words, marked DEMO. It used to answer with TV colour bars, the first thing a pitch
+    audience sees when it types something (2026-12-11)."""
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFilter
+    p = prompt.lower()
+    wall, table = ROOMS[seed % len(ROOMS)]
+    horizon = int(h * (0.58 + (seed // 5 % 9) / 100))
+    y = np.linspace(0, 1, h)[:, None]
+    x = np.linspace(0, 1, w)[None, :]
+    light = 1.08 - 0.22 * np.hypot(x - (0.25 if seed % 2 else 0.75), y - 0.2)
+    rows = np.where(y < horizon / h, 1.0, 0.92 - 0.12 * (y - horizon / h))
+    base = np.where((y < horizon / h)[..., None], np.array(wall, float), np.array(table, float))
+    bg = Image.fromarray(np.clip(base * (light * rows)[..., None], 0, 255).astype("uint8"), "RGB")
+    col = next((c for k, c in DEMO_COLOURS.items() if k in p), DEMO_COLOURS["teal"])
+    kind = next((k for k, words in (("mug", ("mug", "cup", "머그", "컵")), ("bottle", ("bottle", "serum", "병", "세럼")),
+                                    ("candle", ("candle", "캔들", "초")), ("box", ("box", "상자", "박스")))
+                 if any(wd in p for wd in words)), "vase")
+    s = min(w, h) * (0.30 + (seed // 3 % 7) / 100)
+    cx, foot = w // 2 + (seed // 7 % 41 - 20) * w // 300, min(h - 8, horizon + int((h - horizon) * 0.45))
+    shape = {"mug": (s * 0.62, s * 0.66), "bottle": (s * 0.36, s * 0.95), "candle": (s * 0.5, s * 0.6),
+             "box": (s * 0.8, s * 0.55), "vase": (s * 0.5, s * 0.85)}[kind]
+    ow, oh = int(shape[0]), int(shape[1])
+    x0, y0 = cx - ow // 2, foot - oh
+    shadow = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(shadow).ellipse((x0 - ow * 0.05, foot - oh * 0.04, x0 + ow * 1.05, foot + oh * 0.06), fill=120)
+    bg.paste(Image.new("RGB", (w, h), (20, 16, 12)), (0, 0), shadow.filter(ImageFilter.GaussianBlur(max(4, ow // 14))))
+    # the object, shaded from the window side so it reads as round
+    obj = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(obj)
+    if kind == "bottle":
+        d.rounded_rectangle((x0, y0 + oh * 0.28, x0 + ow, foot), radius=int(ow * 0.25), fill=col + (255,))
+        d.rectangle((x0 + ow * 0.36, y0 + oh * 0.08, x0 + ow * 0.64, y0 + oh * 0.3), fill=col + (255,))
+        d.rounded_rectangle((x0 + ow * 0.3, y0, x0 + ow * 0.7, y0 + oh * 0.1), radius=4, fill=(40, 40, 44, 255))
+    elif kind == "box":
+        d.rectangle((x0, y0, x0 + ow, foot), fill=col + (255,))
+    else:
+        d.rounded_rectangle((x0, y0, x0 + ow, foot), radius=int(ow * (0.12 if kind != "vase" else 0.45)), fill=col + (255,))
+        if kind == "mug":
+            r = int(oh * 0.22)
+            d.ellipse((x0 + ow - r // 2, y0 + oh * 0.25, x0 + ow + r * 1.4, y0 + oh * 0.25 + r * 2), outline=col + (255,), width=max(4, ow // 12))
+        if kind == "candle":
+            d.ellipse((cx - ow * 0.06, y0 - oh * 0.22, cx + ow * 0.06, y0 - oh * 0.02), fill=(255, 200, 90, 255))
+    a = np.asarray(obj).astype(float)
+    side = (np.linspace(1.15, 0.7, w) if seed % 2 else np.linspace(0.7, 1.15, w))[None, :, None]
+    a[..., :3] = np.clip(a[..., :3] * side, 0, 255)
+    obj = Image.fromarray(a.astype("uint8"), "RGBA")
+    bg.paste(obj, (0, 0), obj)
+    ImageDraw.Draw(bg).text((w - 12, h - 12), "DEMO · offline", fill=(255, 255, 255), anchor="rd",
+                            stroke_width=2, stroke_fill=(0, 0, 0))
+    bg.save(out)
+    return str(out)
+
+
+def _demo_edit(job: dict) -> str:
+    """A partial fix offline: the photo itself, tinted toward the colour the instruction names (teal when none) and
+    hatched, so the painted part always visibly changes. It used to draw a whole new random studio scene, which in the
+    painted corner could be the same cream wall as before: the fix looked like it did nothing (2026-12-12)."""
+    import numpy as np
+    from PIL import Image
+    out = OUTPUTS / f"mock_{job['id']}.png"
+    words = (job["params"].get("instruction") or job["params"].get("prompt") or "").lower()
+    col = np.array(next((c for k, c in DEMO_COLOURS.items() if k in words), DEMO_COLOURS["teal"]), float)
+    im = np.asarray(Image.open(job["inputs"]["image"]).convert("RGB")).astype(float)
+    h, w = im.shape[:2]
+    mixed = im * 0.3 + col * 0.7
+    yy, xx = np.mgrid[0:h, 0:w]
+    hatch = ((xx + yy) // max(4, min(w, h) // 80)) % 4 == 0
+    # the hatch goes the other way from the tint (light on a dark colour, dark on a light one), so even a photo
+    # already in that colour shows the change
+    mixed[hatch] = 255 - col if col.mean() < 128 else col * 0.35
+    Image.fromarray(np.clip(mixed, 0, 255).astype("uint8")).save(out)
+    return str(out)
+
+
 def _test_image(job: dict) -> str:
     """A stand-in still. With a product photo: the product placed at the size the shot asks for, on a tone of its own,
     so a storyboard's shots differ the way real stills do (one test card for every shot was flagged as a copy of
@@ -107,7 +192,9 @@ def _test_image(job: dict) -> str:
     import hashlib
     out = OUTPUTS / f"mock_{job['id']}.png"
     prompt = (job["params"].get("prompt") or "").lower()
-    seed = int(hashlib.sha1(f"{prompt}|{job.get('take') or 1}".encode()).hexdigest(), 16)
+    # each picture its own variation: listing takes have no take number, and "New pictures x4" showed four identical
+    # choices (2026-12-11)
+    seed = int(hashlib.sha1(f"{prompt}|{job.get('take') or 0}|{job.get('id')}".encode()).hexdigest(), 16)
     ref = _ref_path(job)
     if ref:
         try:
@@ -133,10 +220,8 @@ def _test_image(job: dict) -> str:
             return str(out)
         except Exception:  # noqa: BLE001 - an unreadable photo falls back to the test card
             pass
-    hue = seed % 360
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=768x1024",
-                    "-vf", f"hue=h={hue}", "-frames:v", "1", str(out)], check=True, timeout=60)
-    return str(out)
+    w, h = ASPECTS.get(str(job["params"].get("aspect") or "3:4"), (768, 1024))
+    return _demo_set(prompt, seed, w, h, out)
 
 
 def _test_pattern(job: dict) -> str:
@@ -154,9 +239,15 @@ def _test_pattern(job: dict) -> str:
                             "-pix_fmt", "yuv420p", str(out)], timeout=180)
         if r.returncode == 0:
             return str(out)
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
-                    f"testsrc2=size={w}x{h}:rate=24", "-t", secs,
-                    "-pix_fmt", "yuv420p", str(out)], check=True, timeout=120)
+    # no picture: the demo set for the prompt with the same slow push-in (colour bars before, 2026-12-11)
+    import hashlib
+    prompt = (job["params"].get("prompt") or "").lower()
+    still = OUTPUTS / f"mock_{job['id']}_set.png"
+    _demo_set(prompt, int(hashlib.sha1(f"{prompt}|{job['id']}".encode()).hexdigest(), 16), w, h, still)
+    move = (f"scale={w * 2}:{h * 2}:force_original_aspect_ratio=increase,crop={w * 2}:{h * 2},"
+            f"zoompan=z='min(1+0.0012*on,1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={w}x{h}:fps=24")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-loop", "1", "-i", str(still), "-t", secs, "-vf", move,
+                    "-pix_fmt", "yuv420p", str(out)], check=True, timeout=180)
     return str(out)
 
 
@@ -222,8 +313,10 @@ class MockProvider(Provider):
             out = _test_pattern(job)  # a generated clip, not the still image
         elif job["task_type"] == "talking_video":
             out = _talking(job)
-        elif job["task_type"] == "image_gen" or (job["task_type"] == "photo_edit" and inp.get("mask")):
-            # a partial edit shows a test card inside the painted part, so the mask can be checked
+        elif job["task_type"] == "photo_edit" and inp.get("mask"):
+            # a partial edit visibly changes inside the painted part, so the mask can be checked
+            out = _demo_edit(job)
+        elif job["task_type"] == "image_gen":
             out = _test_image(job)
         elif job["task_type"] in ("tts", "sfx", "music", "video_sfx"):
             out = _test_tone(job)

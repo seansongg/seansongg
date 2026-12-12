@@ -8,7 +8,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from .. import assets, timeline, finishing, store
+from .. import assets, timeline, finishing, store, voice
 from ..config import OUTPUTS
 from .brand import brand
 
@@ -45,6 +45,19 @@ def _with_lengths(t: dict) -> dict:
             pass
     # and where each clip plays from: the preview opened black when a clip wasn't in the library list yet
     return {**t, "lengths": lens, "urls": urls}
+
+
+class ScriptReq(BaseModel):
+    text: str = Field(max_length=5000)
+    start: float = Field(0.2, ge=0)
+    seconds: float = Field(gt=0, le=3600)
+
+
+@api.post("/api/timeline-captions")
+def timeline_captions(req: ScriptReq):
+    """Captions from a pasted script, split and timed the way the film finish does it. Free."""
+    return [{"start": round(a, 2), "end": round(max(a + 0.3, b - 0.05), 2), "text": t[:200]}
+            for a, b, t in voice.script_cues(req.text, req.start, req.seconds)]
 
 
 @api.get("/api/timelines")

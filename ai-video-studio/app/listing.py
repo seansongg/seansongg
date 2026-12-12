@@ -173,7 +173,11 @@ def _fit(d: ImageDraw.ImageDraw, text: str, st: Style, face: str, size: int, wid
 
 
 def _text_block(d, xy, lines, font, fill, spacing, anchor="mt"):
+    """Lines on evenly spaced baselines: a "top" anchor places each line by its own tallest letter, so a line without
+    tall letters rode up (2026-12-11); the font's ascender line is the same for every line."""
     x, y = xy
+    if len(lines) > 1 and anchor[1] == "t":
+        anchor = anchor[0] + "a"
     for ln in lines:
         d.text((x, y), ln, font=font, fill=fill, anchor=anchor)
         y += spacing
@@ -763,8 +767,11 @@ def _trim(lg: Image.Image) -> Image.Image:
     return lg.crop((max(0, xs.min() - pad), max(0, ys.min() - pad), min(lg.width, xs.max() + pad), min(lg.height, ys.max() + pad)))
 
 
-def end_card_image(st: Style, size: tuple[int, int], line: str = "", product: Path | None = None) -> Image.Image:
-    """Closing frame on the paper colour: the product (cut out) above the logo, or the logo alone."""
+def end_card_image(st: Style, size: tuple[int, int], line: str = "", product: Path | None = None,
+                   name: str = "", pill: bool = False) -> Image.Image:
+    """Closing frame on the paper colour: the product (cut out) above the logo, or the logo alone. With no logo the
+    brand's name is set as a wordmark, and pill draws the line as a button: a reel ended on a nearly blank card with a
+    small grey "Shop now" (2026-12-11)."""
     w, h = size
     c = Image.new("RGB", (w, h), st.paper)
     logo_y = None
@@ -783,10 +790,20 @@ def end_card_image(st: Style, size: tuple[int, int], line: str = "", product: Pa
             ImageChops.invert(lg.convert("L")).point(lambda v: min(255, int(v * 1.4)))
         y = logo_y if logo_y is not None else (h - lg.height) // 2 - (30 if line else 0)
         c.paste(Image.new("RGB", lg.size, st.ink), ((w - lw) // 2, y), alpha)
+    d = ImageDraw.Draw(c)
+    if not st.logo and name.strip():
+        f, ls = _fit(d, name.strip(), st, "serif", int(min(w, h) * 0.11), int(w * 0.8), max_lines=1, min_size=int(min(w, h) * 0.06))
+        d.text((w // 2, logo_y if logo_y is not None else h // 2 - int(min(w, h) * 0.06)), ls[0] if ls else name.strip(),
+               font=f, fill=st.ink, anchor="ma")
     if line:
-        d = ImageDraw.Draw(c)
-        d.text((w // 2, int(h * 0.88) if logo_y else h // 2 + int(min(w, h) * 0.16)), line,
-               font=st.font("light", int(min(w, h) * 0.045)), fill=st.muted, anchor="mt")
+        y = int(h * 0.88) if logo_y else h // 2 + int(min(w, h) * 0.16)
+        if pill:
+            f = st.font("text", int(min(w, h) * 0.05))
+            pw, ph = int(d.textlength(line, font=f)) + int(f.size * 2.4), int(f.size * 2.2)
+            d.rounded_rectangle([(w - pw) // 2, y - ph // 2, (w + pw) // 2, y + ph // 2], radius=ph // 2, fill=st.ink)
+            d.text((w // 2, y), line, font=f, fill=st.paper, anchor="mm")
+        else:
+            d.text((w // 2, y), line, font=st.font("light", int(min(w, h) * 0.045)), fill=st.muted, anchor="mt")
     return c
 
 
@@ -800,8 +817,11 @@ def _caption_overlay(st: Style, size: tuple[int, int], headline: str, line: str,
     fs = st.font("light", int(44 * sc))
     sub = _wrap(d, line, fs, int(w * 0.86))[:1] if line else []
     band = int((60 + 112 + (66 if sub else 0) + 50) * sc)
-    d.rectangle([0, h - band, w, h], fill=st.paper + (242,))
-    y = _text_block(d, (w // 2, h - band + int(50 * sc)), lines, f, st.ink + (255,), int(112 * sc))
+    # on a tall frame the apps' caption and buttons cover the bottom fifth: the band sits above it (the reel's
+    # headline sat in the Reels button zone, 2026-12-11)
+    bottom = int(h * 0.78) if h > w * 1.5 else h
+    d.rectangle([0, bottom - band, w, bottom], fill=st.paper + (242,))
+    y = _text_block(d, (w // 2, bottom - band + int(50 * sc)), lines, f, st.ink + (255,), int(112 * sc))
     if sub:
         _text_block(d, (w // 2, y + int(6 * sc)), sub, fs, st.muted + (255,), int(56 * sc))
     c.save(out)
@@ -809,7 +829,8 @@ def _caption_overlay(st: Style, size: tuple[int, int], headline: str, line: str,
 
 def slideshow(images: list[Path], st: Style, fmt: str, out: Path, music: Path | None, work: Path,
               seconds: list[float] | float = 3.6, crossfade: float = 0.6, end_line: str = "", opener: Path | None = None,
-              opener_text: tuple = ("", ""), end_product: Path | None = None) -> float:
+              opener_text: tuple = ("", ""), end_product: Path | None = None, end_name: str = "",
+              end_pill: bool = False) -> float:
     """The listing images as a video: each one pushes in slowly, crossfades to the next, logo end card last.
 
     opener: a text-free scene photo shown first, full frame, pulling back from the product (the hook).
@@ -837,7 +858,7 @@ def slideshow(images: list[Path], st: Style, fmt: str, out: Path, music: Path | 
         _still_clip(img, clip, size, _bar_colour(img, st), durs[i], zoom_in=(i % 2 == 0))
         clips.append(clip)
     card = work / f"card_{fmt.replace(':', 'x')}.png"
-    end_card_image(st, size, end_line, end_product).save(card)
+    end_card_image(st, size, end_line, end_product, end_name, end_pill).save(card)
     clip = work / f"cend_{fmt.replace(':', 'x')}.mp4"
     _still_clip(card, clip, size, st.paper, END_S, zoom_in=True)
     clips.append(clip)
