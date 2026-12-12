@@ -32,6 +32,9 @@ change the user did not ask for):
   edge (from the clean parts above and below it at the same distance from the edge), never across it, and before
   showing it compare the edge before and after at full resolution: it must run as smoothly as elsewhere. A hook
   filled from the wall around it left the mirror's rim broken and stepped, and was shown as fixed (2026-12-12).
+- Measure that lines of letters, a logo and the edges a picture is built on are level (or follow the surface they sit
+  on) before showing it; a flaw noticed in a caption ("tilted 1 to 2 degrees; can be levelled") is fixed, not noted.
+  A teaser and every lid carried a factory photo's 2° tilt (2026-12-12).
 - A product box you estimate by eye is not a person's mark: snap it to the product (`depth.refine_box`) and save
   it as automatic. Eye-estimated boxes marked "person" missed a lid corner and took in a strip of table (2026-12-09).
 - Before showing a clip, watch its frames for physics: a held or dropped object (stays in the fingers until set

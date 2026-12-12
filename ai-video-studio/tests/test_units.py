@@ -2186,3 +2186,35 @@ def test_every_face_keeps_the_materials_pattern_in_prompts_and_the_check():
     s = next(x["guard"] for x in lessons.BUILTIN if x["id"] == "plain-face")
     assert promptlint.check(s, about, product=about) == [] and not promptlint.strays(s, "")
     assert any(x["id"] == "plain-face" for x in lessons.checks(None, {"name": "grey key box"}))
+
+
+def test_a_logo_from_a_close_up_taken_turned_comes_out_level(tmp_path, monkeypatch):
+    """The factory close-up was taken a little turned: the letters rose 1.7-2° to the right, and every lid the logo was
+    laid on, and the teaser made from it, carried the tilt (2026-12-12). The letters are levelled when they are taken."""
+    import pathlib
+    from PIL import ImageDraw, ImageFont
+    from app import logo
+    monkeypatch.setattr(logo, "OUTPUTS", tmp_path)
+    font = ImageFont.truetype(str(pathlib.Path(__file__).resolve().parents[1] / "app" / "fonts" / "CormorantGaramond-Medium.ttf"), 64)
+
+    def tilt(mask):
+        """Independent of the levelling: lines through the letters' tops and bottoms, column by column (the "&" and
+        the gaps left out); the steeper of the two."""
+        cols = np.array([x for x in range(mask.shape[1]) if (mask[:, x] > 128).any()])
+        tops = np.array([np.nonzero(mask[:, x] > 128)[0].min() for x in cols])
+        bots = np.array([np.nonzero(mask[:, x] > 128)[0].max() for x in cols])
+        out = []
+        for e in (tops, bots):
+            k = np.abs(e - np.median(e)) < 4
+            out.append(np.degrees(np.arctan(np.polyfit(cols[k], e[k], 1)[0])))
+        return max(out, key=abs)
+    for deg in (-2.0, 1.7, 0.0):
+        plain = Image.new("RGB", (1000, 400), (165, 165, 163))
+        ImageDraw.Draw(plain).text((80, 160), "THORNE & VALE", font=font, fill=(70, 68, 64))
+        photo = plain.rotate(deg, Image.BICUBIC, fillcolor=(165, 165, 163))
+        p = tmp_path / f"c{deg}.png"; photo.save(p)
+        got = logo.extract(p, (0.03, 0.2, 0.97, 0.8))
+        m = np.asarray(Image.open(got["mask"]))
+        assert abs(tilt(m)) < 0.2, (deg, tilt(m), got["levelled"])
+        assert abs(got["levelled"] + deg) < 0.3 or (deg == 0 and got["levelled"] == 0)
+        assert got["aspect"] > 6                                   # still one line of letters, tightly cropped

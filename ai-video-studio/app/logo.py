@@ -43,7 +43,18 @@ def extract(photo: Path, box: tuple, style: str = "auto") -> dict:
     ys, xs = np.nonzero(ink > 0.5)
     if len(xs) < 30:
         raise ValueError("No letters found in that box: drag it tightly around the logo on a sharp close-up.")
+    # a close-up taken a little turned tilts the letters, and every surface they are laid on carried the tilt (1.7-2°
+    # on a real job, 2026-12-12): the letters are levelled first
+    # the letters as they sit in the photo, for the material sample around them
     pad = 4
+    o0, o1 = (max(0, xs.min() - pad), max(0, ys.min() - pad)), (min(ink.shape[1], xs.max() + pad + 1), min(ink.shape[0], ys.max() + pad + 1))
+    ink_photo = ink[o0[1]:o1[1], o0[0]:o1[0]].copy()
+    angle = level_angle(ink)
+    if abs(angle) >= 0.15:
+        ink = np.asarray(Image.fromarray((ink * 255).astype("uint8")).rotate(angle, Image.BICUBIC, expand=True)).astype(float) / 255
+        crop = crop.rotate(angle, Image.BICUBIC, expand=True, fillcolor=tuple(int(v) for v in np.asarray(crop).reshape(-1, 3).mean(0)))
+        ink[ink < 0.28] = 0
+        ys, xs = np.nonzero(ink > 0.5)
     bx0, by0 = max(0, xs.min() - pad), max(0, ys.min() - pad)
     bx1, by1 = min(ink.shape[1], xs.max() + pad + 1), min(ink.shape[0], ys.max() + pad + 1)
     ink = ink[by0:by1, bx0:bx1]
@@ -56,17 +67,33 @@ def extract(photo: Path, box: tuple, style: str = "auto") -> dict:
     out = OUTPUTS / f"logo_{uuid.uuid4().hex[:12]}.png"
     Image.fromarray((ink * 255).astype("uint8"), "L").save(out)
     # the material around the letters: a sample a little wider and much taller than the logo, letters taken out
-    lx0, ly0 = round(x0 * W) + bx0, round(y0 * H) + by0                  # the letters' box in the photo
-    lw_px, lh_px = ink.shape[1], ink.shape[0]
+    lx0, ly0 = round(x0 * W) + o0[0], round(y0 * H) + o0[1]              # the letters' box in the photo
+    lh_px, lw_px = ink_photo.shape
     sx0, sx1 = max(0, lx0 - lw_px // 4), min(W, lx0 + lw_px + lw_px // 4)
     sy0, sy1 = max(0, ly0 - lh_px * 4), min(H, ly0 + lh_px * 5)
     full = np.zeros((sy1 - sy0, sx1 - sx0))
-    full[ly0 - sy0:ly0 - sy0 + lh_px, lx0 - sx0:lx0 - sx0 + lw_px] = ink
+    full[ly0 - sy0:ly0 - sy0 + lh_px, lx0 - sx0:lx0 - sx0 + lw_px] = ink_photo
     pat = _pattern(np.asarray(im.convert("L")).astype(float)[sy0:sy1, sx0:sx1], full > 0.1)
     pout = OUTPUTS / f"logo_pattern_{uuid.uuid4().hex[:12]}.png"
     Image.fromarray(np.clip(128 + (pat - 1) * PAT_GAIN, 0, 255).astype("uint8"), "L").save(pout)
     return {"mask": out, "style": style, "ratio": ratio, "aspect": round(ink.shape[1] / ink.shape[0], 3),
-            "pattern": pout, "pattern_per_logo": round((sx1 - sx0) / lw_px, 3)}
+            "pattern": pout, "pattern_per_logo": round((sx1 - sx0) / lw_px, 3), "levelled": round(angle, 2)}
+
+
+def level_angle(ink: np.ndarray, most: float = 8.0) -> float:
+    """How far to turn a line of letters (degrees, counter-clockwise) so it reads level: the angle at which the
+    letters' rows are sharpest (their tops and bottoms line up), searched coarse then fine."""
+    im = Image.fromarray((np.clip(ink, 0, 1) * 255).astype("uint8"))
+    k = min(1.0, 600 / max(im.size))
+    if k < 1:
+        im = im.resize((max(1, round(im.width * k)), max(1, round(im.height * k))), Image.BILINEAR)
+
+    def sharp(a):
+        rows = np.asarray(im.rotate(a, Image.BILINEAR, expand=True)).astype(float).sum(1)
+        return float(np.square(np.diff(rows)).sum())
+    best = max(np.arange(-most, most + 0.01, 0.5), key=sharp)
+    best = max(np.arange(best - 0.5, best + 0.51, 0.05), key=sharp)
+    return float(round(best, 2))
 
 
 PAT_GAIN = 500.0        # a pattern is kept as 128 + (light / average - 1) * PAT_GAIN
