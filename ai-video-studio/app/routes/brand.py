@@ -370,6 +370,7 @@ class LayReq(BaseModel):
     asset: str
     product: str
     quad: list[list[float]] = Field(min_length=4, max_length=4)    # front-left, front-right, back-right, back-left
+    face: str = Field("top", pattern="^(top|front|side)$")       # top: the logo's surface; front, side: material only
     project_code: str = ""
 
 
@@ -384,15 +385,26 @@ def lay_logo(req: LayReq):
         raise HTTPException(400, "The logo goes on a picture.")
     if any(len(p) != 2 or not all(-0.2 <= v <= 1.2 for v in p) for p in req.quad):
         raise HTTPException(400, "Mark the four corners of the surface the logo sits on.")
+    bare = req.face != "top"
+    pat = card["logo"].get("pattern")
+    if bare and not pat:
+        raise HTTPException(400, "Set the logo on the product card again: its close-up also gives the material's pattern.")
     job = store.create_job(task_type="logo_lay", provider="local", model="studio",
-                           params={"prompt": f"Real logo laid on: {card['name']}", "source_asset": a["id"],
-                                   "product": card["id"], "quad": req.quad},
+                           params={"prompt": f"{'Real material laid on a face of' if bare else 'Real logo laid on'}: {card['name']}",
+                                   "source_asset": a["id"], "product": card["id"], "quad": req.quad, "face": req.face},
                            inputs={}, est_seconds=0, est_credits=0, est_usd=0, project_code=req.project_code)
     notes: list = []
     try:
-        pat = card["logo"].get("pattern")
-        out = logo.lay(Path(a["path"]), req.quad, card["logo"], Path(assets.get(card["logo"]["mask"])["path"]), card.get("size", ""),
-                       pattern=Path(assets.get(pat)["path"]) if pat else None, notes=notes)
+        if bare:
+            out = logo.material(Path(a["path"]), req.quad, card["logo"], Path(assets.get(card["logo"]["mask"])["path"]),
+                                Path(assets.get(pat)["path"]), card.get("size", ""), req.face, notes=notes)
+        else:
+            out = logo.lay(Path(a["path"]), req.quad, card["logo"], Path(assets.get(card["logo"]["mask"])["path"]),
+                           card.get("size", ""),
+                           pattern=Path(assets.get(pat)["path"]) if pat else None, notes=notes)
+    except ValueError as e:
+        store.update_job(job["id"], status="failed", error=str(e)[:300])
+        raise HTTPException(400, str(e)) from e
     except Exception as e:  # noqa: BLE001 - any failure ends the job
         store.update_job(job["id"], status="failed", error=str(e)[:300])
         raise HTTPException(400, "The logo could not be laid on this picture.") from e

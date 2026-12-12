@@ -4664,3 +4664,66 @@ def test_a_thing_on_a_table_goes_with_its_whole_shadow_and_a_box_cutting_through
     for cut in (box(270, 440, 450, 900), box(270, 440, 640, 740)):         # half the mug; its base cut off
         with pytest.raises(ValueError, match="whole thing"):
             erase.erase(p, cut, out=tmp_path / "c.png")
+
+
+def test_a_plain_face_without_the_logo_gets_the_real_materials_pattern_too(client, tmp_path):
+    """After the plain lid was fixed, the same box's side was still plain (2026-12-12): the fix only reached the
+    surface the logo sits on. Any face can now be marked: the pattern is laid at that face's real size, no sharper
+    than the picture; a face that already has it is refused, unchanged, and so is a card without three sizes.
+    On the real picture three things then went wrong that a tidy drawing hid: corners marked a little wide put the
+    face's own border into the measure (a plain face was refused as patterned) and the pattern onto the shelf beside
+    it, and a light strip along the close-up's edge drew a line across the face where the pattern repeated."""
+    import pathlib, re
+    from PIL import ImageDraw, ImageFilter, ImageFont
+    from app import logo
+    font = ImageFont.truetype(str(pathlib.Path(__file__).resolve().parents[1] / "app" / "fonts" / "CormorantGaramond-Medium.ttf"), 64)
+    rng = np.random.default_rng(11)
+    blobs = Image.fromarray((rng.random((60, 180)) * 255).astype("uint8")).resize((900, 300), Image.BICUBIC).filter(ImageFilter.GaussianBlur(14))
+    b = np.asarray(blobs).astype(float); b = (b - b.mean()) / b.std()
+    close = Image.fromarray(np.clip(165 * (1 + 0.06 * b)[..., None] + rng.normal(0, 5, (300, 900, 3)), 0, 255).astype("uint8"))
+    ImageDraw.Draw(close).text((60, 110), "THORNE & VALE", font=font, fill=(70, 68, 64))
+    ImageDraw.Draw(close).rectangle((0, 296, 900, 300), fill=(250, 250, 250))       # a screenshot's light edge
+    buf = io.BytesIO(); close.save(buf, "PNG")
+    cid = client.post("/api/assets", files={"file": ("close.png", buf.getvalue(), "image/png")}).json()["id"]
+    card = client.post("/api/products", json={"name": "Suede box", "size": "19 x 12 x 7 cm"}).json()
+    client.post(f"/api/products/{card['id']}/logo", json={"asset": cid, "box": [0.03, 0.25, 0.97, 0.75], "width_mm": 75})
+    quad_px = [(300, 900), (520, 1040), (500, 560), (290, 470)]            # a side seen at a slant: narrow and tall
+    wide = [(292, 908), (528, 1049), (507, 551), (283, 461)]                # its corners as a person marks them
+    quad = [[x / 1600, y / 1200] for x, y in wide]
+    pic = Image.new("RGB", (1600, 1200), (230, 228, 222))
+    ImageDraw.Draw(pic).polygon(quad_px, fill=(176, 176, 174))
+    ImageDraw.Draw(pic).line([(293, 600), (504, 690)], fill=(120, 120, 118), width=3)     # the lid's seam across it
+    pic = pic.filter(ImageFilter.GaussianBlur(1.2))
+    bb = io.BytesIO(); pic.save(bb, "PNG")
+    pid = client.post("/api/assets", files={"file": ("p.png", bb.getvalue(), "image/png")}).json()["id"]
+    body = {"asset": pid, "product": card["id"], "quad": quad, "face": "side"}
+    r = client.post("/api/logo-lay", json=body)
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["est_credits"] == 0 and "material" in j["params"]["prompt"].lower() and any("pattern" in n for n in j["inputs"]["notes"])
+    res = j["inputs"]["result_asset"]
+    out = np.asarray(Image.open(assets.get(res["id"])["path"]).convert("L")).astype(float)
+    src = np.asarray(pic.convert("L")).astype(float)
+    assert out.shape == src.shape                                           # no logo to draw: the picture keeps its size
+    mm = Image.new("L", (1600, 1200)); ImageDraw.Draw(mm).polygon(quad_px, fill=255)
+    ImageDraw.Draw(mm).line([(280, 594), (520, 697)], fill=0, width=3)        # (measured clear of the seam)
+    area = np.asarray(mm.filter(ImageFilter.MinFilter(41))) > 0
+    clear = np.zeros((300, 900), bool); clear[15:95, 40:860] = True
+    real = logo.mottle(np.asarray(close.convert("L")).astype(float), clear, 900)
+    got = logo.mottle(out, area, 250)
+    assert logo.mottle(src, area, 250) < 0.002 and real * 0.85 < got < real * 1.3, (got, real)    # as strong as the real one
+    assert np.abs(out - src)[~np.asarray(mm.filter(ImageFilter.MaxFilter(9)), bool)].max() <= 2     # only that face
+    change = np.abs(out / np.maximum(src, 1) - 1)[area]
+    assert np.percentile(change, 99.9) < 4 * np.percentile(change, 90), (np.percentile(change, 99.9), np.percentile(change, 90))   # no line
+    grain = lambda a: float((a - logo._blur(a, 1.0))[area].std())
+    assert grain(out) < 0.6, grain(out)                                     # no speckle sharper than the picture
+    # the result already has its pattern: refused, and said why
+    r2 = client.post("/api/logo-lay", json={**body, "asset": res["id"]})
+    assert r2.status_code == 400 and "already" in r2.json()["detail"]
+    # a face's real size needs the card's three sizes
+    flat = client.post("/api/products", json={"name": "Flat card", "size": "19 x 12 cm"}).json()
+    client.post(f"/api/products/{flat['id']}/logo", json={"asset": cid, "box": [0.03, 0.25, 0.97, 0.75], "width_mm": 75})
+    r3 = client.post("/api/logo-lay", json={**body, "product": flat["id"]})
+    assert r3.status_code == 400 and "three sizes" in r3.json()["detail"]
+    said = [r2.json()["detail"], r3.json()["detail"], j["params"]["prompt"]]
+    assert all(re.search("[가-힣]", k) and k != e for k, e in zip(_korean(said), said))

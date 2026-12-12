@@ -1221,6 +1221,15 @@
     'The surface came out plainer than the real material; its pattern from the close-up was laid on it.': '면이 실제 소재보다 밋밋하게 나와서, 클로즈업 사진의 결을 입혔어요.',
     'What\'s in the box goes past its edges: draw the box around the whole thing. (If it already is, the background changes too much across it to fill.)': '상자 안의 물건이 상자 밖으로 이어져요: 물건 전체를 상자로 감싸 주세요. (이미 그렇게 했다면, 그 자리의 배경이 너무 많이 바뀌어서 자연스럽게 메울 수 없어요.)',
     'Removing things needs OpenCV on this computer: pip install -r requirements.txt': '지우기 기능은 이 컴퓨터에 OpenCV가 있어야 해요: pip install -r requirements.txt',
+    'Surface': '면',
+    'The surface with the logo': '로고가 있는 면',
+    'The front or back, no logo: its material only': '앞면 또는 뒷면 (로고 없음): 소재 무늬만',
+    'A side, no logo: its material only': '옆면 (로고 없음): 소재 무늬만',
+    'Click the four corners of that face, in this order: bottom left, bottom right, top right, top left. Where the face came out plainer than the real material, its pattern from the close-up is laid on it.': '그 면의 네 모서리를 이 순서로 누르세요: 왼쪽 아래, 오른쪽 아래, 오른쪽 위, 왼쪽 위. 면이 실제 소재보다 밋밋하게 나온 곳에 클로즈업의 소재 무늬를 입힙니다.',
+    'Lay the material · free': '소재 무늬 입히기 · 무료',
+    'This face already shows the material\'s pattern: nothing was changed.': '이 면에는 이미 소재 무늬가 있습니다. 아무것도 바꾸지 않았습니다.',
+    'Add the product\'s three sizes to its card (for example 19 x 12 x 7 cm): a face\'s real size sets how large the pattern is on it.': '제품 카드에 세 치수를 넣어 주세요 (예: 19 x 12 x 7 cm). 면의 실제 크기에 따라 무늬 크기가 정해집니다.',
+    'Set the logo on the product card again: its close-up also gives the material\'s pattern.': '제품 카드에서 로고를 다시 설정해 주세요. 그 클로즈업에서 소재 무늬도 가져옵니다.',
     '+7 if it fails the check': '검수에서 떨어지면 +7',
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',
@@ -1236,6 +1245,7 @@
     return x;
   }).join('; ');
   const PATTERNS = [
+    [/^Real material laid on a face of: (.+)$/, (m, a) => `실제 소재 무늬를 입힌 면: ${a}`],
     [/^Shot (\d+) clip$/, (m, a) => `${a}번 샷 클립`],
     [/^(.+): OK$/, (m, a) => `${ko(a) || a}: 문제없음`],
     [/^Request failed \((\d+)\)$/, (m, a) => `요청 실패 (${a})`],

@@ -204,7 +204,25 @@ def lay(picture: Path, quad: list, logo: dict, mask: Path, size: str = "", out: 
 
 
 def _material(px: np.ndarray, q: list, Hm, pattern: Path, frac: float, aspect: float, logo_a: np.ndarray,
-              notes: list | None) -> np.ndarray:
+              notes: list | None, soft: bool = False) -> np.ndarray:
+    """_on_face on the part of the picture around the surface (the rest is never read or touched)."""
+    Hh, Ww = px.shape[:2]
+    pad = int(max(max(p[0] for p in q) - min(p[0] for p in q), max(p[1] for p in q) - min(p[1] for p in q)) / 5) + 40
+    x0, x1 = max(0, int(min(p[0] for p in q)) - pad), min(Ww, int(max(p[0] for p in q)) + pad)
+    y0, y1 = max(0, int(min(p[1] for p in q)) - pad), min(Hh, int(max(p[1] for p in q)) + pad)
+    if x1 - x0 < 16 or y1 - y0 < 16:
+        return px
+    part = px[y0:y1, x0:x1]
+    res = _on_face(part, [(x - x0, y - y0) for x, y in q], pattern, frac, aspect, logo_a[y0:y1, x0:x1], notes, soft)
+    if res is part:
+        return px
+    out = px.copy()
+    out[y0:y1, x0:x1] = res
+    return out
+
+
+def _on_face(px: np.ndarray, q: list, pattern: Path, frac: float, aspect: float, logo_a: np.ndarray,
+             notes: list | None, soft: bool = False) -> np.ndarray:
     """The real material's pattern on a surface that came out much plainer than the close-up shows it. frac: how much
     of the surface's long side the pattern sample covers at real scale (tiled, mirrored, to fill the surface)."""
     from PIL import ImageDraw
@@ -212,14 +230,37 @@ def _material(px: np.ndarray, q: list, Hm, pattern: Path, frac: float, aspect: f
     m = Image.new("L", (Ww, Hh), 0)
     ImageDraw.Draw(m).polygon([tuple(p) for p in q], fill=255)
     span = float(np.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]))
-    inside = np.asarray(m.filter(ImageFilter.MinFilter(5))) > 0
+    edge = max(2, int(span / 60))            # corners are marked by hand: the pattern fades out before the marked line
+    inside = np.asarray(m.filter(ImageFilter.MinFilter(2 * edge + 1))) > 0
     # judged well inside the surface: its edges and their highlights read as a pattern (2026-12-12)
     core = np.asarray(m.filter(ImageFilter.MinFilter(max(9, int(span / 50) | 1)))) > 0
     area = core & (logo_a < 0.02)
     P = np.asarray(Image.open(pattern).convert("L")).astype(float)
     P = 1 + (P - 128) / PAT_GAIN
+    ty, tx = max(1, P.shape[0] // 25), max(1, P.shape[1] // 25)
+    P = P[ty:-ty, tx:-tx]          # a photo's own border (a light strip along a screenshot's edge) drew a line across
+                                   # the face wherever the pattern repeated (2026-12-12)
     real = mottle(P * 128, np.ones(P.shape, bool), P.shape[1] / max(0.05, min(1.0, frac)))
     L = (px * [0.299, 0.587, 0.114]).sum(2)
+    # lines are not the material's pattern: the face's own border inside corners marked a little wide, a lid's seam
+    # across a side. A plain side read as patterned from its border alone (2026-12-12)
+    gy, gx = np.gradient(_blur(L, 2))
+    lines = _dilate(np.hypot(gx, gy) > 1.2, 6)
+    if (area & ~lines).sum() > area.sum() * 0.5:           # (a material that is lines all over is judged whole)
+        area = area & ~lines
+        # and the pattern stays on the face: from its middle out to the first line, not past the face's own border
+        # onto the shelf under a corner marked a little wide (2026-12-12)
+        x0, x1 = max(0, int(min(p[0] for p in q)) - 4), min(Ww, int(max(p[0] for p in q)) + 5)
+        y0, y1 = max(0, int(min(p[1] for p in q)) - 4), min(Hh, int(max(p[1] for p in q)) + 5)
+        free = (inside & ~_dilate(np.hypot(gx, gy) > 1.2, 1))[y0:y1, x0:x1]
+        grown = area[y0:y1, x0:x1] & free
+        for _ in range(400):
+            more = _dilate(grown, 3) & free
+            if more.sum() == grown.sum():
+                break
+            grown = more
+        inside = np.zeros_like(inside)
+        inside[y0:y1, x0:x1] = _dilate(grown, 1)
     have = mottle(L, area, span)
     if real < 0.01 or have >= real * PLAIN:
         return px
@@ -239,9 +280,42 @@ def _material(px: np.ndarray, q: list, Hm, pattern: Path, frac: float, aspect: f
     c = _homography(img_pts, corners)
     warped = np.asarray(Image.fromarray(tex.astype(np.float32), "F").transform((Ww, Hh), Image.PERSPECTIVE, tuple(c),
                                                                                   Image.BICUBIC, fillcolor=1.0))
-    feather = np.asarray(Image.fromarray(inside.astype(np.uint8) * 255).filter(ImageFilter.GaussianBlur(1.5))).astype(float) / 255
+    if soft:        # a face seen at a slant squeezes the pattern into grain sharper than the picture's own (2026-12-12)
+        warped = _blur(warped, max(1.0, span / 200))
+    feather = np.asarray(Image.fromarray(inside.astype(np.uint8) * 255).filter(ImageFilter.GaussianBlur(1 + edge / 2))).astype(float) / 255
     k = 1 - have / real                                          # only what the surface lacks
     ratio = 1 + (warped - 1) * feather * k
+    got = mottle(L * ratio, area, span)                          # squeezed and softened, it lands weaker: once more,
+    if have < got < real * 0.9:                                  # as strong as it takes to reach the real material's
+        ratio = 1 + (warped - 1) * feather * k * min(2.5, (real - have) / (got - have))
     if notes is not None:
         notes.append("The surface came out plainer than the real material; its pattern from the close-up was laid on it.")
     return np.clip(px * ratio[..., None], 0, 255)
+
+
+FACES = {"front": (0, 2), "side": (1, 2)}      # which two of the card's sizes (long, deep, high) a face shows
+BARE = "This face already shows the material's pattern: nothing was changed."
+
+
+def material(picture: Path, quad: list, logo: dict, mask: Path, pattern: Path, size: str, face: str,
+             out: Path | None = None, notes: list | None = None) -> Path:
+    """The real material's pattern on a face of the product that has no logo (its front, back or a side) and came out
+    plain. quad: bottom-left, bottom-right, top-right, top-left of that face, as shares of the picture."""
+    nums = sorted((float(x) for x in re.findall(r"\d+(?:\.\d+)?", size or "")[:3]), reverse=True)
+    if len(nums) < 3:
+        raise ValueError("Add the product's three sizes to its card (for example 19 x 12 x 7 cm): a face's real "
+                         "size sets how large the pattern is on it.")
+    i, j = FACES[face]
+    im = Image.open(picture).convert("RGB")
+    W, H = im.size
+    q = [(float(x) * W, float(y) * H) for x, y in quad]
+    k = 10.0 if "mm" not in (size or "").lower() else 1.0
+    lw = min(0.9, float(logo.get("width_mm") or 0) / (nums[0] * k)) if logo.get("width_mm") else 0.4
+    sample = lw * float(logo.get("pattern_per_logo") or 1.6) * nums[0]         # the pattern sample's real width
+    px = np.asarray(im).astype(float)
+    res = _material(px, q, None, pattern, sample / nums[i], nums[i] / nums[j], np.zeros((H, W)), notes, soft=True)
+    if res is px:
+        raise ValueError(BARE)
+    out = out or OUTPUTS / f"logo_lay_{uuid.uuid4().hex[:12]}.png"
+    Image.fromarray(np.clip(res, 0, 255).astype("uint8")).save(out)
+    return out

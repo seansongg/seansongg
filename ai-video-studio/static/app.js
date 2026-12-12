@@ -648,6 +648,7 @@ $('imgLogo').onclick = async () => {
   LG.pts = []; LG.asset = j.inputs.result_asset.id; LG.project = j.project_code || '';
   $('lgProd').innerHTML = cards.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
   $('lgImg').src = j.inputs.result_asset.url; $('lgErr').hidden = true;
+  $('lgFace').value = 'top'; $('lgFace').onchange();
   $('lgDlg').showModal(); $('lgImg').onload = lgDraw; lgDraw();
 };
 $('lgStage').addEventListener('click', e => {
@@ -658,10 +659,18 @@ $('lgStage').addEventListener('click', e => {
 });
 $('lgReset').onclick = () => { LG.pts = []; lgDraw(); };
 $('lgProd').onchange = lgDraw;
+// another face of the product came out plain: only the material's pattern is laid on it (2026-12-12)
+const LG_HOW = 'Click the four corners of the surface the logo sits on (the lid\'s top), in this order: front left, front right, back right, back left. The front is the side the letters are read from.';
+$('lgFace').onchange = () => {
+  const bare = $('lgFace').value !== 'top';
+  $('lgHow').textContent = tr(bare ? 'Click the four corners of that face, in this order: bottom left, bottom right, top right, top left. Where the face came out plainer than the real material, its pattern from the close-up is laid on it.' : LG_HOW);
+  $('lgGo').textContent = tr(bare ? 'Lay the material · free' : 'Lay the logo · free');
+  LG.pts = []; lgDraw();
+};
 $('lgGo').onclick = async () => {
   $('lgGo').disabled = true; $('lgErr').hidden = true;
   try {
-    const n = await post('/api/logo-lay', { asset: LG.asset, product: $('lgProd').value, quad: LG.pts, project_code: LG.project });
+    const n = await post('/api/logo-lay', { asset: LG.asset, product: $('lgProd').value, quad: LG.pts, face: $('lgFace').value, project_code: LG.project });
     $('lgDlg').close(); S.sel = n.id; S.shown = ''; libKey = ''; await refresh();
   } catch (x) { $('lgErr').textContent = x.message; $('lgErr').hidden = false; $('lgGo').disabled = false; }
 };

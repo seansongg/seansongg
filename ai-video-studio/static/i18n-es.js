@@ -456,6 +456,15 @@
   'The surface came out plainer than the real material; its pattern from the close-up was laid on it.': 'La superficie salió más lisa que el material real; se le aplicó su textura del primer plano.',
   'What\'s in the box goes past its edges: draw the box around the whole thing. (If it already is, the background changes too much across it to fill.)': 'Lo que hay en el recuadro sobresale de sus bordes: dibuja el recuadro alrededor de todo el objeto. (Si ya lo está, el fondo cambia demasiado a través de él para rellenarlo.)',
   'Removing things needs OpenCV on this computer: pip install -r requirements.txt': 'Quitar cosas necesita OpenCV en este equipo: pip install -r requirements.txt',
+  'Surface': 'Superficie',
+  'The surface with the logo': 'La superficie con el logo',
+  'The front or back, no logo: its material only': 'El frente o el dorso, sin logo: solo el material',
+  'A side, no logo: its material only': 'Un lateral, sin logo: solo el material',
+  'Click the four corners of that face, in this order: bottom left, bottom right, top right, top left. Where the face came out plainer than the real material, its pattern from the close-up is laid on it.': 'Haz clic en las cuatro esquinas de esa cara, en este orden: abajo izquierda, abajo derecha, arriba derecha, arriba izquierda. Donde la cara salió más lisa que el material real, se le pone el dibujo del primer plano.',
+  'Lay the material · free': 'Poner el material · gratis',
+  'This face already shows the material\'s pattern: nothing was changed.': 'Esta cara ya muestra el dibujo del material: no se cambió nada.',
+  'Add the product\'s three sizes to its card (for example 19 x 12 x 7 cm): a face\'s real size sets how large the pattern is on it.': 'Añade las tres medidas del producto a su ficha (por ejemplo 19 x 12 x 7 cm): el tamaño real de una cara fija el tamaño del dibujo.',
+  'Set the logo on the product card again: its close-up also gives the material\'s pattern.': 'Vuelve a poner el logo en la ficha del producto: su primer plano también da el dibujo del material.',
   '+7 if it fails the check': '+7 si no pasa la revisión',
   'When a new scene picture fails that check, make it once more (one more picture: about 7 credits)': 'Si una imagen de escena nueva no pasa la revisión, crearla una vez más (una imagen más: unos 7 créditos)',
   'Three steps from a product photo to a client sign-off. Nothing costs money until you press a button that shows a price.': 'Tres pasos de una foto de producto a la aprobación del cliente. Nada cuesta dinero hasta que pulsas un botón que muestra un precio.',
@@ -1936,6 +1945,7 @@
   const why = { 'lively voice': 'voz con energía', 'a lot said': 'mucho texto', 'a question or exclamation': 'una pregunta o exclamación', 'the strongest stretch left': 'el mejor tramo restante' };
   const kinds = { 'Shorts, TikTok, Reels 9:16': 'Shorts, TikTok, Reels 9:16', 'Instagram feed 4:5': 'feed de Instagram 4:5', 'Reels cover': 'portada de Reels' };
   const PATTERNS = [
+    [/^Real material laid on a face of: (.+)$/, (m, a) => `Material real puesto en una cara de: ${a}`],
     [/^Shot (\d+) clip$/, (m, a) => `Clip del plano ${a}`],
     [/^(.+): OK$/, (m, a) => `${ES[a] || a}: bien`],
     [/^Request failed \((\d+)\)$/, (m, a) => `La solicitud falló (${a})`],
