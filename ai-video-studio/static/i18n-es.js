@@ -1947,6 +1947,7 @@
   const why = { 'lively voice': 'voz con energía', 'a lot said': 'mucho texto', 'a question or exclamation': 'una pregunta o exclamación', 'the strongest stretch left': 'el mejor tramo restante' };
   const kinds = { 'Shorts, TikTok, Reels 9:16': 'Shorts, TikTok, Reels 9:16', 'Instagram feed 4:5': 'feed de Instagram 4:5', 'Reels cover': 'portada de Reels' };
   const PATTERNS = [
+    [/^The photo "(.+)" cuts the product off at its edges: pictures copying it can't tell its width against its height and draw it too tall or too short\. Add a photo of that view with the whole product inside the frame\.$/, (m, a) => `La foto "${a}" corta el producto en los bordes: las imágenes que la copian no pueden saber su ancho frente a su alto y lo dibujan demasiado alto o bajo. Añade una foto de esa vista con el producto entero dentro del encuadre.`],
     [/^Real material laid on a face of: (.+)$/, (m, a) => `Material real puesto en una cara de: ${a}`],
     [/^Shot (\d+) clip$/, (m, a) => `Clip del plano ${a}`],
     [/^(.+): OK$/, (m, a) => `${ES[a] || a}: bien`],

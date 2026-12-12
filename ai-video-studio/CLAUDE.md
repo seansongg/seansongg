@@ -47,6 +47,11 @@ change the user did not ask for):
   the doubt in a caption: a four-layer diagram went out where the box has three, the lining itself being the two
   shielding layers (2026-12-12). Colour swatches come from the finished product's own photos, and every label must fit
   inside the picture.
+- An outline you will change a picture inside (a face to recolour, a part to brighten) is drawn over the picture and
+  looked at before it is used: a corner read 100 px out turned a patch of wall grey (2026-12-12).
+- Proportions come from the reference photos, not from centimetres in the prompt: check that one reference shows the
+  whole product inside the frame, and measure the result's height against its width before showing it. A box was 11%
+  too tall in every wide picture from a "front" photo cut off at both sides (2026-12-12).
 - A product box you estimate by eye is not a person's mark: snap it to the product (`depth.refine_box`) and save
   it as automatic. Eye-estimated boxes marked "person" missed a lid corner and took in a strip of table (2026-12-09).
 - Before showing a clip, watch its frames for physics: a held or dropped object (stays in the fingers until set

@@ -250,6 +250,23 @@ def gaps(card: dict | None, steps: list[str] | None = None) -> list[str]:
     if shows_closed and not whole_closed:
         out.append("Some steps show the product closed, but the card has no photo of the whole product closed: add one "
                    "(label it 'box closed'), or pictures copy the open photo and show the inside where it should be hidden.")
+    # a photo meant to show the whole product, but the product runs off both of its sides: nothing in it says how wide
+    # the product is against its height, and a model then guesses the proportions (2026-12-12)
+    from . import regions
+    cut = []
+    for p in card.get("photos", []):
+        if not is_whole(p["part"]):
+            continue
+        try:
+            sides = regions.cut_sides(str(assets.get(p["asset"])["path"]))
+        except Exception:  # noqa: BLE001 - a missing photo is another gap's business
+            continue
+        if ("left" in sides and "right" in sides) or ("top" in sides and "bottom" in sides):
+            cut.append(p["part"])
+    if cut:       # (said even when another photo shows it whole in another state: the open box didn't keep the closed one true)
+        out.append(f"The photo \"{cut[0][:40]}\" cuts the product off at its edges: pictures copying it can't tell its "
+                   "width against its height and draw it too tall or too short. Add a photo of that view with the whole "
+                   "product inside the frame.")
     out += colour_warnings(card)
     return out
 

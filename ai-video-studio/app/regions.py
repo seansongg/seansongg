@@ -139,3 +139,31 @@ def looks_drawn(path) -> bool:
     # measured: three drawn demo products 0.12-0.40 / 0.72-1.28 (median / 90th percentile); photos and generated
     # pictures 0.6-2.0 / 3.4-23; a tight crop of smooth chrome 0.30 / 1.88, the nearest real thing
     return float(np.median(fine[inner])) < 0.45 and float(np.percentile(fine[inner], 90)) < 1.5
+
+
+import functools
+
+
+@functools.lru_cache(maxsize=256)
+def cut_sides(path: str) -> tuple:
+    """The sides of a photo the product runs off ("left", "right", "top", "bottom"): the picture's edge there is the
+    product's own colour. A "box closed, front" photo cut off at both sides showed a model no width to set the height
+    against, and the box came out 11% too tall in every wide picture (2026-12-12)."""
+    import numpy as np
+    from PIL import Image
+    im = Image.open(path).convert("RGB")
+    im.thumbnail((400, 400))
+    a = np.asarray(im).astype(float)
+    H, W = a.shape[:2]
+    k = max(2, W // 50), max(2, H // 50)
+    c = max(4, W // 20), max(4, H // 20)
+    corners = [np.median(q.reshape(-1, 3), 0) for q in (a[:c[1], :c[0]], a[:c[1], -c[0]:], a[-c[1]:, :c[0]], a[-c[1]:, -c[0]:])]
+    # the backdrop is what the corners show, top and bottom apart (a wall above, a table below)
+    tops, bots = (corners[0] + corners[1]) / 2, (corners[2] + corners[3]) / 2
+    if np.abs(corners[0] - corners[1]).max() > 30 or np.abs(corners[2] - corners[3]).max() > 30:
+        return ()                                          # a busy room: no backdrop to tell the product from
+    def off(px):                                           # not the backdrop above, nor the one below
+        px = px.reshape(-1, 3)
+        return (np.minimum(np.abs(px - tops).max(1), np.abs(px - bots).max(1)) > 28).mean()
+    strips = {"left": a[c[1]:-c[1], :k[0]], "right": a[c[1]:-c[1], -k[0]:], "top": a[:k[1], c[0]:-c[0]], "bottom": a[-k[1]:, c[0]:-c[0]]}
+    return tuple(s for s, px in strips.items() if off(px) > 0.3)

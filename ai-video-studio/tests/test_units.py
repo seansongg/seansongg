@@ -2277,3 +2277,30 @@ def test_a_room_shot_has_no_one_in_it_unless_asked_and_an_accent_colour_stays_on
     assert "No people in view" not in asked and "woman in her thirties" in asked and "five fingers" in asked
     kit = recipes._scene_prompt("life", f, {"people_gender": "women"})
     assert "No people in view" not in kit                                  # the brand's people are someone asked for
+
+
+def test_a_card_photo_that_cuts_the_product_off_is_pointed_out(tmp_path, monkeypatch):
+    """A regenerated hero (2026-12-12): the box had come out 11% too tall in every wide picture because the card's
+    "box closed, front" photo ran off both sides of the frame, so nothing showed its width against its height. With a
+    photo of the whole box the next picture was within 2%. The card now says so."""
+    from PIL import ImageDraw
+    from app import assets, products, regions
+    def photo(name, box):
+        im = Image.new("RGB", (800, 600), (226, 224, 220))
+        d = ImageDraw.Draw(im)
+        d.rectangle((0, 420, 800, 600), fill=(240, 238, 235))             # the table under it
+        d.rectangle(box, fill=(120, 120, 122))
+        d.rectangle((box[0], box[1], box[2], box[1] + 60), fill=(150, 150, 151))     # its lid, lighter
+        im.save(tmp_path / name)
+        return str(tmp_path / name)
+    cut, whole = photo("cut.png", (-10, 150, 810, 470)), photo("whole.png", (150, 220, 650, 470))
+    assert set(regions.cut_sides(cut)) == {"left", "right"} and regions.cut_sides(whole) == ()
+    monkeypatch.setattr(assets, "get", lambda aid: {"id": aid, "path": cut if aid == "a_cut" else whole})
+    card = {"name": "Grey box", "size": "19 x 12 x 7 cm", "facts": ["Inside: grey lining"],
+            "photos": [{"asset": "a_cut", "part": "box closed, front"}, {"asset": "a_latch", "part": "latch, closed"}]}
+    assert any("cuts the product off" in g for g in products.gaps(card))
+    card["photos"][0]["asset"] = "a_whole"
+    assert not any("cuts the product off" in g for g in products.gaps(card))
+    said = next(g for g in products.gaps({**card, "photos": [{"asset": "a_cut", "part": "box closed, front"}]}) if "cuts the product off" in g)
+    import re, test_flows
+    assert re.search("[가-힣]", test_flows._korean([said])[0])

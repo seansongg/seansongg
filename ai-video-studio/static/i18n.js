@@ -1247,6 +1247,7 @@
     return x;
   }).join('; ');
   const PATTERNS = [
+    [/^The photo "(.+)" cuts the product off at its edges: pictures copying it can't tell its width against its height and draw it too tall or too short\. Add a photo of that view with the whole product inside the frame\.$/, (m, a) => `사진 "${a}"에서 제품이 가장자리에 잘려 있어요. 이 사진을 따라 그린 그림은 너비 대비 높이를 알 수 없어 제품을 너무 높거나 낮게 그립니다. 같은 각도에서 제품 전체가 화면 안에 들어온 사진을 추가하세요.`],
     [/^Real material laid on a face of: (.+)$/, (m, a) => `실제 소재 무늬를 입힌 면: ${a}`],
     [/^Shot (\d+) clip$/, (m, a) => `${a}번 샷 클립`],
     [/^(.+): OK$/, (m, a) => `${ko(a) || a}: 문제없음`],
