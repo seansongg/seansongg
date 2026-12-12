@@ -120,12 +120,18 @@ async function flush() {
 
 /* ---------- where things are in time ---------- */
 const clips = () => TL.doc.clips;
-function starts() {                         // timeline start of each clip; crossfades overlap neighbours
-  // one crossfade for every join, limited by the shortest clip, as the render does (app/timeline.length): the
-  // preview limited each join by its two neighbours only, so captions after a short clip landed off (2026-12-11)
-  const ds = clips().map(c => c.out - c.in), out = []; let at = 0;
-  const xf = ds.length > 1 ? Math.min(Number(TL.doc.crossfade) || 0, ...ds.map(d => d / 3)) : 0;
-  ds.forEach((d, i) => { at -= i ? xf : 0; out.push(at); at += d; });
+function joins() {                          // how each clip after the first comes in, as app/timeline.joins
+  // one length for every join, limited by the shortest clip, as the render does: the preview limited each join by
+  // its two neighbours only, so captions after a short clip landed off (2026-12-11). A clip's own choice wins over
+  // the edit's, and a straight cut overlaps nothing (2026-12-12).
+  const ds = clips().map(c => c.out - c.in), base = Number(TL.doc.crossfade) || 0;
+  if (ds.length < 2) return [];
+  const xf = Math.min(base || 0.3, ...ds.map(d => d / 3));
+  return clips().slice(1).map(c => { const fx = c.transition || (base > 0 ? (TL.doc.transition || 'fade') : 'cut'); return fx === 'cut' ? 0 : xf; });
+}
+function starts() {                         // timeline start of each clip; joins overlap neighbours
+  const js = joins(), out = []; let at = 0;
+  clips().forEach((c, i) => { at -= i ? js[i - 1] : 0; out.push(at); at += c.out - c.in; });
   return out;
 }
 function total() { const s = starts(), c = clips(); return c.length ? s[c.length - 1] + c[c.length - 1].out - c[c.length - 1].in : 0; }
@@ -134,12 +140,15 @@ const pps = () => Math.max(8, ($('tlClips').clientWidth || 600) / Math.max(10, t
 /* ---------- drawing ---------- */
 function draw() {
   const k = pps(), st = starts(), tot = total();
-  $('tlClips').innerHTML = clips().map((c, i) => `<div class="tl-it clip ${TL.sel?.type === 'clip' && TL.sel.i === i ? 'sel' : ''}" draggable="${!TL.trim}" data-t="clip" data-i="${i}"
+  $('tlClips').innerHTML = clips().map((c, i) => `<div class="tl-it clip ${c.still ? 'still' : ''} ${c.transition === 'cut' ? 'cut' : c.transition ? 'fx' : ''} ${TL.sel?.type === 'clip' && TL.sel.i === i ? 'sel' : ''}" draggable="${!TL.trim}" data-t="clip" data-i="${i}"
     style="left:${st[i] * k}px;width:${Math.max(6, (c.out - c.in) * k - 2)}px" title="${esc(c.label)}"><i class="tl-grip l" data-edge="in"></i>${i + 1}. ${esc(c.label || '')}<i class="tl-grip r" data-edge="out"></i></div>`).join('');
   const m = TL.doc.music;
-  $('tlMusic').innerHTML = m ? `<div class="tl-it music ${TL.sel?.type === 'music' ? 'sel' : ''}" data-t="music" style="left:0;width:${Math.max(30, tot * k)}px">${wave(m.asset, k)}<span>${esc(m.label || t('Music'))}</span></div>` : '';
+  $('tlMusic').innerHTML = m ? `<div class="tl-it music ${TL.sel?.type === 'music' ? 'sel' : ''}" data-t="music" style="left:${(m.start || 0) * k}px;width:${Math.max(30, (tot - (m.start || 0)) * k)}px">${wave(m.asset, k)}<span>${esc(m.label || t('Music'))}</span></div>` : '';
   $('tlVoices').innerHTML = TL.doc.voices.map((v, i) => `<div class="tl-it voice ${TL.sel?.type === 'voice' && TL.sel.i === i ? 'sel' : ''}" data-t="voice" data-i="${i}"
     style="left:${v.start * k}px;width:${Math.max(30, (v.seconds || 3) * k)}px">${wave(v.asset, k)}<span>${esc(v.label || t('Voiceover'))}</span></div>`).join('');
+  TL.doc.supers = TL.doc.supers || [];
+  $('tlSupers').innerHTML = TL.doc.supers.map((c, i) => `<div class="tl-it super ${TL.sel?.type === 'super' && TL.sel.i === i ? 'sel' : ''}" data-t="super" data-i="${i}"
+    style="left:${c.start * k}px;width:${Math.max(10, (c.end - c.start) * k - 1)}px" title="${esc(c.text)}">${esc(c.text)}</div>`).join('');
   $('tlCaps').innerHTML = TL.doc.captions.map((c, i) => `<div class="tl-it cap ${TL.sel?.type === 'cap' && TL.sel.i === i ? 'sel' : ''}" data-t="cap" data-i="${i}"
     style="left:${c.start * k}px;width:${Math.max(10, (c.end - c.start) * k - 1)}px" title="${esc(c.text)}">${esc(c.text)}</div>`).join('');
   const step = tot > 60 ? 10 : tot > 20 ? 5 : 1;
@@ -155,19 +164,36 @@ function inspector() {
   if (!s) { box.innerHTML = `<p class="sub">${esc(t('Click a clip, sound or caption to change it. Drag clips to reorder them.'))}</p>`; return; }
   if (s.type === 'clip') {
     const c = clips()[s.i], len = TL.lens[c.source];
-    box.innerHTML = `<h3>${esc(t('Clip'))} ${s.i + 1}</h3><p class="sub">${esc(c.label)}${len ? ` · ${len.toFixed(1)} s` : ''}</p>
+    const opt = (v, l, cur) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${esc(t(l))}</option>`;
+    // how this clip comes in from the one before: the edit's choice, or its own (2026-12-12)
+    const join = s.i ? `<label>${esc(t('Comes in with'))}<select data-f="transition">${[['', "The edit's choice"], ['cut', 'Cut'], ['fade', 'Mix'], ['fadeblack', 'Through black'],
+      ['wipeleft', 'Wipe'], ['slideleft', 'Slide'], ['circleopen', 'Circle']].map(([v, l]) => opt(v, l, c.transition || '')).join('')}</select></label>` : '';
+    box.innerHTML = c.still ? `<h3>${esc(t('Picture'))} ${s.i + 1}</h3><p class="sub">${esc(c.label)}</p>
+      <div class="row3"><label>${esc(t('Holds for (s)'))}${num('out', c.out)}</label><label>${esc(t('Camera move'))}<select data-f="move">${[['push', 'Slow push in'], ['pull', 'Slow pull out'], ['none', 'Hold still']]
+        .map(([v, l]) => opt(v, l, c.move || 'push')).join('')}</select></label>${join}</div>`
+      : `<h3>${esc(t('Clip'))} ${s.i + 1}</h3><p class="sub">${esc(c.label)}${len ? ` · ${len.toFixed(1)} s` : ''}</p>
       <div class="row3"><label>${esc(t('Starts at (s)'))}${num('in', c.in)}</label><label>${esc(t('Ends at (s)'))}${num('out', c.out)}</label>
-      <label>&nbsp;<button type="button" class="btn ghost" data-do="here">${esc(t('Trim to the playhead'))}</button></label></div>
+      <label>&nbsp;<button type="button" class="btn ghost" data-do="here">${esc(t('Trim to the playhead'))}</button></label></div>${join ? `<div class="row3">${join}</div>` : ''}
       <div class="inline gap"><button type="button" class="btn ghost" data-do="left">←</button><button type="button" class="btn ghost" data-do="right">→</button>
       <button type="button" class="btn ghost" data-do="split">${esc(t('Split at the playhead'))}</button><button type="button" class="linkbtn" data-do="del">${esc(t('Remove'))}</button></div>`;
   } else if (s.type === 'music') {
-    box.innerHTML = `<h3>${esc(t('Music'))}</h3><label>${esc(t('Volume'))}<input type="range" min="0" max="1" step="0.05" data-f="volume" value="${TL.doc.music.volume}"></label>
-      <p class="sub">${esc(t('The music goes quieter under the voice.'))}</p><button type="button" class="linkbtn" data-do="del">${esc(t('Remove'))}</button>`;
+    const m = TL.doc.music;
+    box.innerHTML = `<h3>${esc(t('Music'))}</h3><label>${esc(t('Volume'))}<input type="range" min="0" max="1" step="0.05" data-f="volume" value="${m.volume}"></label>
+      <div class="row3"><label>${esc(t('Comes in at (s)'))}${num('start', m.start || 0)}</label><label>${esc(t('From the song at (s)'))}${num('offset', m.offset || 0)}</label>
+      <label>&nbsp;<button type="button" class="btn ghost" data-do="here">${esc(t('Come in at the playhead'))}</button></label></div>
+      <label class="inline"><input type="checkbox" data-f="duck" ${m.duck !== false ? 'checked' : ''}> ${esc(t('Go quieter under the voice'))}</label>
+      <button type="button" class="linkbtn" data-do="del">${esc(t('Remove'))}</button>`;
   } else if (s.type === 'voice') {
     const v = TL.doc.voices[s.i];
     box.innerHTML = `<h3>${esc(t('Voiceover'))}</h3><div class="row3"><label>${esc(t('Starts at (s)'))}${num('start', v.start)}</label>
       <label>${esc(t('Volume'))}<input type="range" min="0" max="2" step="0.05" data-f="volume" value="${v.volume}"></label>
       <label>&nbsp;<button type="button" class="btn ghost" data-do="here">${esc(t('Move to the playhead'))}</button></label></div>
+      <button type="button" class="linkbtn" data-do="del">${esc(t('Remove'))}</button>`;
+  } else if (s.type === 'super') {
+    const c = TL.doc.supers[s.i];
+    box.innerHTML = `<h3>${esc(t('Super'))}</h3><p class="sub">${esc(t('A large title over the picture: a name, an offer, a line of the story.'))}</p><input data-f="text" value="${esc(c.text)}" maxlength="120">
+      <div class="row3"><label>${esc(t('Starts at (s)'))}${num('start', c.start)}</label><label>${esc(t('Ends at (s)'))}${num('end', c.end)}</label>
+      <label>${esc(t('Place'))}<select data-f="place">${[['middle', 'Middle'], ['top', 'Top'], ['lower', 'Lower third']].map(([v, l]) => `<option value="${v}" ${c.place === v ? 'selected' : ''}>${esc(t(l))}</option>`).join('')}</select></label></div>
       <button type="button" class="linkbtn" data-do="del">${esc(t('Remove'))}</button>`;
   } else {
     const c = TL.doc.captions[s.i];
@@ -177,11 +203,13 @@ function inspector() {
   }
 }
 function bin() {
-  const list = TL.bin === 'videos' ? TL.media.videos : TL.media.sounds;
-  $('tlBin').innerHTML = list.length ? list.map((m, i) => TL.bin === 'videos'
+  const list = TL.media[TL.bin] || [];
+  $('tlBin').innerHTML = list.length ? list.map((m, i) => TL.bin === 'stills'
+    ? `<button type="button" data-add="${i}" title="${esc(m.label)}"><img src="${esc(m.thumb)}" alt="" loading="lazy"><span>${esc(m.label)}</span></button>`
+    : TL.bin === 'videos'
     ? `<button type="button" data-add="${i}" title="${esc(m.label)}">${m.thumb ? `<img src="${esc(m.thumb)}" alt="" loading="lazy">` : `<video src="${esc(m.url)}" muted preload="metadata"></video>`}<span>${esc(m.label)}</span></button>`
     : `<button type="button" class="snd" data-add="${i}" title="${esc(m.label)}"><b>${esc(t({ voice: 'Voiceover', music: 'Music', sfx: 'Sound effect' }[m.kind] || m.kind))}</b><span>${esc(m.label)}</span></button>`).join('')
-    : `<p class="sub">${esc(t(TL.bin === 'videos' ? 'No videos made yet.' : 'No sounds made yet.'))}</p>`;
+    : `<p class="sub">${esc(t({ videos: 'No videos made yet.', stills: 'No pictures made yet.' }[TL.bin] || 'No sounds made yet.'))}</p>`;
   for (const b of $('tlBinTab').children) b.classList.toggle('on', b.dataset.b === TL.bin);
 }
 
@@ -189,14 +217,15 @@ function bin() {
 $('tlBinTab').addEventListener('click', e => { const b = e.target.closest('[data-b]'); if (b) { TL.bin = b.dataset.b; bin(); } });
 $('tlBin').addEventListener('click', e => {
   const b = e.target.closest('[data-add]'); if (!b || !TL.doc) return;
-  const m = (TL.bin === 'videos' ? TL.media.videos : TL.media.sounds)[Number(b.dataset.add)];
-  if (TL.bin === 'videos') addClip(m.source, m.label, m.seconds);
-  else if (m.kind === 'music') { snap(); TL.doc.music = { asset: m.asset, volume: 0.4, label: m.label }; TL.sel = { type: 'music' }; draw(); changed(); }
+  const m = (TL.media[TL.bin] || [])[Number(b.dataset.add)];
+  if (TL.bin === 'stills') { TL.urls[m.source] = m.url; addClip(m.source, m.label, 3, true); }
+  else if (TL.bin === 'videos') addClip(m.source, m.label, m.seconds);
+  else if (m.kind === 'music') { snap(); TL.doc.music = { asset: m.asset, volume: 0.4, label: m.label, start: 0, offset: 0, duck: true }; TL.sel = { type: 'music' }; draw(); changed(); }
   else { snap(); TL.doc.voices.push({ asset: m.asset, start: Number(TL.T.toFixed(2)), volume: 1, label: m.label, seconds: m.seconds }); TL.sel = { type: 'voice', i: TL.doc.voices.length - 1 }; draw(); changed(); }
 });
-function addClip(source, label, secs) {
-  snap(); TL.lens[source] = secs || TL.lens[source];
-  clips().push({ source, in: 0, out: Number((secs || 5).toFixed(2)), label: (label || '').slice(0, 80) });
+function addClip(source, label, secs, still) {
+  snap(); TL.lens[source] = still ? 20 : secs || TL.lens[source];
+  clips().push({ source, in: 0, out: Number((secs || 5).toFixed(2)), label: (label || '').slice(0, 80), ...(still ? { still: true, move: 'push' } : {}) });
   TL.sel = { type: 'clip', i: clips().length - 1 }; draw(); changed();
   if (clips().length === 1) seek(0);
 }
@@ -205,6 +234,7 @@ $('tlUpload').addEventListener('change', async e => {
   try {
     const a = await uploadFile(f);
     if (a.kind === 'video') addClip(a.id, f.name, a.seconds);
+    else if (a.kind === 'image') { TL.urls[a.id] = a.url; addClip(a.id, f.name, 3, true); }
     else { snap(); TL.doc.voices.push({ asset: a.id, start: Number(TL.T.toFixed(2)), volume: 1, label: f.name, seconds: a.seconds }); draw(); changed(); }
   } catch (x) { err(x.message); }
 });
@@ -249,10 +279,13 @@ $('tlClips').addEventListener('drop', e => {
 $('tlEdit').addEventListener('focusin', e => { if (e.target.matches('[data-f]')) snap(); });
 $('tlEdit').addEventListener('input', e => {
   const f = e.target.dataset.f, s = TL.sel; if (!f || !s) return;
-  const obj = s.type === 'clip' ? clips()[s.i] : s.type === 'music' ? TL.doc.music : s.type === 'voice' ? TL.doc.voices[s.i] : TL.doc.captions[s.i];
-  obj[f] = f === 'text' ? e.target.value : Number(e.target.value);
+  const obj = s.type === 'clip' ? clips()[s.i] : s.type === 'music' ? TL.doc.music : s.type === 'voice' ? TL.doc.voices[s.i]
+    : s.type === 'super' ? TL.doc.supers[s.i] : TL.doc.captions[s.i];
+  obj[f] = e.target.type === 'checkbox' ? e.target.checked : ['text', 'transition', 'move', 'place'].includes(f) ? e.target.value : Number(e.target.value);
+  if (f === 'transition' && !obj.transition) delete obj.transition;
   if (s.type === 'clip') { const len = TL.lens[obj.source] || 3600; obj.in = Math.max(0, Math.min(obj.in, len - 0.2)); obj.out = Math.max(obj.in + 0.2, Math.min(obj.out, len)); }
   if (s.type === 'cap') obj.end = Math.max(obj.start + 0.2, obj.end);
+  if (s.type === 'super') obj.end = Math.max(obj.start + 0.3, obj.end);
   draw(); changed();
 });
 $('tlEdit').addEventListener('click', e => {
@@ -260,7 +293,7 @@ $('tlEdit').addEventListener('click', e => {
   snap();
   if (d === 'del') {
     if (s.type === 'clip') clips().splice(s.i, 1); else if (s.type === 'music') TL.doc.music = null;
-    else if (s.type === 'voice') TL.doc.voices.splice(s.i, 1); else TL.doc.captions.splice(s.i, 1);
+    else if (s.type === 'voice') TL.doc.voices.splice(s.i, 1); else if (s.type === 'super') TL.doc.supers.splice(s.i, 1); else TL.doc.captions.splice(s.i, 1);
     TL.sel = null;
   } else if (s.type === 'clip' && (d === 'left' || d === 'right')) {
     const j = s.i + (d === 'left' ? -1 : 1); if (j < 0 || j >= clips().length) return;
@@ -271,6 +304,7 @@ $('tlEdit').addEventListener('click', e => {
     if (d === 'here') c.out = Number(at.toFixed(2));
     else clips().splice(s.i + 1, 0, { ...c, in: Number(at.toFixed(2)) }), c.out = Number(at.toFixed(2));
   } else if (s.type === 'voice' && d === 'here') TL.doc.voices[s.i].start = Number(TL.T.toFixed(2));
+  else if (s.type === 'music' && d === 'here') TL.doc.music.start = Number(TL.T.toFixed(2));
   err(''); draw(); changed();
 });
 $('tlAddCap').onclick = () => {
@@ -279,6 +313,14 @@ $('tlAddCap').onclick = () => {
   TL.doc.captions.push({ start: Number(TL.T.toFixed(2)), end: Number((TL.T + 2.5).toFixed(2)), text: t('New caption') });
   TL.doc.captions.sort((a, b) => a.start - b.start);
   TL.sel = { type: 'cap', i: TL.doc.captions.findIndex(c => c.start === Number(TL.T.toFixed(2))) }; draw(); changed();
+};
+$('tlAddSuper').onclick = () => {
+  if (!TL.doc) return;
+  snap(); TL.doc.supers = TL.doc.supers || [];
+  const at = Number(TL.T.toFixed(2));
+  TL.doc.supers.push({ start: at, end: Number((at + 2).toFixed(2)), text: t('New super'), place: 'middle' });
+  TL.doc.supers.sort((a, b) => a.start - b.start);
+  TL.sel = { type: 'super', i: TL.doc.supers.findIndex(c => c.start === at) }; draw(); changed();
 };
 // a script spread over the edit: each sentence on screen for as long as it takes to read
 $('tlCapScript').onclick = async () => {
@@ -314,29 +356,56 @@ function at(T) {                            // which clip, and where in it, at t
   for (let i = clips().length - 1; i >= 0; i--) if (T >= st[i]) return { i, local: clips()[i].in + (T - st[i]) };
   return clips().length ? { i: 0, local: clips()[0].in } : null;
 }
-function caption() { const c = TL.doc.captions.find(c => TL.T >= c.start && TL.T < c.end); $('tlCap').textContent = c ? c.text : ''; }
+function caption() {
+  const c = TL.doc.captions.find(c => TL.T >= c.start && TL.T < c.end); $('tlCap').textContent = c ? c.text : '';
+  const s = (TL.doc.supers || []).find(c => TL.T >= c.start && TL.T < c.end);
+  $('tlSuper').textContent = s ? s.text : ''; $('tlSuper').className = 'tl-super ' + (s ? s.place : '');
+}
 function srcOf(c) { const m = TL.media.videos.find(v => v.source === c.source); return TL.urls[c.source] || (m ? m.url : null); }
 async function seek(T) {
   if (!TL.doc) return;
   TL.T = Math.max(0, Math.min(T, total())); const p = at(TL.T);
   if (p) {
     TL.cur = p.i; const c = clips()[p.i]; let url = srcOf(c);
-    if (!url && c.source.startsWith('as_')) { try { url = (await api('/api/assets/' + c.source)).url; } catch {} }
-    if (url && !V().src.endsWith(url)) V().src = url;
-    try { V().currentTime = p.local; } catch {}
+    if (!url && c.source.startsWith('as_')) { try { url = (await api('/api/assets/' + c.source)).url; TL.urls[c.source] = url; } catch {} }
+    // a picture shows as itself and plays on a clock (a <video> can't hold a picture)
+    $('tlImg').hidden = !c.still; V().hidden = !!c.still;
+    if (c.still) { if (url && !$('tlImg').src.endsWith(url)) $('tlImg').src = url; V().pause(); stillClock(); }
+    else {
+      if (url && !V().src.endsWith(url)) V().src = url;
+      try { V().currentTime = p.local; } catch {}
+    }
   }
   caption(); head(); $('tlTime').textContent = `${mmss(TL.T)} / ${mmss(total())}`;
   syncSound(TL.playing);
 }
+let clock = 0;
+function stillClock() {
+  cancelAnimationFrame(clock);
+  if (!TL.playing) return;
+  let last = performance.now();
+  const tick = now => {
+    const c = clips()[TL.cur]; if (!TL.playing || !c || !c.still) return;
+    TL.T += (now - last) / 1000; last = now;
+    caption(); head(); $('tlTime').textContent = `${mmss(TL.T)} / ${mmss(total())}`; syncSound(true);
+    if (TL.T >= starts()[TL.cur] + c.out - c.in - 0.02) {
+      if (TL.cur + 1 < clips().length) seek(starts()[TL.cur + 1] + 0.001).then(() => TL.playing && !clips()[TL.cur].still && V().play().catch(() => {}));
+      else { TL.playing = false; stopSound(); $('tlPlay').textContent = t('Play'); }
+      return;
+    }
+    clock = requestAnimationFrame(tick);
+  };
+  clock = requestAnimationFrame(tick);
+}
 V().addEventListener('loadedmetadata', () => { const p = at(TL.T); if (p) V().currentTime = p.local; if (TL.playing) V().play().catch(() => {}); });
 V().addEventListener('timeupdate', () => {
   if (!TL.doc || !clips().length) return;
-  const c = clips()[TL.cur]; if (!c) return;
+  const c = clips()[TL.cur]; if (!c || c.still) return;
   TL.T = starts()[TL.cur] + (V().currentTime - c.in);
   caption(); head(); $('tlTime').textContent = `${mmss(TL.T)} / ${mmss(total())}`;
   if (TL.playing) syncSound(true);
   if (V().currentTime >= c.out - 0.04) {
-    if (TL.cur + 1 < clips().length) seek(starts()[TL.cur + 1] + 0.001).then(() => TL.playing && V().play().catch(() => {}));
+    if (TL.cur + 1 < clips().length) seek(starts()[TL.cur + 1] + 0.001).then(() => TL.playing && !clips()[TL.cur].still && V().play().catch(() => {}));
     else { V().pause(); TL.playing = false; stopSound(); $('tlPlay').textContent = t('Play'); }
   }
 });
@@ -344,7 +413,8 @@ $('tlPlay').onclick = async () => {
   if (!clips().length) return;
   TL.playing = !TL.playing; $('tlPlay').textContent = t(TL.playing ? 'Pause' : 'Play');
   V().muted = TL.doc.keep_sound === false;            // the clips' own sound only when the made video keeps it
-  if (TL.playing) { if (TL.T >= total() - 0.05) await seek(0); V().play().catch(() => {}); syncSound(true); } else { V().pause(); stopSound(); }
+  if (TL.playing) { if (TL.T >= total() - 0.05) await seek(0); if (clips()[TL.cur]?.still) stillClock(); else V().play().catch(() => {}); syncSound(true); }
+  else { V().pause(); cancelAnimationFrame(clock); stopSound(); }
 };
 
 /* ---------- music and voice lines in the preview, kept in step with the picture ---------- */
@@ -356,7 +426,8 @@ async function urlOf(asset) {
 }
 async function layers() {
   const out = [];
-  if (TL.doc.music) out.push({ asset: TL.doc.music.asset, start: 0, volume: TL.doc.music.volume, kind: 'music' });
+  const m = TL.doc.music;
+  if (m) out.push({ asset: m.asset, start: m.start || 0, offset: m.offset || 0, volume: m.volume, kind: 'music', duck: m.duck !== false });
   for (const v of TL.doc.voices) out.push({ asset: v.asset, start: v.start, volume: v.volume, kind: 'voice' });
   for (const l of out) if (!SND.has(l.asset)) { const a = new Audio(); a.preload = 'auto'; a.src = (await urlOf(l.asset)) || ''; SND.set(l.asset, a); }
   return out;
@@ -368,10 +439,10 @@ async function syncSound(play) {
   const used = new Set();
   for (const l of ls) {
     const a = SND.get(l.asset); used.add(l.asset);
-    const local = TL.T - l.start, dur = a.duration || 1e9;
+    const local = TL.T - l.start + (l.offset || 0), dur = a.duration || 1e9;
     // the music dips under a voice, as it does in the made video
-    a.volume = Math.max(0, Math.min(1, l.volume * (l.kind === 'music' && voiceNow ? 0.4 : 1)));
-    if (play && local >= 0 && local < dur && TL.T < total()) {
+    a.volume = Math.max(0, Math.min(1, l.volume * (l.kind === 'music' && l.duck && voiceNow ? 0.4 : 1)));
+    if (play && TL.T >= l.start && local < dur && TL.T < total()) {
       if (Math.abs(a.currentTime - local) > 0.25) a.currentTime = local;
       if (a.paused) a.play().catch(() => {});
     } else if (!a.paused) a.pause();

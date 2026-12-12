@@ -189,17 +189,24 @@ TRANSITIONS = ("fade", "fadeblack", "wipeleft", "slideleft", "circleopen")
 
 def sequence(clips: list[Path], out: Path, size: tuple[int, int], crossfade: float,
              music: Path | None, keep_clip_sound: bool, lengths: list[float] | None = None,
-             fades: list[str] | None = None, transition: str = "fade") -> float:
+             fades: list[str] | None = None, transition: str = "fade",
+             joins: list[tuple[str, float]] | None = None) -> float:
     """Join clips (each fitted to size) with crossfades. Returns the length in seconds. With lengths, only the start
     of each clip is used (cuts moved onto the music's beat). fades: per clip 'in', 'out', 'both' or '': the clip
     rises out of black and/or falls back into it, as the ad it copies did. transition: how one clip becomes the next
-    (one of TRANSITIONS) when there is a crossfade."""
+    (one of TRANSITIONS) when there is a crossfade. joins: per clip after the first, (transition, overlap seconds),
+    "cut" with 0 for a straight cut: an edit where each cut is chosen (Timeline, 2026-12-12)."""
     transition = transition if transition in TRANSITIONS else "fade"
     w, h = size
     durs = [media.probe(c).get("seconds") or 0 for c in clips]
     if lengths:
         durs = [min(d, l) if l else d for d, l in zip(durs, list(lengths) + [None] * len(durs))]
     xf = max(0.0, min(crossfade, *(d / 3 for d in durs))) if len(clips) > 1 else 0.0
+    if joins and len(joins) == len(clips) - 1:
+        js = [(fx if fx in TRANSITIONS else "fade", min(ov, durs[i] / 3, durs[i + 1] / 3)) if fx != "cut" and ov > 0 else ("cut", 0.0)
+              for i, (fx, ov) in enumerate(joins)]
+    else:
+        js = [(transition, xf) if xf > 0 else ("cut", 0.0)] * (len(clips) - 1)
     args = FF[:]
     for c in clips:
         args += ["-i", str(c)]
@@ -213,17 +220,19 @@ def sequence(clips: list[Path], out: Path, size: tuple[int, int], crossfade: flo
         if fd in ("out", "both"):
             d_out = min(FADE_OUT_MAX, durs[i] * 0.15)
             fx += f",fade=t=out:st={max(0.0, durs[i] - d_out):.3f}:d={d_out:.3f}"
-        fc.append(f"[t{i}]trim=0:{durs[i]:.3f},setpts=PTS-STARTPTS{fx}[v{i}]")
+        # one time base for every clip and join: a straight cut then a crossfade failed to join (2026-12-12)
+        fc.append(f"[t{i}]trim=0:{durs[i]:.3f},setpts=PTS-STARTPTS{fx},settb=AVTB[v{i}]")
         vlabels.append(f"v{i}")
     # chain xfades
     cur, t = vlabels[0], durs[0]
     for i in range(1, len(clips)):
         nxt = f"x{i}"
-        if xf > 0:
-            fc.append(f"[{cur}][v{i}]xfade=transition={transition}:duration={xf}:offset={t - xf:.3f}[{nxt}]")
-            t += durs[i] - xf
+        fx, ov = js[i - 1]
+        if ov > 0:
+            fc.append(f"[{cur}][v{i}]xfade=transition={fx}:duration={ov:.3f}:offset={t - ov:.3f}[{nxt}]")
+            t += durs[i] - ov
         else:
-            fc.append(f"[{cur}][v{i}]concat=n=2:v=1:a=0[{nxt}]")
+            fc.append(f"[{cur}][v{i}]concat=n=2:v=1:a=0,settb=AVTB[{nxt}]")
             t += durs[i]
         cur = nxt
     total = t
@@ -241,7 +250,8 @@ def sequence(clips: list[Path], out: Path, size: tuple[int, int], crossfade: flo
         cur_a = "s0"
         for i in range(1, len(clips)):
             na = f"a{i}"
-            fc.append(f"[{cur_a}][s{i}]" + (f"acrossfade=d={xf}" if xf > 0 else "concat=n=2:v=0:a=1") + f"[{na}]")
+            ov = js[i - 1][1]
+            fc.append(f"[{cur_a}][s{i}]" + (f"acrossfade=d={ov:.3f}" if ov > 0 else "concat=n=2:v=0:a=1") + f"[{na}]")
             cur_a = na
         amap = ["-map", f"[{cur_a}]", "-c:a", "aac", "-b:a", "192k"]
     args += ["-filter_complex", ";".join(fc), "-map", "[vout]", *amap, "-c:v", "libx264", "-crf", "17",

@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 
-from .. import approvals, assets, audit, recipes, store
+from .. import approvals, assets, audit, notify, recipes, store
 from .. import auth
 from ..config import ROOT
 from .runs import _run_or_404
@@ -46,6 +46,10 @@ def _approval_payload(run: dict, for_client: bool = False, request: Request | No
         out["studio"] = {"name": BRAND["name"], "accent": BRAND["accent"]}
         out["client_brand"] = {"name": kit.get("name") or "", "logo": logo}
     return out
+
+
+def _title(run: dict) -> str:
+    return (run.get("fields") or {}).get("product_name") or run["recipe"]
 
 
 class ApprovalReq(BaseModel):
@@ -104,6 +108,7 @@ def approval_act(rid: str, req: ApprovalReq, request: Request):
     except ValueError as e:
         raise HTTPException(400, str(e))
     audit.log("sign-off", f"{req.action.replace('_', ' ')} on {rid}" + (f": “{req.note[:120]}”" if req.note else ""), who, run=rid, role=role)
+    notify.send(req.action, _title(run), who, rid, req.note)
     return _approval_payload(run, request=request)
 
 
@@ -205,6 +210,7 @@ def client_act(token: str, req: ClientActReq, request: Request):
     except ValueError as e:
         raise HTTPException(400, str(e))
     audit.log("sign-off", f"Client: {req.action.replace('_', ' ')} on {run['id']}", f"{req.who} (client link)", run=run["id"], via=via)
+    notify.send(req.action, _title(run), f"{req.who} (client)", run["id"], req.note)
     return _approval_payload(run, for_client=True)
 
 
@@ -223,6 +229,7 @@ def client_comment(token: str, req: ClientCommentReq):
         approvals.comment(run, req.who, "client", req.text, req.slot, req.at, req.pin.model_dump() if req.pin else None)
     except ValueError as e:
         raise HTTPException(400, str(e))
+    notify.send("client_comment", _title(run), f"{req.who} (client)", run["id"], req.text)
     return _approval_payload(run, for_client=True)
 
 

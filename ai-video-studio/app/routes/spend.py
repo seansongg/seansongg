@@ -3,12 +3,12 @@ import time
 import csv
 import io
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from .. import recipes, store
-from .. import audit, auth, budget, egress
+from .. import audit, auth, budget, egress, notify
 
 api = APIRouter()
 
@@ -113,6 +113,42 @@ def audit_log(request: Request, kind: str | None = None, limit: int = 300):
     """Who changed what: sign-offs, client links, budgets, rules, brand kits, the AI label, lessons. Admins."""
     auth.require(request, "admin")
     return {"kinds": list(audit.KINDS), "entries": audit.entries(kind, max(1, min(1000, limit)))}
+
+
+class NotifyReq(BaseModel):
+    url: str = Field("", max_length=500)
+    events: list[str] = Field(default_factory=list, max_length=10)
+    base: str = Field("", max_length=200)
+
+
+@api.get("/api/notify")
+def get_notify(request: Request):
+    """Where the studio says it is someone's turn (an incoming webhook). Admins."""
+    auth.require(request, "admin")
+    return {**notify.settings(), "all_events": notify.EVENTS}
+
+
+@api.put("/api/notify")
+def put_notify(req: NotifyReq, request: Request):
+    auth.require(request, "admin")
+    try:
+        out = notify.save(req.url, req.events, req.base)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    audit.log("rules", "Notifications: " + ("on" if out["url"] else "off") + (f" ({', '.join(out['events'])})" if out["url"] else ""),
+              audit.who_of(request))
+    return {**out, "all_events": notify.EVENTS}
+
+
+@api.post("/api/notify/test")
+def test_notify(request: Request):
+    auth.require(request, "admin")
+    if not notify.settings()["url"]:
+        raise HTTPException(400, "Save a webhook address first.")
+    ok = notify.test()
+    if not ok:
+        raise HTTPException(502, "The webhook did not accept the test message. Check the address.")
+    return {"ok": True}
 
 
 @api.get("/api/budget")

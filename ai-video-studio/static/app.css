@@ -1046,3 +1046,10 @@ html:lang(ko) body{word-break:keep-all;overflow-wrap:anywhere}
 .lg-poly{fill:rgba(143,123,255,.18);stroke:#8f7bff;stroke-width:2}
 .lg-dot{fill:#8f7bff;stroke:#fff;stroke-width:2}
 .lg-n{fill:#fff;font:600 11px system-ui;text-anchor:middle}
+.nt-events{display:flex;flex-wrap:wrap;gap:6px 18px}
+/* timeline: pictures, supers and per-cut joins (2026-12-12) */
+.tl-img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+.tl-super{position:absolute;left:8%;right:8%;top:50%;transform:translateY(-50%);text-align:center;color:#fff;font:800 28px/1.15 var(--font);text-shadow:0 2px 6px rgba(0,0,0,.6);margin:0;pointer-events:none}
+.tl-super.top{top:14%;transform:none}.tl-super.lower{top:auto;bottom:24%;transform:none}.tl-super:empty{display:none}
+.tl-it.super{background:#5a2f3a}.tl-it.clip.still{background:#30503a}
+.tl-it.clip.cut{box-shadow:inset 3px 0 0 #e9e9ef}.tl-it.clip.fx{box-shadow:inset 3px 0 0 var(--accent)}

@@ -209,13 +209,13 @@
       </div>
       <div class="tl-main">
         <div class="tl-preview">
-          <div class="tl-screen" id="tlScreen"><video id="tlVideo" playsinline preload="auto"></video><p class="tl-cap" id="tlCap"></p><p class="tl-empty" id="tlEmpty">Add clips from the library on the right.</p></div>
+          <div class="tl-screen" id="tlScreen"><video id="tlVideo" playsinline preload="auto"></video><img id="tlImg" class="tl-img" alt="" hidden><p class="tl-super" id="tlSuper"></p><p class="tl-cap" id="tlCap"></p><p class="tl-empty" id="tlEmpty">Add clips from the library on the right.</p></div>
           <div class="inline gap"><button type="button" class="btn ghost" id="tlPlay">Play</button><span class="sub" id="tlTime">0:00 / 0:00</span><span class="sub">Space plays and pauses. Drag a clip's edges to trim it.</span></div>
         </div>
         <aside class="tl-bin">
-          <div class="seg" id="tlBinTab"><button type="button" data-b="videos" class="on">Videos</button><button type="button" data-b="sounds">Sounds</button></div>
+          <div class="seg" id="tlBinTab"><button type="button" data-b="videos" class="on">Videos</button><button type="button" data-b="stills">Pictures</button><button type="button" data-b="sounds">Sounds</button></div>
           <div class="tl-binlist" id="tlBin"></div>
-          <label class="drop wide"><input type="file" id="tlUpload" accept="video/*,audio/*"><span class="drop-text"><b>Add a file</b><small>A video for the video track, or a sound</small></span></label>
+          <label class="drop wide"><input type="file" id="tlUpload" accept="video/*,audio/*,image/*"><span class="drop-text"><b>Add a file</b><small>A video or picture for the video track, or a sound</small></span></label>
         </aside>
       </div>
       <div class="tl-tracks" id="tlTracks">
@@ -224,6 +224,7 @@
         <div class="tl-track"><span class="tl-lab">Music</span><div class="tl-row" id="tlMusic"></div></div>
         <div class="tl-track"><span class="tl-lab">Voice</span><div class="tl-row" id="tlVoices"></div></div>
         <div class="tl-track"><span class="tl-lab">Captions</span><div class="tl-row" id="tlCaps"></div></div>
+        <div class="tl-track"><span class="tl-lab">Supers</span><div class="tl-row" id="tlSupers"></div></div>
         <i class="tl-head" id="tlHead"></i>
       </div>
       <div class="tl-under">
@@ -231,6 +232,7 @@
         <div class="tl-do">
           <button type="button" class="btn ghost" id="tlAddCap">Add a caption at the playhead</button>
           <button type="button" class="btn ghost" id="tlCapScript">Captions from a script</button>
+          <button type="button" class="btn ghost" id="tlAddSuper">Add a super at the playhead</button>
           <div class="inline gap"><label class="inline">Caption look <select id="tlCapStyle"><option value="clean">Outlined</option><option value="box">On a box</option></select></label>
             <label class="inline">Place <select id="tlCapPlace"><option value="bottom">Bottom</option><option value="middle">Middle</option><option value="top">Top</option></select></label></div>
           <button type="button" class="btn" id="tlRender">Make the video · free</button>
@@ -963,6 +965,14 @@
       <p class="sub">Who changed what in the studio: sign-offs, client links, budgets, rules, brand kits, the AI label, lessons and product cards. Admins only.</p>
       <label class="inline">Show <select id="auKind"><option value="">Everything</option></select></label>
       <div class="eg-wrap"><table class="eg-log"><thead><tr><th>When</th><th>What</th><th>Change</th><th>Who</th></tr></thead><tbody id="auLog"></tbody></table></div>
+    </section>
+    <section id="ntSec" class="eg-rules" hidden>
+      <h3>Notifications</h3>
+      <p class="sub">One line in your team channel when it is someone's turn: work sent to the art director or the client, approved or sent back, and new client comments. Paste the channel's incoming webhook address (KakaoWork, Microsoft Teams, Slack). Admins only.</p>
+      <label>Webhook address <input id="ntUrl" type="text" inputmode="url" maxlength="500" placeholder="Paste the channel's webhook address"></label>
+      <label>Studio address for links <input id="ntBase" type="text" inputmode="url" maxlength="200" placeholder="This studio's web address"></label>
+      <div id="ntEvents" class="nt-events"></div>
+      <span class="inline gap"><button type="button" class="btn" id="ntSave">Save notifications</button><button type="button" class="btn ghost" id="ntTest">Send a test</button><span class="sub" id="ntMsg"></span></span>
     </section>
   </div>
 </dialog>

@@ -4211,3 +4211,182 @@ def test_an_ad_batch_makes_each_look_as_its_own_named_version(client, photos):
     assert sorted(o["look"] for o in ads) == ["colour_block", "editorial"]
     cb = next(o for o in ads if o["look"] == "colour_block")
     assert cb["label"].endswith("Colour block") and cb["ad_name"].endswith("-1x1-CB")
+
+
+def test_the_team_channel_hears_when_it_is_someones_turn(client, monkeypatch):
+    """Client decisions and comments went unseen until someone opened the studio (2026-12-12). An admin saves an
+    incoming webhook; each sign-off step and client comment sends one line with a link to that sign-off; nothing is
+    sent without a webhook, events left unticked stay quiet, and a dead webhook never breaks the step."""
+    import time
+    import urllib.request
+    from app import notify
+    real_post = notify._post
+    sent = []
+    monkeypatch.setattr(notify, "_post", lambda url, body: (sent.append((url, body["text"])) or (True, "200")))
+    assert client.put("/api/notify", json={"url": "http://plain.example/hook", "events": ["submit"]}).status_code == 400
+    r = client.post("/api/images", json={"prompt": "A notify shelf", "count": 1, "provider": "mock"})
+    gid = r.json()["group_id"]
+    ids = [x["id"] for x in store.list_jobs(50) if x.get("group_id") == gid]
+    end = time.time() + 60
+    while time.time() < end and store.get_job(ids[0])["status"] in ("queued", "running"):
+        time.sleep(0.3)
+    ids = [i for i in ids if ((store.get_job(i).get("inputs") or {}).get("result_asset") or {}).get("id")][:1]
+    r = client.post("/api/review-set", json={"jobs": ids, "title": "Notify shelf"})
+    assert r.status_code == 200, (r.text, [store.get_job(i)["status"] for i in ids])
+    rid = r.json()["run"]
+    act = lambda a, role, note="": client.post(f"/api/runs/{rid}/approval", json={"action": a, "who": "Kim", "role": role, "note": note})
+    assert act("submit", "maker").status_code == 200
+    time.sleep(0.3)
+    assert sent == []                                                     # no webhook: nothing goes out
+    ok = client.put("/api/notify", json={"url": "https://hooks.example/abc", "events": ["ad_approve", "client_approve", "client_comment"],
+                                         "base": "https://studio.example/"})
+    assert ok.status_code == 200 and ok.json()["base"] == "https://studio.example"
+    assert act("request_changes", "ad", "Warmer light").status_code == 200   # unticked event: quiet
+    assert act("submit", "maker").status_code == 200                         # unticked
+    assert act("ad_approve", "ad").status_code == 200
+    tok = client.get(f"/api/runs/{rid}/approval").json()["approval"]["token"]
+    assert client.post(f"/api/review/{tok}/comments", json={"who": "Client Park", "text": "Love the shelf"}).status_code == 200
+    time.sleep(0.3)
+    assert client.post(f"/api/review/{tok}", json={"action": "client_approve", "who": "Client Park"}).status_code == 200
+    client.cookies.clear()
+    end = time.time() + 5
+    while time.time() < end and len(sent) < 3:
+        time.sleep(0.1)
+    texts = [t for _, t in sent]
+    assert len(texts) == 3, texts
+    assert "sent to the client" in texts[0] and f"https://studio.example/#signoff={rid}" in texts[0]
+    assert "client comment" in texts[1] and "Love the shelf" in texts[1] and "Client Park" in texts[1]
+    assert "approved by the client" in texts[2] and "Notify shelf" in texts[2]
+    # a dead webhook never breaks the step: the failure is logged, not raised
+    monkeypatch.setattr(notify, "_post", real_post)
+    def down(*a, **k):
+        raise OSError("down")
+    monkeypatch.setattr(urllib.request, "urlopen", down)
+    assert notify.send("ad_approve", "x", "y", rid, wait=True) is True
+    assert '"ok": false' in notify.LOG.read_text().splitlines()[-1]
+    assert client.post("/api/notify/test").status_code == 502
+    client.put("/api/notify", json={"url": "", "events": []})
+    assert client.post("/api/notify/test").status_code == 400
+
+
+def _check_texts():
+    """Every "text" a check can carry, from the source: literals as they are, f-strings with {} for each value, and
+    each branch of a conditional or a joined string."""
+    import ast, pathlib
+    root = pathlib.Path(__file__).resolve().parents[1] / "app"
+
+    def render(x):
+        if isinstance(x, ast.Constant) and isinstance(x.value, str):
+            return [x.value]
+        if isinstance(x, ast.JoinedStr):
+            return ["".join(p.value if isinstance(p, ast.Constant) else "{}" for p in x.values)]
+        if isinstance(x, ast.IfExp):
+            return render(x.body) + render(x.orelse)
+        if isinstance(x, ast.BinOp) and isinstance(x.op, ast.Add):
+            return [a + b for a in render(x.left) for b in render(x.right)][:16]
+        return ["{}"]
+    out = []
+    for p in sorted(root.rglob("*.py")):
+        if p.name in ("notify.py", "review.py"):       # a channel message and the words sent to the picture checker
+            continue
+        for node in ast.walk(ast.parse(p.read_text())):
+            if isinstance(node, ast.Dict):
+                for k, v in zip(node.keys, node.values):
+                    if isinstance(k, ast.Constant) and k.value == "text":
+                        out += [(f"{p.name}:{v.lineno}", s) for s in render(v)
+                                if any(c.isalpha() for c in s.replace("{}", ""))]
+    return out
+
+
+def test_every_check_the_server_writes_reads_in_korean():
+    """Checks came from the server in English and about sixty stayed English on the Korean page ("Product fills 62%
+    of the frame", "Shots 2 and 3 came out as the same picture") (2026-12-12). Every check text in app/, with sample
+    values for its numbers and names, translates."""
+    import itertools, re
+    names = {"Look: {}.": ["Editorial"], "{}, {} shots, {} s on average": ["fast cutting", "6", "1.2"],
+             "Brand guide: the {} colour #{} isn't in the brand palette.": ["Accent", "2a7a7c"],
+             "The product takes only {} of the frame in shot {} ({} shots need about {} or more); the rest is background.":
+                 ["45%", "2", "medium", "60%"]}
+    units = r"(?<![A-Za-z])(Runway|Claude|Amazon|YouTube|AI|ffmpeg|LUFS|dBTP|OpenCV|SRT|Faraday|shield|signal|lining)(?![A-Za-z])"
+    english = lambda k: re.search(r"[A-Za-z]{4,}", re.sub(units, "", re.sub(r'"[^"]*"', "", k)))
+    texts = _check_texts()
+    assert len(texts) > 80
+    tries = []
+    for where, t in texts:
+        n = t.count("{}")
+        if t in names:
+            combos = [names[t]]
+        else:
+            combos = [c for c in itertools.product(["3", "45%", "Medium"], repeat=min(n, 3))] or [()]
+        for c in combos:
+            s = t
+            for v in list(c) + ["3"] * (n - len(c)):
+                s = s.replace("{}", v, 1)
+            tries.append((where, t, s))
+    ko = _korean([s for _, _, s in tries])
+    ok = {t for (_, t, _), k in zip(tries, ko) if not english(k)}
+    missing = sorted({(w, t) for w, t, _ in tries if t not in ok})
+    assert not missing, missing
+
+
+def test_timeline_cuts_each_choose_their_join_and_pictures_supers_and_music_entry_work(client, tmp_path):
+    """Timeline had one transition for the whole edit, videos only, captions only and music from 0 s (2026-12-12).
+    Each cut picks its own join (a straight cut overlaps nothing), a picture holds on the video track with a slow
+    move, a super is drawn large over the picture, and the music comes in where it is set, from where it is set."""
+    import subprocess
+    from app import media, timeline
+    from app.config import OUTPUTS
+
+    def up(name, args, mime):
+        p = tmp_path / name
+        subprocess.run(["ffmpeg", "-v", "error", "-y"] + args + [str(p)], check=True)
+        with open(p, "rb") as fh:
+            return client.post("/api/assets", files={"file": (name, fh, mime)}).json()
+    red = up("r.mp4", ["-f", "lavfi", "-i", "color=c=red:s=640x360:d=3:r=24", "-pix_fmt", "yuv420p"], "video/mp4")
+    blue = up("b.mp4", ["-f", "lavfi", "-i", "color=c=blue:s=640x360:d=3:r=24", "-pix_fmt", "yuv420p"], "video/mp4")
+    Image.new("RGB", (800, 600), (20, 160, 40)).save(tmp_path / "g.png")
+    with open(tmp_path / "g.png", "rb") as fh:
+        pic = client.post("/api/assets", files={"file": ("g.png", fh, "image/png")}).json()
+    song = up("s.wav", ["-f", "lavfi", "-i", "sine=frequency=500:duration=10"], "audio/wav")
+    t = client.post("/api/timelines", json={"name": "Joins"}).json()
+    added = client.post(f"/api/timelines/{t['id']}/clips", json={"source": pic["id"], "label": "pic"})
+    assert added.status_code == 200, added.text
+    c0 = added.json()["doc"]["clips"][0]
+    assert c0["still"] is True and c0["out"] == 3.0 and c0["move"] == "push"
+    doc = {"format": "16:9", "crossfade": 0.6, "transition": "fade", "keep_sound": False,
+           "clips": [{"source": red["id"], "in": 0, "out": 3, "label": "red"},
+                     {"source": blue["id"], "in": 0, "out": 3, "label": "blue", "transition": "cut"},
+                     {"source": pic["id"], "in": 0, "out": 2.5, "label": "pic", "still": True, "move": "pull", "transition": "wipeleft"}],
+           "music": {"asset": song["id"], "volume": 1, "start": 4, "offset": 2, "duck": False},
+           "supers": [{"start": 0.5, "end": 2.5, "text": "SPRING SALE", "place": "middle"}, {"start": 1, "end": 1.1, "text": "x"}]}
+    r = client.put(f"/api/timelines/{t['id']}", json={"rev": added.json()["rev"], "doc": doc})
+    assert r.status_code == 200, r.text
+    d = r.json()["doc"]
+    assert [c.get("transition") for c in d["clips"]] == [None, "cut", "wipeleft"] and len(d["supers"]) == 1
+    assert timeline.joins(d) == [("cut", 0.0), ("wipeleft", 0.6)]
+    assert timeline.starts(d) == [0.0, 3.0, 5.4] and timeline.length(d) == 7.9
+    rr = client.post(f"/api/timelines/{t['id']}/render")
+    assert rr.status_code == 200, rr.text
+    j = rr.json()
+    out = OUTPUTS / j["output_path"]
+    meta = media.probe(out)
+    assert abs(meta["seconds"] - 7.9) < 0.25 and meta.get("has_audio")
+
+    def px(s, vf="scale=1:1"):
+        return subprocess.run(["ffmpeg", "-v", "error", "-ss", str(s), "-i", str(out), "-frames:v", "1", "-vf", vf,
+                               "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
+    assert px(2.8)[0] > 150 and px(3.1)[2] > 150 and px(3.1)[0] < 30     # a straight cut: red, then blue with no mix
+    g = px(7.0)
+    assert g[1] > g[0] and g[1] > g[2]                                 # the picture holds at the end
+    # the super: bright letters in the middle of the red frame while it shows, none before
+    mid = "crop=iw*0.6:ih*0.2:iw*0.2:ih*0.4,scale=1:1"
+    assert px(1.5, mid)[1] > px(0.2, mid)[1] + 12
+    # the music: silent before 4 s, sounding after
+    def loud(a, b):
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(a), "-t", str(b - a), "-i", str(out), "-vn", "-ac", "1",
+                              "-ar", "8000", "-f", "s16le", "-"], capture_output=True).stdout
+        x = np.abs(np.frombuffer(raw, dtype=np.int16).astype(float))
+        return x.mean() if len(x) else 0
+    assert loud(1, 3.5) < 50 and loud(4.6, 6) > 500
+    vids = client.get("/api/timeline-media").json()
+    assert "stills" in vids

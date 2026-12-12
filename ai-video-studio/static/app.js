@@ -59,6 +59,8 @@ async function boot() {
     .map(p => `<option value="${esc(p.id)}" ${p.available ? '' : 'disabled'}>${esc(p.name)}${p.available ? '' : ' (not set up)'}</option>`).join('');
   await refresh();
   setInterval(refresh, 4000);
+  // a notification's link opens that sign-off (2026-12-12)
+  if (m.startsWith('signoff=run_')) openApproval(decodeURIComponent(m.slice(8))).catch(() => {});
 }
 
 /* ---------- modes ---------- */
@@ -2416,7 +2418,7 @@ async function openEgress() {
       <td>${r.files.map(f => `${esc(f.name)} <small>${Math.round(f.bytes / 1024)} KB${f.face ? ' · ' + esc(tr('face')) : ''}</small>`).join('<br>') || (r.chars ? `<small>${r.chars} ${esc(tr('characters of text'))}</small>` : '')}</td>
       <td>${esc(r.who || '')}${r.project ? ' · ' + esc(r.project) : ''}</td></tr>`).join('') || `<tr><td colspan="5" class="sub">${esc(tr('Nothing has been sent yet.'))}</td></tr>`;
   } catch (x) { $('egErr').textContent = x.message; $('egErr').hidden = false; }
-  renderAudit();
+  renderAudit(); renderNotify();
   if (!$('egDlg').open) $('egDlg').showModal();
 }
 $('egBtn').onclick = openEgress;
@@ -2429,6 +2431,25 @@ async function renderAudit() {
     || `<tr><td colspan="4" class="sub">${esc(tr('Nothing recorded yet.'))}</td></tr>`;
 }
 $('auKind').onchange = renderAudit;
+// a line in the team channel when it is someone's turn: client decisions went unseen until someone opened the studio (2026-12-12)
+async function renderNotify() {
+  let d; try { d = await api('/api/notify'); } catch { $('ntSec').hidden = true; return; }
+  $('ntSec').hidden = false; $('ntUrl').value = d.url; $('ntBase').value = d.base || location.origin;
+  $('ntEvents').innerHTML = Object.entries(d.all_events).map(([k, v]) =>
+    `<label class="inline"><input type="checkbox" value="${esc(k)}" ${d.events.includes(k) ? 'checked' : ''}> ${esc(tr(v.charAt(0).toUpperCase() + v.slice(1)))}</label>`).join('');
+}
+$('ntSave').onclick = async () => {
+  try {
+    await api('/api/notify', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+      url: $('ntUrl').value.trim(), base: $('ntBase').value.trim(),
+      events: [...$('ntEvents').querySelectorAll('input:checked')].map(i => i.value) }) });
+    $('ntMsg').textContent = tr('Saved.'); renderNotify();
+  } catch (x) { $('ntMsg').textContent = x.message; }
+};
+$('ntTest').onclick = async () => {
+  try { await post('/api/notify/test', {}); $('ntMsg').textContent = tr('Test sent. Check the channel.'); }
+  catch (x) { $('ntMsg').textContent = x.message; }
+};
 $('egSave').onclick = async () => {
   try {
     await api('/api/policy', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({

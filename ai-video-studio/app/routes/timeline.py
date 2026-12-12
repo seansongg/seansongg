@@ -40,7 +40,10 @@ def _with_lengths(t: dict) -> dict:
         src = c["source"]
         try:
             lens[src] = timeline.source_path(src)[1]
-            urls[src] = f"/files/outputs/{store.get_job(src)['output_path']}" if src.startswith("job_") else assets.get(src)["url"]
+            j = store.get_job(src) if src.startswith("job_") else None
+            ra = ((j or {}).get("inputs") or {}).get("result_asset") or {}
+            urls[src] = (ra["url"] if j and ra.get("url") and not str(j.get("output_path")).endswith(".mp4")
+                         else f"/files/outputs/{j['output_path']}" if j else assets.get(src)["url"])
         except (ValueError, KeyError, TypeError, HTTPException):
             pass
     # and where each clip plays from: the preview opened black when a clip wasn't in the library list yet
@@ -114,11 +117,16 @@ def delete_timeline(tid: str):
 def timeline_media():
     """What can go on the timeline: finished videos and sounds from the library, newest first."""
     from ..providers.image_edit import IMAGE_TASKS
-    vids, sounds = [], []
+    vids, sounds, stills = [], [], []
     for j in store.list_jobs(400):
         if j["status"] != "succeeded":
             continue
         ra = (j.get("inputs") or {}).get("result_asset")
+        if j["task_type"] in IMAGE_TASKS and ra and str(ra.get("url", "")).lower().endswith(timeline.STILL_EXT):
+            # pictures hold on the video track (a title card, a product still between clips, 2026-12-12)
+            stills.append({"source": j["id"], "url": ra["url"], "thumb": ra["url"], "still": True, "seconds": 3.0,
+                           "label": (j.get("params") or {}).get("user_prompt") or (j.get("params") or {}).get("prompt") or "Picture"})
+            continue
         if j["task_type"] in ("tts", "music", "sfx") and ra:
             sounds.append({"asset": ra["id"], "url": ra["url"], "kind": {"tts": "voice"}.get(j["task_type"], j["task_type"]),
                            "label": (j.get("params") or {}).get("prompt") or j["task_type"], "seconds": ra.get("seconds")})
@@ -127,7 +135,7 @@ def timeline_media():
                          "thumb": f"/files/outputs/{j['inputs']['thumb']}" if (j.get("inputs") or {}).get("thumb") else None,
                          "label": (j.get("params") or {}).get("prompt") or j["task_type"],
                          "seconds": timeline.real_seconds(OUTPUTS / j["output_path"]) or j.get("est_seconds")})
-    return {"videos": vids[:80], "sounds": sounds[:80]}
+    return {"videos": vids[:80], "sounds": sounds[:80], "stills": stills[:80]}
 
 
 @api.get("/api/timeline-peaks/{aid}")
