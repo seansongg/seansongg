@@ -204,12 +204,42 @@ def render(doc: dict, work: Path, brand_font: Path | None = None) -> tuple[Path,
         if why:
             notes.append(why)
         burned = work / "captions.mp4"
-        if cs and voice.burn(cur, cs, burned, size, font, style=doc["cap_style"], place=doc["cap_place"]):
+        # clear of the product while each caption shows, as in a finished film: Timeline captions sat across it
+        # (2026-12-12)
+        avoid = voice.product_spans(cs, timeline_path(doc, size))
+        if cs and voice.burn(cur, cs, burned, size, font, style=doc["cap_style"], place=doc["cap_place"], avoid=avoid):
             cur = burned
         elif cs:
             notes.append("Captions couldn't be drawn on this computer; the SRT file has them.")
         (work / "captions.srt").write_text(voice.srt(cs), encoding="utf-8")
     return cur, total, notes
+
+
+def timeline_path(doc: dict, size: tuple[int, int]) -> list | None:
+    """The product's path through the edit, in the edit's frame: each clip's own track (camera moves made here or the
+    motion check), trimmed, shifted to where the clip sits, and fitted the way the edit fits it (whole picture on a
+    blurred fill). Clips without a track add nothing, so captions there go where the style puts them."""
+    from .recipes.finish import _clip_track
+    W, H = size
+    out, start = [], 0.0
+    for c in doc["clips"]:
+        a, b = float(c["in"]), float(c["out"])
+        if c["source"].startswith("job_"):
+            j = store.get_job(c["source"])
+            track = (_clip_track(j) or []) if j else []
+            if track:
+                pr = media.probe(OUTPUTS / j["output_path"])
+                sw, sh = pr.get("width") or W, pr.get("height") or H
+                s = min(W / sw, H / sh)
+                fw, fh = sw * s, sh * s
+                ox, oy = (W - fw) / 2 / W, (H - fh) / 2 / H
+                kx, ky = fw / W, fh / H
+                for x in track:
+                    bx = x.get("box")
+                    if bx and a <= x["t"] <= b:
+                        out.append((start + x["t"] - a, [ox + bx[0] * kx, oy + bx[1] * ky, ox + bx[2] * kx, oy + bx[3] * ky]))
+        start += max(0.0, (b - a) - doc["crossfade"])
+    return sorted(out, key=lambda p: p[0]) or None
 
 
 def work_dir() -> Path:

@@ -4106,3 +4106,31 @@ def test_approval_comes_only_from_sign_off_and_pictures_can_be_sent_as_a_contact
     prov = finishing.provenance(store.get_job(ids[0]), {})
     assert prov["sign_off"]["approved"] is True and prov["sign_off"]["by"] == "Client Park"
     assert client.post("/api/review-set", json={"jobs": ["job_nope"]}).status_code == 400
+
+
+def test_timeline_captions_move_clear_of_the_product(client, tmp_path):
+    """Finished films kept captions clear of the product, but Timeline renders still drew them across it (2026-12-12).
+    The edit's product path comes from each clip's track, trimmed, shifted and fitted to the edit's shape; a clip with
+    no track leaves its captions where the style puts them."""
+    import subprocess
+    from app import timeline, voice, finishing
+    from app.config import OUTPUTS
+    vid = OUTPUTS / "tl_track_test.mp4"
+    subprocess.run(finishing.FF + ["-f", "lavfi", "-i", "testsrc2=s=1280x720:d=3:r=24", "-pix_fmt", "yuv420p", str(vid)],
+                   check=True, capture_output=True, timeout=120)
+    track = [{"t": t, "box": [0.4, 0.6, 0.6, 0.9]} for t in (0.5, 1.0, 1.5, 2.0, 2.5)]
+    j = store.create_job(task_type="image_to_video", provider="mock", model="m", params={}, inputs={"vcheck": {"track": track}},
+                         est_seconds=1, est_credits=0, est_usd=0)
+    store.update_job(j["id"], status="succeeded", output_path=vid.name)
+    plain = store.create_job(task_type="image_to_video", provider="mock", model="m", params={}, inputs={},
+                             est_seconds=1, est_credits=0, est_usd=0)
+    store.update_job(plain["id"], status="succeeded", output_path=vid.name)
+    doc = {"format": "9:16", "crossfade": 0.0, "clips": [{"source": j["id"], "in": 1.0, "out": 3.0},
+                                                           {"source": plain["id"], "in": 0.0, "out": 3.0}]}
+    path = timeline.timeline_path(doc, finishing.FORMATS["9:16"])
+    assert path and path[0][0] == 0.0                                  # trimmed: the clip's 1.0 s is the edit's 0 s
+    top = (1920 - 1080 * 720 / 1280) / 2 / 1920
+    assert abs(path[0][1][1] - (top + 0.6 * (1080 * 720 / 1280) / 1920)) < 0.01   # fitted into the tall frame
+    spans = voice.product_spans([(0.2, 1.5, "First"), (3.5, 4.5, "Second")], path)
+    assert spans[0] and spans[0][0] > top and spans[1] is None
+    vid.unlink(missing_ok=True)

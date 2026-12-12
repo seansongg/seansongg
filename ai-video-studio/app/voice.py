@@ -263,7 +263,7 @@ def caption_filter(cs: list, ass: Path, size: tuple[int, int], font: Path | None
 
     def event(a, b, t, i):
         """One caption line; with a place per caption, its own alignment and margin when they differ from the style's."""
-        if not per or i >= len(per):
+        if not per or i >= len(per) or per[i] is None:
             return line(a, b, t)
         al, mg = placed(per[i])
         tag = "{\\an%d}" % al if al != align else ""
@@ -515,7 +515,11 @@ def product_spans(cs: list, path: list | None) -> list | None:
     out = []
     for a, b, *_ in cs:
         boxes = [p[1] for p in path if a - 0.25 <= p[0] <= b + 0.25]
-        if not boxes:                              # the nearest point when none falls inside
-            boxes = [min(path, key=lambda p: min(abs(p[0] - a), abs(p[0] - b)))[1]]
+        if not boxes:                              # the nearest point when none falls inside, if it is close
+            near = min(path, key=lambda p: min(abs(p[0] - a), abs(p[0] - b)))
+            if min(abs(near[0] - a), abs(near[0] - b)) > 1.0:
+                out.append(None)                   # no product known here (a clip without a track): the style decides
+                continue
+            boxes = [near[1]]
         out.append((min(x[1] for x in boxes), max(x[3] for x in boxes)))
     return out
