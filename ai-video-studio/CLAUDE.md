@@ -35,6 +35,10 @@ change the user did not ask for):
   Remove the object's shadow with it, and look at the area with the contrast raised (about four times, around the
   wall's brightness): a hook's shadow left behind was stretched along the rim into a crescent that ended in a notch,
   which a normal view hid and the user found (2026-12-12). A shape you can't explain is not "part of the original".
+- A flaw found on one face or in one picture is looked for on every face of every picture in the set before any is
+  shown again, by measuring (the surface pattern of each face against the real material's, each line of letters, each
+  edge), not by eye. The plain lid was fixed on the face the user pointed at while the same box's side and another
+  picture's lid stayed plain (2026-12-12). A pattern laid on a face is softened to that picture's own sharpness.
 - Measure that lines of letters, a logo and the edges a picture is built on are level (or follow the surface they sit
   on) before showing it; a flaw noticed in a caption ("tilted 1 to 2 degrees; can be levelled") is fixed, not noted.
   A teaser and every lid carried a factory photo's 2° tilt (2026-12-12).
