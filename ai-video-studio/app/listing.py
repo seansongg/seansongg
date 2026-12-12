@@ -62,6 +62,10 @@ class Style:
             self.faces["text"] = self.faces["light"] = self.faces["fine"] = self.faces["num"] = Path(f["text"])
         self.paper = _rgb(b.get("listing_paper") or DEFAULT_STYLE["paper"])
         self.ink = _rgb(b.get("listing_ink") or DEFAULT_STYLE["ink"])
+        # the brand's own colour for an ad look that needs one (colour block, split, sticker); its ink when it has none
+        self.accent = _rgb(b["accent"]) if b.get("accent") else (_rgb(b["primary"]) if b.get("primary") else self.ink)
+        self.look = "editorial"
+        self.force_side = False
         self.muted = _rgb(DEFAULT_STYLE["muted"])
         self.line = _rgb(DEFAULT_STYLE["line"])
         self.logo = logo if logo and Path(logo).exists() else None

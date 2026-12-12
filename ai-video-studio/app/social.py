@@ -30,6 +30,50 @@ FORMATS = {
 SET_FORMATS = ("feed_1x1", "feed_4x5", "story_9x16")
 
 
+# named ad looks, each with the reason to pick it; colours come from the brand kit, so the brand guide still passes.
+# Every ad looked the same, a quiet photo over words, with no choice where taste decides (2026-12-12)
+LOOKS = {
+    "editorial": "Editorial: the photo with the words in the brand's ink; calm and premium.",
+    "colour_block": "Colour block: a solid band of the brand colour carries the words; bold, reads at a glance in a feed.",
+    "split": "Split: the photo on one side, the brand colour with the words on the other; clean and structured.",
+    "sticker": "Promo sticker: the offer in a round badge on the picture; for a sale or a launch offer.",
+}
+
+
+def _recoloured(st, colour):
+    import copy
+    s2 = copy.copy(st)
+    s2.paper = tuple(colour)
+    s2.ink = (255, 255, 255) if _luma(colour) < 0.4 else (24, 24, 26)
+    s2.look = "editorial"
+    return s2
+
+
+def _sticker(c, st, offer: str, fmt: str):
+    """The offer in a filled round badge at the top right, inside the safe area."""
+    w, h = c.size
+    r = int(min(w, h) * 0.12)
+    top = int(h * FORMATS[fmt]["safe"][0])
+    cx, cy = w - int(w * 0.06) - r, top + int(h * 0.03) + r
+    d = ImageDraw.Draw(c)
+    fill = tuple(st.accent)
+    ink = (255, 255, 255) if _luma(fill) < 0.4 else (24, 24, 26)
+    d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=fill)
+    size = int(r * 0.42)
+    while size > 10:
+        f = st.font("num", size)
+        lines = listing._wrap(d, offer, f, int(r * 1.5))
+        if len(lines) <= 3 and all(d.textlength(x, font=f) <= r * 1.55 for x in lines):
+            break
+        size -= 2
+    lh = int(f.size * 1.1)
+    y = cy - lh * len(lines) / 2 + lh / 2
+    for ln in lines:
+        d.text((cx, y), ln, font=f, fill=ink, anchor="mm")
+        y += lh
+    return [cx - r, cy - r, cx + r, cy + r]
+
+
 def _unit(fmt: str) -> int:
     """The size the words are scaled from: the width. A wide banner is shown about as wide as a feed post, so its words
     need the same share of the width to stay readable on a phone (sized from its height, they came out 10 px)."""
@@ -268,6 +312,24 @@ def compose(fmt: str, scene: Path | None, product: Path, st: listing.Style, head
     alignment and text colour; the checks then judge their layout the same way. `info` receives the geometry
     an editor needs (the word block, the photo's framing)."""
     adj = clean_adj(adj)
+    look = getattr(st, "look", "editorial")
+    if look in LOOKS and look != "editorial" and not adj and not bare:
+        w0, h0 = FORMATS[fmt]["size"]
+        if look == "sticker":
+            st2 = _recoloured(st, st.paper); st2.paper, st2.ink = st.paper, st.ink
+            c, checks = compose(fmt, scene, product, st2, headline, sub, cta, "" if offer else offer, box, info=info)
+            if offer:
+                badge = _sticker(c, st, offer, fmt)
+                if info is not None:
+                    info.setdefault("parts", {})["offer"] = badge
+            else:
+                checks.append({"level": "info", "text": "Promo sticker needs an offer; laid out without the badge."})
+            return c, checks + [{"level": "info", "text": "Look: " + LOOKS[look].split(":")[0] + "."}]
+        st2 = _recoloured(st, st.accent)
+        if look == "split" and w0 <= h0 * 1.4 and h0 <= w0 * 1.3:      # a story is too narrow to split: colour block
+            st2.force_side = True
+        c, checks = compose(fmt, scene, product, st2, headline, sub, cta, offer, None, info=info)
+        return c, checks + [{"level": "info", "text": "Look: " + LOOKS[look].split(":")[0] + "."}]
     if adj and scene is None:
         adj.pop("photo", None)
     if adj and not bare:
@@ -285,7 +347,7 @@ def compose(fmt: str, scene: Path | None, product: Path, st: listing.Style, head
     layout, text_col = "plain", ink
     words_x, words_y, words_w, align = w // 2, y0, w - 2 * margin, "center"
 
-    wide = w > h * 1.2                                 # banners: photo on the left, words on the right, always
+    wide = w > h * 1.2 or getattr(st, "force_side", False)   # banners (and the split look): photo left, words right
     if scene is not None:
         img = ImageOps.exif_transpose(Image.open(scene)).convert("RGB")
         fit = _fit_box(img.width, img.height, box, w, h, max(top_safe, int(h * 0.03)), y0 - int(h * 0.05), margin // 2) if box and not wide else None
@@ -326,12 +388,14 @@ def compose(fmt: str, scene: Path | None, product: Path, st: listing.Style, head
             else:                                    # no reliable box: never crop into the photo
                 panel_h = y0 - int(h * 0.04)
                 c = Image.new("RGB", (w, h), paper)
-                keep = min(1.0, (panel_h / w) * img.width / img.height)
+                # the share of the photo kept when it fills the panel's width; over 1 it is shorter than the panel
+                # and filling would leave black bands above and below it (2026-12-12)
+                keep = (panel_h / w) * img.width / img.height
                 pfit = _fit_box(img.width, img.height, box, w, panel_h, int(panel_h * 0.03), panel_h - int(panel_h * 0.03), margin // 2) if box else None
                 if pfit:                                 # full-width panel, cropped around the product's known box
                     sc2, ox2, oy2 = pfit
                     c.paste(img.resize((round(img.width * sc2), round(img.height * sc2)), Image.LANCZOS).crop((ox2, oy2, ox2 + w, oy2 + panel_h)), (0, 0))
-                elif keep >= 0.97:
+                elif 0.97 <= keep <= 1.0:
                     sc2 = w / img.width
                     im2 = img.resize((w, round(img.height * sc2)), Image.LANCZOS)
                     oy2 = (im2.height - panel_h) // 2

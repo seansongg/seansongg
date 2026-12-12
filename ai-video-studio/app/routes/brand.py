@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import assets, audit, auth, listing, products
+from .. import assets, audit, auth, listing, logo, products, store
 from .. import review as picreview
 from ..config import BRAND, DATA
 
@@ -284,3 +284,75 @@ async def delete_product(pid: str, request: Request):
     products.delete(pid)
     audit.log("product card", f"Product card removed: {pid}", audit.who_of(request))
     return {"ok": True}
+
+
+
+# ---------- the real logo: taken from a close-up of the product, laid onto pictures (free, local) ----------
+class LogoReq(BaseModel):
+    asset: str                                   # a sharp close-up of the real logo
+    box: list[float] = Field(min_length=4, max_length=4)
+    width_mm: float | None = Field(None, gt=0, le=2000)
+    style: str = Field("auto", pattern="^(auto|dark|light)$")
+
+
+@api.post("/api/products/{pid}/logo")
+def set_logo(pid: str, req: LogoReq, request: Request):
+    """The logo's letters from a close-up of the real product, kept on its card."""
+    card = products.get(pid)
+    if not card:
+        raise HTTPException(404, "No such product card.")
+    a = assets.get(req.asset)
+    if a["kind"] != "image":
+        raise HTTPException(400, "Use a photo of the logo.")
+    try:
+        got = logo.extract(Path(a["path"]), tuple(req.box), req.style)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    m = assets.register(got["mask"], origin=f"logo:{pid}")
+    card["logo"] = {"mask": m["id"], "style": got["style"], "ratio": got["ratio"], "aspect": got["aspect"],
+                    "width_mm": req.width_mm, "from": a["id"], "box": req.box}
+    out = products.save(card)
+    audit.log("product card", f"Logo set on “{card['name']}” from a close-up", audit.who_of(request))
+    return {**out, "logo_url": m["url"]}
+
+
+@api.delete("/api/products/{pid}/logo")
+def remove_logo(pid: str, request: Request):
+    card = products.get(pid)
+    if not card:
+        raise HTTPException(404, "No such product card.")
+    card["logo"] = None
+    return products.save(card)
+
+
+class LayReq(BaseModel):
+    asset: str
+    product: str
+    quad: list[list[float]] = Field(min_length=4, max_length=4)    # front-left, front-right, back-right, back-left
+    project_code: str = ""
+
+
+@api.post("/api/logo-lay")
+def lay_logo(req: LayReq):
+    """The card's real logo laid onto the product in a picture, as a new picture in the library. Free."""
+    card = products.get(req.product)
+    if not card or not card.get("logo"):
+        raise HTTPException(400, "Set the logo on the product card first (from a close-up photo).")
+    a = assets.get(req.asset)
+    if a["kind"] != "image":
+        raise HTTPException(400, "The logo goes on a picture.")
+    if any(len(p) != 2 or not all(-0.2 <= v <= 1.2 for v in p) for p in req.quad):
+        raise HTTPException(400, "Mark the four corners of the surface the logo sits on.")
+    job = store.create_job(task_type="logo_lay", provider="local", model="studio",
+                           params={"prompt": f"Real logo laid on: {card['name']}", "source_asset": a["id"],
+                                   "product": card["id"], "quad": req.quad},
+                           inputs={}, est_seconds=0, est_credits=0, est_usd=0, project_code=req.project_code)
+    try:
+        out = logo.lay(Path(a["path"]), req.quad, card["logo"], Path(assets.get(card["logo"]["mask"])["path"]), card.get("size", ""))
+    except Exception as e:  # noqa: BLE001 - any failure ends the job
+        store.update_job(job["id"], status="failed", error=str(e)[:300])
+        raise HTTPException(400, "The logo could not be laid on this picture.") from e
+    res = assets.register(out, origin=a["id"])
+    store.update_job(job["id"], status="succeeded", progress=1, output_path=res["file"],
+                     inputs=json.dumps({"result_asset": res, "source_asset": a["id"]}))
+    return store.get_job(job["id"])

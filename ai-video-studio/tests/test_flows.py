@@ -3840,6 +3840,10 @@ def test_library_titles_say_product_template_and_shot_and_search_finds_old_work(
     jobs = client.get("/api/jobs", params={"limit": 200}).json()
     still = next(j for j in jobs if (j["inputs"].get("result_asset") or {}).get("id") == key)
     assert still["title"] == "grey key box · Storyboard · Shot 1" and still["run"] == run["id"]
+    # sent for sign-off, it keeps the name the template gave it (it read "… · Shot 1 · Sign-off · Picture 1")
+    assert client.post("/api/review-set", json={"jobs": [still["id"]], "title": still["title"]}).status_code == 200
+    again = next(j for j in client.get("/api/jobs", params={"limit": 200}).json() if j["id"] == still["id"])
+    assert again["title"] == "grey key box · Storyboard · Shot 1"
     ids = []
     for prompt in ("머그 컵을 원목 선반 위에", "A walnut shelf with a lamp"):
         r = client.post("/api/images", json={"prompt": prompt, "count": 1, "provider": "mock", "project_code": "LIB-T"})
@@ -4155,3 +4159,55 @@ def test_every_line_on_the_page_has_korean():
     ko = _korean(texts)
     missing = [en for en, k in zip(texts, ko) if k == en]
     assert not missing, missing
+
+
+def test_the_real_logo_is_taken_from_a_close_up_and_laid_at_full_size(client, tmp_path):
+    """Image models redraw a logo as near-letters; on a real job the logo had to be taken from the factory close-up and
+    laid on the lid by hand, and laid on a small picture it came out soft (2026-12-12). The studio keeps the letters
+    on the product card and lays them in perspective, at full size, as a new picture."""
+    import pathlib
+    from PIL import ImageDraw, ImageFont
+    font = ImageFont.truetype(str(pathlib.Path(__file__).resolve().parents[1] / "app" / "fonts" / "CormorantGaramond-Medium.ttf"), 64)
+    rng = np.random.default_rng(5)
+    close = Image.fromarray(np.clip(165 + rng.normal(0, 6, (300, 900, 3)), 0, 255).astype("uint8"))
+    ImageDraw.Draw(close).text((60, 110), "THORNE & VALE", font=font, fill=(70, 68, 64))
+    buf = io.BytesIO(); close.save(buf, "PNG")
+    cid = client.post("/api/assets", files={"file": ("close.png", buf.getvalue(), "image/png")}).json()["id"]
+    card = client.post("/api/products", json={"name": "Grey key box", "size": "19 x 12 x 7 cm"}).json()
+    r = client.post(f"/api/products/{card['id']}/logo", json={"asset": cid, "box": [0.03, 0.25, 0.97, 0.75], "width_mm": 75})
+    assert r.status_code == 200, r.text
+    lg = r.json()["logo"]
+    assert lg["style"] == "dark" and lg["ratio"] < 0.7 and lg["aspect"] > 4
+    # saving the card again from the editor (which doesn't send the logo) keeps it
+    client.post("/api/products", json={"id": card["id"], "name": "Grey key box", "size": "19 x 12 x 7 cm"})
+    assert next(c for c in client.get("/api/products").json() if c["id"] == card["id"])["logo"]["url"]
+    # a small picture of a plain grey lid
+    pic = Image.new("RGB", (800, 600), (230, 228, 222))
+    ImageDraw.Draw(pic).polygon([(150, 300), (650, 330), (720, 230), (240, 210)], fill=(160, 160, 158))
+    buf = io.BytesIO(); pic.save(buf, "PNG")
+    pid = client.post("/api/assets", files={"file": ("pic.png", buf.getvalue(), "image/png")}).json()["id"]
+    quad = [[150 / 800, 300 / 600], [650 / 800, 330 / 600], [720 / 800, 230 / 600], [240 / 800, 210 / 600]]
+    r = client.post("/api/logo-lay", json={"asset": pid, "product": card["id"], "quad": quad})
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["task_type"] == "logo_lay" and j["status"] == "succeeded" and j["est_credits"] == 0
+    out = np.asarray(Image.open(assets.get(j["inputs"]["result_asset"]["id"])["path"]).convert("RGB")).astype(int)
+    assert out.shape[1] >= 1600                                         # laid at full size, not enlarged afterwards
+    k = out.shape[1] / 800
+    far = out[int(20 * k):int(120 * k), int(20 * k):int(120 * k)]
+    assert np.abs(far - np.array([230, 228, 222])).max() <= 2           # nothing changes off the lid
+    lid = out[int(250 * k):int(290 * k), int(380 * k):int(520 * k)]
+    assert lid.min() < 110                                              # the letters darken the lid like the deboss
+    assert client.post("/api/logo-lay", json={"asset": pid, "product": "pc_nope", "quad": quad}).status_code == 400
+
+
+def test_an_ad_batch_makes_each_look_as_its_own_named_version(client, photos):
+    """Looks are an axis of the batch: each ad comes in every chosen look, labelled and named apart."""
+    f = {"product_photo": photos["product"]["id"], "product_name": "grey key box", "include_plain": True,
+         "hooks": "Your car key, safely offline.", "formats": "Feed 1:1 only", "looks": "Editorial and colour block", "project_code": "TEST"}
+    run = wait_run(client, client.post("/api/templates/ad_batch/run", json={"fields": f}).json()["id"])
+    assert run["status"] == "done", run.get("error")
+    ads = [o for o in run["outputs"] if (o.get("slot") or "").startswith("ad_")] + list(run["fields"].get("_held") or [])
+    assert sorted(o["look"] for o in ads) == ["colour_block", "editorial"]
+    cb = next(o for o in ads if o["look"] == "colour_block")
+    assert cb["label"].endswith("Colour block") and cb["ad_name"].endswith("-1x1-CB")

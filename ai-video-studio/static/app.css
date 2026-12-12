@@ -1036,3 +1036,13 @@ html:lang(ko) body{word-break:keep-all;overflow-wrap:anywhere}
 /* a person's own call (shortlist, reject) beside the read-only sign-off */
 #rejectBtn[aria-pressed=true]{color:#c0392b;border-color:#c0392b}
 #signChip{cursor:pointer;border:1px solid var(--line);background:none;color:inherit;font:inherit;padding:6px 10px;border-radius:999px}
+
+/* the real logo */
+.prod-logo{border-top:1px solid var(--line);padding-top:10px;margin-top:6px}
+.logo-prev{display:inline-block;background:#fff;border:1px solid var(--line);border-radius:6px;padding:4px 8px}
+.logo-prev img{height:28px;filter:invert(1)}
+#lgStage{position:relative;cursor:crosshair}
+.lg-marks{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.lg-poly{fill:rgba(143,123,255,.18);stroke:#8f7bff;stroke-width:2}
+.lg-dot{fill:#8f7bff;stroke:#fff;stroke-width:2}
+.lg-n{fill:#fff;font:600 11px system-ui;text-anchor:middle}

@@ -31,6 +31,8 @@ def all_cards() -> list[dict]:
     for c in _load():
         c = dict(c)
         c["photos"] = [{**p, "url": _url(p["asset"])} for p in c.get("photos", [])]
+        if c.get("logo"):
+            c["logo"] = {**c["logo"], "url": _url(c["logo"]["mask"]), "from_url": _url(c["logo"].get("from") or "")}
         out.append(c)
     return out
 
@@ -69,6 +71,10 @@ def save(card: dict) -> dict:
          "facts": _clean_lines(card.get("facts")), "avoid": _clean_lines(card.get("avoid")), "photos": photos,
          "colours": parse_colours(card.get("colours"))}
     with _lock:
+        old = next((x for x in _load() if x["id"] == c["id"]), None)
+        logo = card.get("logo") if "logo" in card else (old or {}).get("logo")   # the editor doesn't send it back
+        if logo:
+            c["logo"] = logo
         cards = [x for x in _load() if x["id"] != c["id"]]
         cards.append(c)
         PATH.write_text(json.dumps(cards, indent=1, ensure_ascii=False))

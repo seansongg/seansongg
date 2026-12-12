@@ -13,8 +13,10 @@ import re
 
 import numpy as np
 
-FMT_SHORT = {"feed_1x1": "1x1", "feed_4x5": "4x5", "story_9x16": "9x16"}
-NAME_RE = re.compile(r"([0-9a-f]{6})-S(\d+)H(\d+)-(1x1|4x5|9x16)", re.I)
+FMT_SHORT = {"feed_1x1": "1x1", "feed_4x5": "4x5", "story_9x16": "9x16", "wide_191": "191", "wide_16x9": "16x9"}
+LOOK_SHORT = {"colour_block": "CB", "split": "SP", "sticker": "ST"}       # editorial has none: names stay as before
+# the wide banners' names weren't read back from a results file (2026-12-12)
+NAME_RE = re.compile(r"([0-9a-f]{6})-S(\d+)H(\d+)-(1x1|4x5|9x16|191|16x9)(?:-(CB|SP|ST))?\b", re.I)
 MIN_IMPRESSIONS = 1000        # per option before it can be called
 CALL = 0.95                   # chance of being best needed to call a winner
 
@@ -27,9 +29,10 @@ COLS = {
 }
 
 
-def ad_name(project: str, rid: str, scene_n, hook_n, fmt: str) -> str:
+def ad_name(project: str, rid: str, scene_n, hook_n, fmt: str, look: str = "editorial") -> str:
     code = re.sub(r"[^A-Za-z0-9]+", "-", project or "AD").strip("-")[:24] or "AD"
-    return f"{code}-{rid[-6:]}-S{scene_n}H{hook_n}-{FMT_SHORT.get(fmt, fmt)}"
+    tail = f"-{LOOK_SHORT[look]}" if look in LOOK_SHORT else ""
+    return f"{code}-{rid[-6:]}-S{scene_n}H{hook_n}-{FMT_SHORT.get(fmt, fmt)}{tail}"
 
 
 def _num(v) -> float:
@@ -80,14 +83,14 @@ def parse(text: str) -> tuple[list[dict], list[str]]:
 
 def match(rows: list[dict], rid: str, ads: list[dict]) -> tuple[dict, list[str]]:
     """slot -> summed results for this run's ads; names that didn't match."""
-    by_key = {(str(o.get("scene_n")), str(o.get("hook_n")), FMT_SHORT.get(o.get("format"), "")): o["slot"] for o in ads}
+    by_key = {(str(o.get("scene_n")), str(o.get("hook_n")), FMT_SHORT.get(o.get("format"), ""), LOOK_SHORT.get(o.get("look"), "")): o["slot"] for o in ads}
     got, unmatched = {}, []
     for r in rows:
         m = NAME_RE.search(r["name"])
         if not m or m.group(1).lower() != rid[-6:].lower():
             unmatched.append(r["name"])
             continue
-        slot = by_key.get((m.group(2), m.group(3), m.group(4).lower()))
+        slot = by_key.get((m.group(2), m.group(3), m.group(4).lower(), (m.group(5) or "").upper()))
         if not slot:
             unmatched.append(r["name"])
             continue

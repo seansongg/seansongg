@@ -629,6 +629,40 @@ $('imgReuse').onclick = async () => {
   }
   drawRefs(); renderBrandSwitches(); imgEstimate(); window.scrollTo({ top: 0, behavior: 'smooth' });
 };
+// the real logo on a picture: four corners of the surface, then a new picture in the library (free, made here)
+const LG = { pts: [], asset: null };
+function lgDraw() {
+  const r = $('lgImg').getBoundingClientRect(), w = r.width, h = r.height, P = LG.pts.map(([x, y]) => [x * w, y * h]);
+  $('lgMarks').setAttribute('viewBox', `0 0 ${w} ${h}`);
+  $('lgMarks').innerHTML = (P.length > 1 ? `<polygon points="${P.map(p => p.join(',')).join(' ')}" class="lg-poly"/>` : '')
+    + P.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="9" class="lg-dot"/><text x="${x}" y="${y + 4}" class="lg-n">${i + 1}</text>`).join('');
+  $('lgGo').disabled = LG.pts.length !== 4 || !$('lgProd').value;
+}
+$('imgLogo').onclick = async () => {
+  const j = allJobs().find(x => x.id === S.sel); if (!j?.inputs?.result_asset) return;
+  await loadProducts();
+  const cards = S.products.filter(p => p.logo);
+  if (!cards.length) return imgActionErr(tr('Set the logo on a product card first: Edit cards, then The real logo.'));
+  LG.pts = []; LG.asset = j.inputs.result_asset.id; LG.project = j.project_code || '';
+  $('lgProd').innerHTML = cards.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+  $('lgImg').src = j.inputs.result_asset.url; $('lgErr').hidden = true;
+  $('lgDlg').showModal(); $('lgImg').onload = lgDraw; lgDraw();
+};
+$('lgStage').addEventListener('click', e => {
+  if (LG.pts.length >= 4) return;
+  const r = $('lgImg').getBoundingClientRect();
+  LG.pts.push([Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))]);
+  lgDraw();
+});
+$('lgReset').onclick = () => { LG.pts = []; lgDraw(); };
+$('lgProd').onchange = lgDraw;
+$('lgGo').onclick = async () => {
+  $('lgGo').disabled = true; $('lgErr').hidden = true;
+  try {
+    const n = await post('/api/logo-lay', { asset: LG.asset, product: $('lgProd').value, quad: LG.pts, project_code: LG.project });
+    $('lgDlg').close(); S.sel = n.id; S.shown = ''; libKey = ''; await refresh();
+  } catch (x) { $('lgErr').textContent = x.message; $('lgErr').hidden = false; $('lgGo').disabled = false; }
+};
 $('imgAsRef').onclick = () => {
   const j = allJobs().find(x => x.id === S.sel);
   addRefAsset(j.inputs.result_asset); setMode('image_gen'); window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1802,7 +1836,13 @@ function editProd(p) {
   $('pFacts').value = (p?.facts || []).join('\n'); $('pAvoid').value = (p?.avoid || []).join('\n');
   $('pColours').value = (p?.colours || []).map(c => `${c.part} = ${c.hex}`).join('\n');
   $('pColourNames').textContent = (p?.colours || []).map(c => `${c.part}: ${c.name}`).join(' · ');
-  $('pDel').hidden = !PC.id; pErr(''); drawProdPhotos(); drawProdList();
+  $('pDel').hidden = !PC.id; pErr(''); drawProdPhotos(); drawProdList(); drawLogo(p);
+}
+function drawLogo(p) {
+  const lg = p?.logo;
+  $('pLogo').innerHTML = lg ? `<span class="logo-prev"><img src="${esc(lg.url || '')}" alt="Logo letters"></span> <small>${esc(lg.style === 'light' ? 'Light letters' : 'Dark letters (deboss or dark print)')}${lg.width_mm ? ` · ${lg.width_mm} mm` : ''}</small> <button type="button" class="linkbtn" id="pLogoRm">Remove</button>`
+    : '<small class="sub">No logo yet.</small>';
+  $('pLogoMm').value = lg?.width_mm || '';
 }
 function drawProdPhotos() {
   $('pPhotos').innerHTML = PC.photos.map((x, i) => `<li><img src="${esc(x.url || '')}" alt=""><input data-i="${i}" value="${esc(x.part)}" placeholder="Which part, e.g. handle, side view" maxlength="60"><button type="button" class="linkbtn" data-pick="${i}">Pick a colour</button><button type="button" class="linkbtn" data-rm="${i}">Remove</button></li>`).join('');
@@ -1823,6 +1863,17 @@ $('pAdd').addEventListener('change', async e => {
   pErr('');
   try { const a = await uploadFile(f); PC.photos.push({ asset: a.id, url: a.url, part: '' }); drawProdPhotos(); $('pPhotos').querySelector(`[data-i="${PC.photos.length - 1}"]`)?.focus(); }
   catch (x) { pErr(x.message); }
+});
+// the logo from a close-up: upload, then drag a box tightly around the letters
+$('pLogoFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  if (!PC.id) return pErr('Save the card first, then set its logo.');
+  try { const a = await uploadFile(f); S.boxLogo = { pid: PC.id, asset: a.id }; openBox(null, a.url, null, null); S.boxLogo = { pid: PC.id, asset: a.id };
+    $('boxTitle').textContent = tr('Mark the logo'); } catch (x) { pErr(x.message); }
+});
+$('pLogo').addEventListener('click', async e => {
+  if (e.target.id !== 'pLogoRm' || !PC.id) return;
+  try { await api(`/api/products/${PC.id}/logo`, { method: 'DELETE' }); await loadProducts(); editProd(S.products.find(p => p.id === PC.id)); } catch (x) { pErr(x.message); }
 });
 $('pNew').onclick = () => editProd(null);
 $('pSave').onclick = async () => {
@@ -1921,10 +1972,10 @@ $('boardAddGo').onclick = async () => {
 /* ---------- library + monitor ---------- */
 const label = s => ({ queued: 'Queued', running: 'Generating', succeeded: 'Done', failed: 'Failed', cancelled: 'Cancelled' }[s] || s);
 const when = iso => new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-const IMG_TASKS = ['photo_edit', 'image_gen', 'image_upscale'];
+const IMG_TASKS = ['photo_edit', 'image_gen', 'image_upscale', 'logo_lay'];
 const isImg = j => IMG_TASKS.includes(j.task_type);
 const outUrl = j => (isImg(j) || ['tts', 'music', 'sfx', 'video_sfx'].includes(j.task_type)) ? j.inputs.result_asset?.url : `/files/outputs/${j.output_path}`;
-const KIND = { video_upscale: 'Upscaled video', frame_rate: 'Smooth motion', tts: 'Voiceover', music: 'Music', sfx: 'Sound effect', video_sfx: 'Sound for clip', dub: 'Dubbed', mix: 'Sound mix', image_gen: 'Image', image_upscale: 'Upscaled image', photo_edit: 'Photo clean-up', performance: 'Dance', text_to_video: 'Text to video', image_to_video: 'Image to video', video_edit: 'Video edit', sequence: 'Edit', end_card: 'Closing logo', import: 'Imported video', face_blur: 'Faces hidden', timeline: 'Timeline edit' };
+const KIND = { video_upscale: 'Upscaled video', frame_rate: 'Smooth motion', tts: 'Voiceover', music: 'Music', sfx: 'Sound effect', video_sfx: 'Sound for clip', dub: 'Dubbed', mix: 'Sound mix', image_gen: 'Image', image_upscale: 'Upscaled image', photo_edit: 'Photo clean-up', performance: 'Dance', text_to_video: 'Text to video', image_to_video: 'Image to video', video_edit: 'Video edit', sequence: 'Edit', end_card: 'Closing logo', import: 'Imported video', face_blur: 'Faces hidden', timeline: 'Timeline edit', logo_lay: 'Real logo laid' };
 const REVIEW = { draft: 'Draft', review: 'In review', approved: 'Approved', rejected: 'Rejected' };
 const isAud = j => ['tts', 'music', 'sfx', 'video_sfx'].includes(j.task_type);
 const isVideo = j => j.status === 'succeeded' && !isImg(j) && !isAud(j);
@@ -2482,7 +2533,7 @@ $('tplFields').addEventListener('click', e => {
 });
 function openBox(aid, url, box, after) {
   if (aid) S.boxJob = null;
-  S.boxPick = null;
+  S.boxPick = null; S.boxLogo = null; $('boxTitle').textContent = tr('Mark the product');
   S.boxA = aid; S.boxR = box ? [...box] : null; S.boxAfter = after;
   $('boxImg').src = url; $('boxErr').hidden = true; drawBox(); $('boxDlg').showModal();
 }
@@ -2498,6 +2549,16 @@ $('boxStage').addEventListener('pointermove', e => { if (!boxStart) return; cons
 $('boxStage').addEventListener('pointerup', () => { boxStart = null; });
 async function saveBox(box) {
   $('boxErr').hidden = true;
+  if (S.boxLogo) {          // the logo's letters on a close-up
+    if (!box) { $('boxDlg').close(); S.boxLogo = null; return; }
+    try {
+      const mm = Number($('pLogoMm').value) || null;
+      await post(`/api/products/${S.boxLogo.pid}/logo`, { asset: S.boxLogo.asset, box, width_mm: mm });
+      $('boxDlg').close(); S.boxLogo = null; $('boxTitle').textContent = tr('Mark the product');
+      await loadProducts(); editProd(S.products.find(p => p.id === PC.id));
+    } catch (x) { $('boxErr').textContent = x.message; $('boxErr').hidden = false; }
+    return;
+  }
   if (S.boxPick) {          // measuring a colour on a product photo: drag over a plain patch of that part
     if (!box) { $('boxDlg').close(); S.boxPick = null; return; }
     try {

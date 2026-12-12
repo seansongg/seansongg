@@ -5,6 +5,7 @@ from .templates import (
 )
 from .ads import run_social_ads, BATCH_FORMATS, run_ad_batch
 from .film import CAMERA, SHOT_RATIOS, run_storyboard
+from .ads import LOOK_OF, BATCH_LOOKS
 from .amazon import run_amazon_aplus, run_amazon_listing
 from .youtube_edit import YT_CAPTION_STYLES, YT_LANGS, YT_FACES, YT_FACE_STRENGTH, run_youtube_edit
 
@@ -143,6 +144,7 @@ RECIPES = {
             {"id": "ad_sub", "type": "text", "label": "Line under the headline (optional)", "placeholder": "Glazed inside and out. Checked by hand."},
             {"id": "ad_cta", "type": "select", "label": "Button", "options": ["Shop now", "Learn more", "Get yours", "See how it works", "Order now"]},
             {"id": "ad_offer", "type": "text", "label": "Offer badge (optional)", "placeholder": "Free delivery"},
+            {"id": "ad_look", "type": "select", "label": "Look", "options": list(LOOK_OF)},
             {"id": "scene_photo", "type": "image", "label": "Scene photo (optional; otherwise generated, or the product on your brand colour)"},
             {"id": "scene_brief", "type": "text", "label": "Scene to generate (optional)", "placeholder": "on a sunlit kitchen counter, morning light"},
             {"id": "generate_scene", "type": "checkbox", "label": "Generate the scene when there is no scene photo (about 7 credits)"},
@@ -156,6 +158,8 @@ RECIPES = {
              "fields": ["product_photo", "product_name", "product_card"]},
             {"id": "words", "title": "Words", "hint": "Short reads best: the headline is read in about a second.",
              "fields": ["ad_headline", "ad_sub", "ad_cta", "ad_offer"]},
+            {"id": "look", "title": "Look", "hint": "Editorial: calm and premium. Colour block: bold, in the brand colour. "
+             "Split: photo and brand colour side by side. Promo sticker: the offer in a round badge.", "fields": ["ad_look"]},
             {"id": "scene", "title": "Picture", "hint": "Your own scene photo, a generated one, or the product on your brand colour.",
              "fields": ["scene_photo", "scene_brief", "generate_scene", "people", "look"]},
             {"id": "reel", "title": "Reel", "hint": "The story ad as a short vertical video ending on your logo.",
@@ -178,6 +182,7 @@ RECIPES = {
             {"id": "ad_cta", "type": "select", "label": "Button", "options": ["Shop now", "Learn more", "Get yours", "See how it works", "Order now"]},
             {"id": "ad_offer", "type": "text", "label": "Offer badge (optional)"},
             {"id": "formats", "type": "select", "label": "Formats", "options": list(BATCH_FORMATS)},
+            {"id": "looks", "type": "select", "label": "Looks (each one is another version of every ad)", "options": list(BATCH_LOOKS)},
         ],
         "sections": [
             {"id": "product", "title": "Product", "hint": "The card's facts are checked against every headline.",
@@ -185,7 +190,7 @@ RECIPES = {
             {"id": "scenes", "title": "Pictures", "hint": "Scenes made and checked in the studio, newest first.",
              "fields": ["scenes", "include_plain"]},
             {"id": "words", "title": "Words", "hint": "Each headline is tried on every scene and format.",
-             "fields": ["hooks", "ad_sub", "ad_cta", "ad_offer", "formats"]},
+             "fields": ["hooks", "ad_sub", "ad_cta", "ad_offer", "formats", "looks"]},
         ],
         "one_of": [["scenes", "include_plain"]],
         "run": run_ad_batch,

@@ -2123,3 +2123,36 @@ def test_wide_banner_formats_put_the_photo_left_and_readable_words_right(tmp_pat
             assert info["block"][0] > size[0] * 0.5                       # words on the right half
             assert not [x for x in checks if x["level"] in ("warn", "fail")], checks
     assert BATCH_FORMATS["Naver / Google 1.91:1 only"] == ["wide_191"] and "wide_191" in BATCH_FORMATS["Feed, story and Naver / Google wide"]
+
+
+def test_ad_looks_render_in_the_brand_colour_and_names_read_back(tmp_path):
+    """Every ad looked the same (a quiet photo over words) with no choice where taste decides; the wide banners' and
+    looks' ad names would not have been read back from a results file; and a landscape photo with no product mark
+    left black bands above and below it in a 4:5 or story ad (2026-12-12)."""
+    from app import social, listing, perf
+    prod = tmp_path / "p.png"
+    im = Image.new("RGB", (900, 900), (245, 245, 243)); ImageDraw.Draw(im).rounded_rectangle((220, 330, 680, 640), 30, fill=(30, 120, 118)); im.save(prod)
+    scene = tmp_path / "s.png"
+    sc = Image.new("RGB", (1200, 900), (222, 214, 200)); ImageDraw.Draw(sc).rectangle((0, 560, 1200, 900), fill=(170, 130, 96)); sc.save(scene)
+    st = listing.Style({"name": "Demo", "accent": "#1f4e5a"})
+    for look in social.LOOKS:
+        for fmt in ("feed_1x1", "feed_4x5", "story_9x16"):
+            st.look = look
+            info = {}
+            c, checks = social.compose(fmt, scene, prod, st, "Coffee tastes better slow.", "Glazed inside and out.", "Shop now", "20% off", info=info)
+            assert not [x for x in checks if x["level"] in ("warn", "fail", "block")], (look, fmt, checks)
+            a = np.asarray(c).astype(int)
+            assert (a.max(2).max(1) < 12).sum() == 0, (look, fmt)          # no black bands
+            if look in ("colour_block", "split"):
+                assert (np.abs(a - [31, 78, 90]).sum(2) < 12).mean() > 0.2    # the brand colour carries the words
+            if look == "sticker":
+                bx = info["parts"]["offer"]
+                cx, cy = (bx[0] + bx[2]) // 2, (bx[1] + bx[3]) // 2
+                assert np.abs(a[cy - 2, cx - int((bx[2] - bx[0]) * 0.4)] - [31, 78, 90]).sum() < 12
+    name = perf.ad_name("SPRING", "run_ab12cd", 2, 3, "wide_191", "colour_block")
+    assert name == "SPRING-ab12cd-S2H3-191-CB"
+    ads = [{"slot": "ad_01", "scene_n": 2, "hook_n": 3, "format": "wide_191", "look": "colour_block"},
+           {"slot": "ad_02", "scene_n": 2, "hook_n": 3, "format": "wide_191", "look": "editorial"}]
+    got, missed = perf.match([{"name": name, "impressions": 1000, "clicks": 10, "spend": 5, "conversions": 1},
+                              {"name": "SPRING-ab12cd-S2H3-191", "impressions": 500, "clicks": 2, "spend": 2, "conversions": 0}], "run_ab12cd", ads)
+    assert set(got) == {"ad_01", "ad_02"} and not missed

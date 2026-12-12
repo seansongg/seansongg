@@ -37,6 +37,9 @@ def _index() -> dict:
             return _cache["index"]
         rows = c.execute("select id, recipe, fields, outputs from runs order by created_at desc limit 80").fetchall()
     idx: dict = {}
+    # the template that made a picture names it; a sign-off of it comes after (a clip sent for sign-off read
+    # "mug · Storyboard · Shot 2 clip · Sign-off · Video", 2026-12-12)
+    rows = [r for r in rows if r["recipe"] != "review"] + [r for r in rows if r["recipe"] == "review"]
     for r in rows:
         try:
             f = json.loads(r["fields"] or "{}")
@@ -74,7 +77,7 @@ def _index() -> dict:
 def run_of(job: dict) -> dict | None:
     """The run a job's result belongs to, if a template or a sign-off made it."""
     idx = _index()
-    return idx.get(job["id"]) or idx.get(((job.get("inputs") or {}).get("result_asset") or {}).get("id") or "")
+    return idx.get(((job.get("inputs") or {}).get("result_asset") or {}).get("id") or "") or idx.get(job["id"])
 
 
 def signoff_of(rid: str | None, records: dict | None = None) -> dict | None:
@@ -96,7 +99,8 @@ def titled(jobs: list[dict]) -> list[dict]:
     recs = approvals.records()
     for j in jobs:
         p, inp = j.get("params") or {}, j.get("inputs") or {}
-        hit = idx.get(j["id"]) or idx.get((inp.get("result_asset") or {}).get("id") or "")
+        # the picture first: a template files its pictures by asset, a sign-off by job
+        hit = idx.get((inp.get("result_asset") or {}).get("id") or "") or idx.get(j["id"])
         if hit:
             j["title"] = " · ".join(x for x in (hit["product"], SOURCES.get(hit["recipe"], hit["recipe"]), hit["label"]) if x)
             j["run"], j["recipe"] = hit["run"], hit["recipe"]

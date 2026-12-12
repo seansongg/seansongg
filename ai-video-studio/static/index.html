@@ -436,6 +436,7 @@
       <details class="more-acts"><summary class="btn ghost">More</summary><div class="more-list">
         <button type="button" class="btn ghost" id="imgUpscale">Upscale 2×</button>
         <button type="button" class="btn ghost" id="imgAsRef">Use as reference</button>
+        <button type="button" class="btn ghost" id="imgLogo">Lay the real logo</button>
         <button type="button" class="btn ghost" id="imgReuse">Use these settings</button>
         <button type="button" class="btn ghost addBoard">Add to board</button>
       </div></details>
@@ -739,6 +740,15 @@
   <div class="inline gap"><button type="button" class="btn" id="boxSave">Save</button><button type="button" class="btn ghost" id="boxClear">Clear the mark</button><form method="dialog"><button class="btn ghost">Cancel</button></form></div>
 </dialog>
 
+<dialog id="lgDlg" class="wide" aria-labelledby="lgTitle">
+  <h2 id="lgTitle">Lay the real logo</h2>
+  <p class="sub" id="lgHow">Click the four corners of the surface the logo sits on (the lid's top), in this order: front left, front right, back right, back left. The front is the side the letters are read from.</p>
+  <label>Product <select id="lgProd"></select></label>
+  <div class="box-stage" id="lgStage"><img id="lgImg" alt="" draggable="false"><svg id="lgMarks" class="lg-marks"></svg></div>
+  <p class="err" id="lgErr" hidden></p>
+  <div class="inline gap"><button type="button" class="btn" id="lgGo" disabled>Lay the logo · free</button><button type="button" class="btn ghost" id="lgReset">Start again</button><form method="dialog"><button class="btn ghost">Close</button></form></div>
+</dialog>
+
 <dialog id="abDlg" class="full take-dlg" aria-labelledby="abTitle">
   <div class="q-wrap">
     <header class="inline gap"><div><h2 id="abTitle">Ad batch</h2><p class="sub" id="abSub"></p></div><span class="inline"><a class="btn" id="abZip" download>Download passed ads (ZIP)</a><form method="dialog"><button class="btn ghost">Close</button></form></span></header>
@@ -899,6 +909,10 @@
       <p class="sub"><b>Close-ups of real parts</b> (up to 6; the first 3 go with each picture)</p>
       <ul class="prod-photos" id="pPhotos"></ul>
       <label class="drop wide"><input type="file" id="pAdd" accept="image/jpeg,image/png,image/webp"><span class="drop-text"><b>Add a close-up</b><small>e.g. the handle, side view</small></span></label>
+      <div class="prod-logo"><p class="sub"><b>The real logo</b> (from a sharp close-up: laid onto pictures so the letters are exactly the product's, never redrawn)</p>
+        <div id="pLogo"></div>
+        <span class="inline gap"><label class="btn ghost">Set from a close-up<input type="file" id="pLogoFile" accept="image/jpeg,image/png,image/webp" hidden></label><label>Logo width (mm) <input id="pLogoMm" type="number" min="1" max="2000" step="1" style="width:6em"></label></span>
+      </div>
       <p class="err" id="pErr" hidden></p>
       <div class="inline gap"><button type="button" class="btn" id="pSave">Save card</button><button type="button" class="btn ghost" id="pNew">New card</button><button type="button" class="linkbtn" id="pDel" hidden>Delete this card</button></div>
     </div>

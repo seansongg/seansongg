@@ -200,6 +200,7 @@ def build_social_set(run: dict, variant: str = "a") -> None:
                                                  f"{translate.LANGS[variant]} check this version before it runs."})
     box = tuple(f["_box"]) if f.get("_box") else None
     hand = _hand_layout(f, variant)
+    st.look = LOOK_OF.get(f.get("ad_look") or "", "editorial")
     for fmt, spec in ((k, social.FORMATS[k]) for k in social.SET_FORMATS):
         info = {}
         img, checks = social.compose(fmt, scene, product, st, words["ad_headline"].strip(), words["ad_sub"].strip(),
@@ -317,8 +318,10 @@ def _social_inputs(run: dict, variant: str):
     brand, logo = ACT["brand"](f.get("brand_kit"))
     sid = f["_scene"] if "_scene" in f else f.get("scene_photo")
     w = _ad_words(f, variant)
+    st = _style(brand, logo)
+    st.look = LOOK_OF.get(f.get("ad_look") or "", "editorial")
     return dict(scene=Path(assets.get(sid)["path"]) if sid else None, product=Path(assets.get(f["product_photo"])["path"]),
-                st=_style(brand, logo), headline=w["ad_headline"].strip() or " ", sub=w["ad_sub"].strip(),
+                st=st, headline=w["ad_headline"].strip() or " ", sub=w["ad_sub"].strip(),
                 cta=w["ad_cta"], offer=w["ad_offer"].strip(), box=tuple(f["_box"]) if f.get("_box") else None,
                 brand=brand, words=w)
 
@@ -467,6 +470,9 @@ def recent_scenes(limit: int = 36, product: str | None = None, card: str | None 
 # ---------------------------------------------------------------- ad batch
 
 BATCH_MAX = 60
+LOOK_OF = {"Editorial": "editorial", "Colour block": "colour_block", "Split": "split", "Promo sticker": "sticker"}
+BATCH_LOOKS = {"Editorial": ["editorial"], "Editorial and colour block": ["editorial", "colour_block"],
+               "All four looks": ["editorial", "colour_block", "split", "sticker"]}
 BATCH_FORMATS = {"All three": ["feed_1x1", "feed_4x5", "story_9x16"], "Feed 1:1 + Story 9:16": ["feed_1x1", "story_9x16"],
                  "Feed 1:1 only": ["feed_1x1"], "Story 9:16 only": ["story_9x16"],
                  "Feed, story and Naver / Google wide": ["feed_1x1", "story_9x16", "wide_191"],
@@ -516,6 +522,7 @@ def build_ad_batch(run: dict) -> dict:
     if not plan:
         raise ValueError("Pick at least one scene, or turn on the product on your brand colour.")
     fmts = BATCH_FORMATS.get(f.get("formats") or "All three", BATCH_FORMATS["All three"])
+    looks = BATCH_LOOKS.get(f.get("looks") or "", ["editorial"])
     boxes = f.get("_boxes") or {}
     sub, offer = (f.get("ad_sub") or "").strip(), (f.get("ad_offer") or "").strip()
     cta = _batch_cta(f, " ".join(hooks) + " " + sub)
@@ -530,12 +537,13 @@ def build_ad_batch(run: dict) -> dict:
             words = _ad_checks([hook], f) + [c for c in base_words]
             if len(hook.split()) > 9:
                 words.append({"level": "warn", "text": "The headline is long for an ad; 3 to 7 words read at a glance."})
-            for fmt in fmts:
+            for look, fmt in ((lk, fm) for lk in looks for fm in fmts):
                 if n >= BATCH_MAX:
                     break
                 n += 1
                 slot = f"ad_{n:02d}"
                 info = {}
+                st.look = look
                 img, checks = social.compose(fmt, scene, product, st, hook, sub, cta, offer, box,
                                              adj=(f.get("_layout_batch") or {}).get(slot), info=info)
                 checks = checks + social.guide_checks(guide, [hook, sub, cta, offer], st, info)
@@ -543,9 +551,10 @@ def build_ad_batch(run: dict) -> dict:
                     tight.append(si + 1)
                 allc = checks + [c for c in words if c.get("level") != "ok"]
                 reasons = [c["text"] for c in allc if c.get("level") in ("warn", "block")]
-                label = f"{'Scene ' + str(si + 1) if aid else 'Brand colour'} · Hook {hi + 1} · {social.FORMATS[fmt]['label']}"
-                meta = {"scene": aid, "scene_n": si + 1, "hook_n": hi + 1, "hook": hook, "format": fmt,
-                        "ad_name": perf.ad_name(f.get("project_code", ""), run["id"], si + 1, hi + 1, fmt),
+                label = (f"{'Scene ' + str(si + 1) if aid else 'Brand colour'} · Hook {hi + 1} · {social.FORMATS[fmt]['label']}"
+                         + ("" if look == "editorial" else f" · {social.LOOKS[look].split(':')[0]}"))
+                meta = {"scene": aid, "scene_n": si + 1, "hook_n": hi + 1, "hook": hook, "format": fmt, "look": look,
+                        "ad_name": perf.ad_name(f.get("project_code", ""), run["id"], si + 1, hi + 1, fmt, look),
                         "guide_in": _guide_in([hook, sub, cta, offer], info)}
                 if reasons:
                     fd, tmp = tempfile.mkstemp(suffix=".jpg")
@@ -615,6 +624,7 @@ def _batch_render(run: dict, meta: dict, adj: dict | None):
     f = run["fields"]
     brand, logo = ACT["brand"](f.get("brand_kit"))
     st = _style(brand, logo)
+    st.look = meta.get("look") or "editorial"
     product = Path(assets.get(f["product_photo"])["path"])
     aid = meta.get("scene")
     scene = Path(assets.get(aid)["path"]) if aid else None
