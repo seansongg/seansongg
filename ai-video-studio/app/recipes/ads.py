@@ -200,7 +200,7 @@ def build_social_set(run: dict, variant: str = "a") -> None:
                                                  f"{translate.LANGS[variant]} check this version before it runs."})
     box = tuple(f["_box"]) if f.get("_box") else None
     hand = _hand_layout(f, variant)
-    for fmt, spec in social.FORMATS.items():
+    for fmt, spec in ((k, social.FORMATS[k]) for k in social.SET_FORMATS):
         info = {}
         img, checks = social.compose(fmt, scene, product, st, words["ad_headline"].strip(), words["ad_sub"].strip(),
                                      words["ad_cta"], words["ad_offer"].strip(), box, adj=hand.get(fmt), info=info)
@@ -349,7 +349,7 @@ def social_layout(rid: str, variant: str, fmt: str, adj: dict | None, all_sizes:
             raise ValueError("Unknown size.")
         hand = run["fields"].setdefault("_layout", {}).setdefault(variant, {})
         adj = social.clean_adj(adj) if adj else {}
-        for k in (social.FORMATS if all_sizes else [fmt]):
+        for k in (social.SET_FORMATS if all_sizes else [fmt]):
             if adj:
                 hand[k] = social.map_adj(adj, fmt, k)
             else:
@@ -468,7 +468,9 @@ def recent_scenes(limit: int = 36, product: str | None = None, card: str | None 
 
 BATCH_MAX = 60
 BATCH_FORMATS = {"All three": ["feed_1x1", "feed_4x5", "story_9x16"], "Feed 1:1 + Story 9:16": ["feed_1x1", "story_9x16"],
-                 "Feed 1:1 only": ["feed_1x1"], "Story 9:16 only": ["story_9x16"]}
+                 "Feed 1:1 only": ["feed_1x1"], "Story 9:16 only": ["story_9x16"],
+                 "Feed, story and Naver / Google wide": ["feed_1x1", "story_9x16", "wide_191"],
+                 "Naver / Google 1.91:1 only": ["wide_191"], "YouTube / display 16:9 only": ["wide_16x9"]}
 
 
 def _batch_scenes(f: dict) -> tuple[list[str], list[dict]]:

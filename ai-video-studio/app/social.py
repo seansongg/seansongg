@@ -18,7 +18,22 @@ FORMATS = {
     "feed_1x1": {"size": (1080, 1080), "label": "Feed square 1:1", "safe": (0.05, 0.05)},
     "feed_4x5": {"size": (1080, 1350), "label": "Feed portrait 4:5", "safe": (0.05, 0.05)},
     "story_9x16": {"size": (1080, 1920), "label": "Story / Reels 9:16", "safe": (0.14, 0.20)},
+    # wide display placements: Naver GFA and Google Display (1.91:1, also Meta's link ads) and YouTube / display 16:9.
+    # A Cheil media plan has these; the studio made only Meta's three (2026-12-12)
+    "wide_191": {"size": (1200, 628), "label": "Naver GFA / Google Display 1.91:1", "safe": (0.06, 0.06)},
+    "wide_16x9": {"size": (1920, 1080), "label": "YouTube / display 16:9", "safe": (0.06, 0.08)},
 }
+
+
+# a social ad set is Meta's three sizes; the wide banners come from the ad batch, where they are picked (the set making
+# all five sizes after the wide ones were added broke its layouts and versions, 2026-12-12)
+SET_FORMATS = ("feed_1x1", "feed_4x5", "story_9x16")
+
+
+def _unit(fmt: str) -> int:
+    """The size the words are scaled from: the width. A wide banner is shown about as wide as a feed post, so its words
+    need the same share of the width to stay readable on a phone (sized from its height, they came out 10 px)."""
+    return FORMATS[fmt]["size"][0]
 PHONE_W = 390          # a phone shows a feed or story picture about this wide
 
 
@@ -49,7 +64,7 @@ def _logo(c: Image.Image, st: listing.Style, xy, width: int, colour) -> None:
 
 def _words(d, st, width, headline, sub, offer, has_logo, fmt, side=False, scale=1.0):
     """Fonts, wrapped lines and the height of the word block for a column `width` wide."""
-    w = FORMATS[fmt]["size"][0]
+    w = _unit(fmt)
     big = {"story_9x16": 0.1, "feed_4x5": 0.085}.get(fmt, 0.072) * scale
     lines = 3 if side else 2
     hf, hl = listing._fit(d, headline, st, "serif", int(w * big), width, max_lines=lines, min_size=int(w * 0.05))
@@ -72,7 +87,7 @@ def _draw_words(c, st, f, x, y, width, align, text_col, pill_fill, pill_text, of
     `parts` moves a piece on its own: {"logo"|"text"|"button": (x, y)} in the same terms as (x, y); `rects` receives
     each piece's box [x0, y0, x1, y1]."""
     d = ImageDraw.Draw(c)
-    w = FORMATS[fmt]["size"][0]
+    w = _unit(fmt)
     # the font's ascender line, not the top of each line's own letters: a line without tall letters ("every") rode up
     # into the one above (2026-12-11)
     anchor = "ma" if align == "center" else "la"
@@ -270,9 +285,10 @@ def compose(fmt: str, scene: Path | None, product: Path, st: listing.Style, head
     layout, text_col = "plain", ink
     words_x, words_y, words_w, align = w // 2, y0, w - 2 * margin, "center"
 
+    wide = w > h * 1.2                                 # banners: photo on the left, words on the right, always
     if scene is not None:
         img = ImageOps.exif_transpose(Image.open(scene)).convert("RGB")
-        fit = _fit_box(img.width, img.height, box, w, h, max(top_safe, int(h * 0.03)), y0 - int(h * 0.05), margin // 2) if box else None
+        fit = _fit_box(img.width, img.height, box, w, h, max(top_safe, int(h * 0.03)), y0 - int(h * 0.05), margin // 2) if box and not wide else None
         if fit:                                      # full-bleed photo, words on a soft scrim below the product
             sc, ox, oy = fit
             c = img.resize((round(img.width * sc), round(img.height * sc)), Image.LANCZOS).crop((ox, oy, ox + w, oy + h))
@@ -285,14 +301,25 @@ def compose(fmt: str, scene: Path | None, product: Path, st: listing.Style, head
             product_bottom = int(box[3] * img.height * sc - oy)
         else:
             side = None
-            if box and fmt == "feed_1x1":               # photo on the left, words on the right
-                pw = int(w * 0.56)
+            if box and (fmt == "feed_1x1" or wide):      # photo on the left, words on the right
+                pw = int(w * (0.52 if wide else 0.56))
                 side = _fit_box(img.width, img.height, box, pw, h, int(h * 0.04), h - int(h * 0.04), int(pw * 0.04))
             if side:
                 sc, ox, oy = side
                 c = Image.new("RGB", (w, h), paper)
                 c.paste(img.resize((round(img.width * sc), round(img.height * sc)), Image.LANCZOS).crop((ox, oy, ox + pw, oy + h)), (0, 0))
                 col_x, col_w = pw + int(w * 0.05), w - pw - int(w * 0.09)
+                block_h, f = _words(probe, st, col_w, headline, sub, offer, bool(st.logo), fmt, side=True)
+                layout, words_x, words_y, words_w, align = "side", col_x, (h - block_h) // 2, col_w, "left"
+                product_bottom = -1
+            elif wide:                               # a banner without the product's box: the whole photo, uncropped
+                pw = int(w * 0.52)
+                c = Image.new("RGB", (w, h), paper)
+                pad = int(h * 0.06)
+                s2 = min((pw - 2 * pad) / img.width, (h - 2 * pad) / img.height)
+                im2 = img.resize((max(1, round(img.width * s2)), max(1, round(img.height * s2))), Image.LANCZOS)
+                c.paste(im2, ((pw - im2.width) // 2, (h - im2.height) // 2))
+                col_x, col_w = pw + int(w * 0.04), w - pw - int(w * 0.08)
                 block_h, f = _words(probe, st, col_w, headline, sub, offer, bool(st.logo), fmt, side=True)
                 layout, words_x, words_y, words_w, align = "side", col_x, (h - block_h) // 2, col_w, "left"
                 product_bottom = -1
@@ -317,6 +344,15 @@ def compose(fmt: str, scene: Path | None, product: Path, st: listing.Style, head
                     c.paste(img.resize((pw2, ph), Image.LANCZOS), ((w - pw2) // 2, pad + (panel_h - pad - ph) // 2))
                 layout = "panel"
                 product_bottom = panel_h
+    elif wide:                                       # a banner on the brand colour: product left, words right
+        pw = int(w * 0.5)
+        c = Image.new("RGB", (w, h), paper)
+        on = listing._product_on(st, product, pw, int(h * 0.88))
+        c.paste(on, ((pw - on.width) // 2, (h - on.height) // 2))
+        col_x, col_w = pw + int(w * 0.04), w - pw - int(w * 0.08)
+        block_h, f = _words(probe, st, col_w, headline, sub, offer, bool(st.logo), fmt, side=True)
+        layout, words_x, words_y, words_w, align = "side", col_x, (h - block_h) // 2, col_w, "left"
+        product_bottom = -1
     else:
         c = Image.new("RGB", (w, h), paper)
         zone_top = max(top_safe, int(h * 0.05))

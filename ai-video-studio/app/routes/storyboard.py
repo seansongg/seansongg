@@ -121,6 +121,16 @@ async def sb_animate(rid: str, req: AnimateReq):
         raise HTTPException(400, str(e))
 
 
+@api.post("/api/runs/{rid}/use-suggested")
+def sb_use_suggested(rid: str):
+    """Pick the suggested clip for every shot without a pick (the person confirmed first). Free."""
+    _run_or_404(rid)
+    try:
+        return recipes.use_suggested(rid)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 @api.post("/api/runs/{rid}/assemble")
 async def sb_assemble(rid: str):
     _run_or_404(rid)

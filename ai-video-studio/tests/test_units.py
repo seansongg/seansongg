@@ -2102,3 +2102,24 @@ def test_zip_names_say_project_product_and_template():
     assert name == "DRAFT_봄-캠페인_청록색-머그컵_ad-batch_2b3c"
     assert plain.startswith("DRAFT_") and plain.endswith("_ad-batch_2b3c") and plain.isascii() and "mug" in plain.lower()
     assert zip_name({"id": "run_9f8e7d", "recipe": "storyboard_film", "fields": {}}, True) == ("storyboard_8e7d", "storyboard_8e7d")
+
+
+def test_wide_banner_formats_put_the_photo_left_and_readable_words_right(tmp_path):
+    """Only Meta's three sizes existed, while a Cheil media plan has Naver GFA, Google Display (1.91:1) and YouTube
+    16:9 (2026-12-12). Wide formats lay the photo on the left (never cropped without the product's box) and the words
+    on the right, sized to stay readable on a phone; the ad batch offers them."""
+    from app import social, listing
+    from app.recipes import BATCH_FORMATS
+    prod = tmp_path / "p.png"
+    im = Image.new("RGB", (900, 900), (245, 245, 243)); ImageDraw.Draw(im).rounded_rectangle((220, 330, 680, 640), 30, fill=(30, 120, 118)); im.save(prod)
+    scene = tmp_path / "s.png"
+    sc = Image.new("RGB", (1200, 900), (222, 214, 200)); ImageDraw.Draw(sc).rectangle((0, 560, 1200, 900), fill=(170, 130, 96)); sc.save(scene)
+    st = listing.Style({"name": "Demo"})
+    for fmt, size in (("wide_191", (1200, 628)), ("wide_16x9", (1920, 1080))):
+        for sp, box in ((scene, (0.37, 0.36, 0.63, 0.62)), (scene, None), (None, None)):
+            info = {}
+            c, checks = social.compose(fmt, sp, prod, st, "Coffee tastes better slow.", "Glazed inside and out.", "Shop now", "Free delivery", box=box, info=info)
+            assert c.size == size and info["layout"] == "side"
+            assert info["block"][0] > size[0] * 0.5                       # words on the right half
+            assert not [x for x in checks if x["level"] in ("warn", "fail")], checks
+    assert BATCH_FORMATS["Naver / Google 1.91:1 only"] == ["wide_191"] and "wide_191" in BATCH_FORMATS["Feed, story and Naver / Google wide"]

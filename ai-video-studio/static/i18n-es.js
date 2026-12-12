@@ -193,6 +193,14 @@
   '(art director)': '(director de arte)',
   '(maker)': '(creador)',
   'Approved by the client today': 'El cliente lo aprobó hoy',
+  'Use the suggested clips': 'Usar los clips sugeridos',
+  'Suggested': 'Sugerido',
+  'No suggested clips to use.': 'No hay clips sugeridos.',
+  'Naver GFA / Google Display 1.91:1': 'Naver GFA / Google Display 1.91:1',
+  'YouTube / display 16:9': 'YouTube / display 16:9',
+  'Feed, story and Naver / Google wide': 'Feed, historia y horizontal de Naver / Google',
+  'Naver / Google 1.91:1 only': 'Solo Naver / Google 1.91:1',
+  'YouTube / display 16:9 only': 'Solo YouTube / display 16:9',
   '+7 if it fails the check': '+7 si no pasa la revisión',
   'When a new scene picture fails that check, make it once more (one more picture: about 7 credits)': 'Si una imagen de escena nueva no pasa la revisión, crearla una vez más (una imagen más: unos 7 créditos)',
   'Three steps from a product photo to a client sign-off. Nothing costs money until you press a button that shows a price.': 'Tres pasos de una foto de producto a la aprobación del cliente. Nada cuesta dinero hasta que pulsas un botón que muestra un precio.',
@@ -1673,6 +1681,9 @@
   const why = { 'lively voice': 'voz con energía', 'a lot said': 'mucho texto', 'a question or exclamation': 'una pregunta o exclamación', 'the strongest stretch left': 'el mejor tramo restante' };
   const kinds = { 'Shorts, TikTok, Reels 9:16': 'Shorts, TikTok, Reels 9:16', 'Instagram feed 4:5': 'feed de Instagram 4:5', 'Reels cover': 'portada de Reels' };
   const PATTERNS = [
+    [/^Use the suggested clips \((\d+)\)$/, (m, a) => `Usar los clips sugeridos (${a})`],
+    [/^Pick a clip for shot ([\d, ]+)$/, (m, a) => `Elige un clip para el plano ${a}`],
+    [/^Use the suggested clip for shot ([\d, ]+)\? Each is the one clean take of its shot\.$/, (m, a) => `¿Usar el clip sugerido para el plano ${a}? Cada uno es la única toma limpia de su plano.`],
     [/^Sent back with (\d+) open comment\(s\)$/, (m, a) => `Devuelto con ${a} comentario(s) abierto(s)`],
     [/^The client left (\d+) comment\(s\)$/, (m, a) => `El cliente dejó ${a} comentario(s)`],
     [/^Move shot (\d+) (earlier|later)$/, (m, a, b) => `Mover el plano ${a} ${b === 'earlier' ? 'antes' : 'después'}`],

@@ -894,6 +894,25 @@ def _refresh_videos(d: dict) -> None:
             sh["auto_video"] = done[0]["job"]        # one clean take: offered as the pick, never chosen silently
 
 
+def use_suggested(rid: str) -> dict:
+    """Pick the suggested clip (the one clean take) for every shot that has no pick yet, after the person confirms.
+    The suggestion was worked out but never shown, so joining a film took a click per shot (2026-12-12)."""
+    with _run_lock(rid):
+        run = get_run(rid)
+        if run["recipe"] != "storyboard_film":
+            raise ValueError("No such storyboard.")
+        n = 0
+        for sh in run["fields"].get("_shots") or []:
+            jobs = {v["job"] for v in sh.get("videos") or [] if v.get("status") == "done"}
+            if not sh.get("video") and sh.get("auto_video") in jobs:
+                sh["video"] = sh["auto_video"]
+                n += 1
+        if not n:
+            raise ValueError("No suggested clips to use.")
+        _save(run)
+    return get_run(rid)
+
+
 async def assemble(rid: str) -> dict:
     """Join the picked clips in order into one film (local)."""
     run = get_run(rid)

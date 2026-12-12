@@ -1029,3 +1029,6 @@ html:lang(ko) body{word-break:keep-all;overflow-wrap:anywhere}
 .needs{border:1px solid var(--accent);border-radius:12px;padding:10px 12px;margin:0 0 12px}
 .needs ul{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:13.5px}
 .needs li.nd-done{opacity:.7}
+.lb-marks{position:relative;height:16px;margin-top:-2px;background:color-mix(in srgb,currentColor 10%,transparent);border-radius:4px}
+.lb-mark{position:absolute;top:1px;width:12px;height:14px;margin-left:-6px;border:0;border-radius:3px;background:#d9a43a;cursor:pointer}
+.lb-mark.warn{background:#e0533d}

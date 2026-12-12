@@ -965,6 +965,14 @@
     '(art director)': '(아트 디렉터)',
     '(maker)': '(제작자)',
     'Approved by the client today': '오늘 클라이언트가 승인했어요',
+    'Use the suggested clips': '추천 클립 쓰기',
+    'Suggested': '추천',
+    'No suggested clips to use.': '쓸 추천 클립이 없어요.',
+    'Naver GFA / Google Display 1.91:1': '네이버 GFA / 구글 디스플레이 1.91:1',
+    'YouTube / display 16:9': '유튜브 / 디스플레이 16:9',
+    'Feed, story and Naver / Google wide': '피드·스토리·네이버/구글 가로형',
+    'Naver / Google 1.91:1 only': '네이버/구글 1.91:1만',
+    'YouTube / display 16:9 only': '유튜브/디스플레이 16:9만',
     '+7 if it fails the check': '검수에서 떨어지면 +7',
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',
@@ -980,6 +988,9 @@
     return x;
   }).join('; ');
   const PATTERNS = [
+    [/^Use the suggested clips \((\d+)\)$/, (m, a) => `추천 클립 쓰기 (${a})`],
+    [/^Pick a clip for shot ([\d, ]+)$/, (m, a) => `${a}번 샷의 클립을 고르세요`],
+    [/^Use the suggested clip for shot ([\d, ]+)\? Each is the one clean take of its shot\.$/, (m, a) => `${a}번 샷에 추천 클립을 쓸까요? 각 샷에서 문제없이 나온 유일한 클립이에요.`],
     [/^Sent back with (\d+) open comment\(s\)$/, (m, a) => `열린 댓글 ${a}개와 함께 돌아왔어요`],
     [/^The client left (\d+) comment\(s\)$/, (m, a) => `클라이언트가 댓글 ${a}개를 남겼어요`],
     [/^Move shot (\d+) (earlier|later)$/, (m, a, b) => `${a}번 샷을 ${b === 'earlier' ? '앞으로' : '뒤로'}`],

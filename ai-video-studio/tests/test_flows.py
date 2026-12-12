@@ -1573,9 +1573,9 @@ def test_an_ad_arranged_by_hand_is_kept_on_one_or_all_sizes_and_can_go_back(clie
     after = {o["slot"]: o["asset"] for o in r["outputs"] if o.get("slot")}
     assert after["story_9x16"] != before["story_9x16"]
     r = client.post(f"/api/runs/{rid}/social/layout", json={"fmt": "story_9x16", "adj": adj, "all_sizes": True}).json()
-    assert set(r["fields"]["_layout"]["a"]) == set(social.FORMATS)
+    assert set(r["fields"]["_layout"]["a"]) == set(social.SET_FORMATS)
     r = client.post(f"/api/runs/{rid}/social", json={"version": "a", "changes": {"ad_headline": "Slow mornings"}}).json()
-    assert set(r["fields"]["_layout"]["a"]) == set(social.FORMATS)                     # new words keep the hand layout
+    assert set(r["fields"]["_layout"]["a"]) == set(social.SET_FORMATS)                     # new words keep the hand layout
     r = client.post(f"/api/runs/{rid}/social/layout", json={"fmt": "feed_1x1", "adj": None}).json()
     assert "feed_1x1" not in r["fields"]["_layout"]["a"]
     assert client.post(f"/api/runs/{rid}/social/layout", json={"fmt": "billboard", "adj": adj}).status_code == 400
@@ -3994,3 +3994,42 @@ def test_needs_you_lists_what_waits_for_each_role(client, photos):
     ko = _korean(["Waiting for your review", "Sent back with 2 open comment(s)", "The client left 1 comment(s)",
                   "Approved by the client today", "Needs you"])
     assert all(re.search("[가-힣]", k) for k in ko), ko
+
+
+def test_suggested_clips_are_offered_and_picked_only_when_asked(client, photos, monkeypatch):
+    """The storyboard worked out the one clean take of each shot but never showed it, so joining took a click per
+    shot and Join sat greyed out with no reason (2026-12-12). The suggestion is offered; nothing is picked until
+    the person asks."""
+    monkeypatch.setattr(recipes.regions, "near_copy", lambda a, b, limit=15.0: False)
+    f = {"product_photo": photos["product"]["id"], "product_name": "grey key box", "project_code": "TEST",
+         "shots": "Hero shot: the closed box // Push in\nClose-up: the closed box // Static", "shot_seconds": "4"}
+    rid = wait_run(client, client.post("/api/templates/storyboard_film/run", json={"fields": f}).json()["id"])["id"]
+    for i in range(2):
+        client.post(f"/api/runs/{rid}/shots/{i}", json={"approve": True})
+    client.post(f"/api/runs/{rid}/animate", json={"takes": 1, "priority": "free"})
+    run = wait_until(lambda: (lambda x: x if all(v["status"] == "done" for s in x["fields"]["_shots"] for v in s["videos"])
+                              and all(s.get("auto_video") for s in x["fields"]["_shots"]) else None)(
+        client.get(f"/api/runs/{rid}").json()), 120)
+    shots = run["fields"]["_shots"]
+    assert not any(s.get("video") for s in shots)                   # offered, not chosen
+    assert client.post(f"/api/runs/{rid}/assemble").status_code == 400
+    r = client.post(f"/api/runs/{rid}/use-suggested")
+    assert r.status_code == 200
+    assert [s["video"] for s in r.json()["fields"]["_shots"]] == [s["auto_video"] for s in shots]
+    assert client.post(f"/api/runs/{rid}/use-suggested").status_code == 400   # nothing left to suggest
+
+
+def test_an_ad_batch_makes_naver_and_google_wide_banners(client, photos):
+    """The wide formats run through the whole batch: made, checked, named, listed and zipped like the others."""
+    f = {"product_photo": photos["product"]["id"], "product_name": "grey key box", "include_plain": True,
+         "hooks": "Your car key, safely offline.", "formats": "Naver / Google 1.91:1 only", "project_code": "TEST"}
+    r = client.post("/api/templates/ad_batch/run", json={"fields": f})
+    assert r.status_code == 200, r.text
+    run = wait_run(client, r.json()["id"])
+    assert run["status"] == "done", run.get("error")
+    ads = [o for o in run["outputs"] if (o.get("slot") or "").startswith("ad_")] + list(run["fields"].get("_held") or [])
+    assert ads and all("1.91:1" in o["label"] for o in ads)
+    for o in ads:
+        assert Image.open(assets.get(o["asset"])["path"]).size == (1200, 628)
+    z = zipfile.ZipFile(io.BytesIO(client.get(f"/api/runs/{run['id']}/zip").content))
+    assert "ads.csv" in z.namelist()
