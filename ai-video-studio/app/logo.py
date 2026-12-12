@@ -5,6 +5,10 @@ perspective, the way the real one sits (a deboss darkens the material; a light p
 Learnt on a real job (2026-12-12): the letters must come from the factory close-up, never be typed in a lookalike
 font; they must be drawn several times larger and averaged down, or thin serifs break up; and they must be laid at
 the final size: laid on a small picture that is enlarged afterwards, they came out soft.
+
+The same close-up shows the material around the letters. Image models draw a large, evenly lit face plain (a suede
+lid came out like grey plastic while its sides kept the mottle, 2026-12-12), so the material's pattern is kept with the
+logo and laid on a surface that came out much plainer than the real one, at its real scale, before the letters.
 """
 import re
 import uuid
@@ -51,7 +55,66 @@ def extract(photo: Path, box: tuple, style: str = "auto") -> dict:
     ratio = round(lum(letters) / max(1.0, lum(ground)), 3)
     out = OUTPUTS / f"logo_{uuid.uuid4().hex[:12]}.png"
     Image.fromarray((ink * 255).astype("uint8"), "L").save(out)
-    return {"mask": out, "style": style, "ratio": ratio, "aspect": round(ink.shape[1] / ink.shape[0], 3)}
+    # the material around the letters: a sample a little wider and much taller than the logo, letters taken out
+    lx0, ly0 = round(x0 * W) + bx0, round(y0 * H) + by0                  # the letters' box in the photo
+    lw_px, lh_px = ink.shape[1], ink.shape[0]
+    sx0, sx1 = max(0, lx0 - lw_px // 4), min(W, lx0 + lw_px + lw_px // 4)
+    sy0, sy1 = max(0, ly0 - lh_px * 4), min(H, ly0 + lh_px * 5)
+    full = np.zeros((sy1 - sy0, sx1 - sx0))
+    full[ly0 - sy0:ly0 - sy0 + lh_px, lx0 - sx0:lx0 - sx0 + lw_px] = ink
+    pat = _pattern(np.asarray(im.convert("L")).astype(float)[sy0:sy1, sx0:sx1], full > 0.1)
+    pout = OUTPUTS / f"logo_pattern_{uuid.uuid4().hex[:12]}.png"
+    Image.fromarray(np.clip(128 + (pat - 1) * PAT_GAIN, 0, 255).astype("uint8"), "L").save(pout)
+    return {"mask": out, "style": style, "ratio": ratio, "aspect": round(ink.shape[1] / ink.shape[0], 3),
+            "pattern": pout, "pattern_per_logo": round((sx1 - sx0) / lw_px, 3)}
+
+
+PAT_GAIN = 500.0        # a pattern is kept as 128 + (light / average - 1) * PAT_GAIN
+PLAIN = 0.5             # a surface whose pattern is under half the real material's is plain
+
+
+def _box(a: np.ndarray, k: int, axis: int) -> np.ndarray:
+    pad = [(0, 0), (0, 0)]; pad[axis] = (k + 1, k)
+    c = np.cumsum(np.pad(a, pad, mode="reflect"), axis=axis)
+    n = a.shape[axis]
+    hi = np.take(c, np.arange(2 * k + 1, 2 * k + 1 + n), axis=axis)
+    lo = np.take(c, np.arange(0, n), axis=axis)
+    return (hi - lo) / (2 * k + 1)
+
+
+def _blur(a: np.ndarray, r: float) -> np.ndarray:
+    """A Gaussian blur of radius r (three box blurs), on any numbers."""
+    a = a.astype(np.float64)
+    k = max(0, int(round((np.sqrt(4 * r * r + 1) - 1) / 2)))       # three boxes of width 2k+1 ~ a Gaussian of sigma r
+    if k == 0:
+        return a
+    k = min(k, (min(a.shape) - 2) // 2)
+    for _ in range(3):
+        a = _box(_box(a, k, 0), k, 1)
+    return a
+
+
+def _pattern(g: np.ndarray, holes: np.ndarray) -> np.ndarray:
+    """The material's light-and-dark pattern (1 = average): letters filled from around them, the photo's own light
+    divided out."""
+    keep = (~_dilate(holes, 3)).astype(float)
+    fill = _blur(g * keep, 6) / np.maximum(_blur(keep, 6), 1e-3)
+    g = np.where(keep > 0, g, fill)
+    return _blur(g, 1.0) / np.maximum(_blur(g, max(g.shape) / 10), 1)
+
+
+def _dilate(m: np.ndarray, r: int) -> np.ndarray:
+    return np.asarray(Image.fromarray((m * 255).astype("uint8")).filter(ImageFilter.MaxFilter(2 * r + 1))) > 0
+
+
+def mottle(L: np.ndarray, area: np.ndarray, span: float) -> float:
+    """How strong a surface's pattern is: the spread of light / local average inside area (span: the surface's width
+    in pixels, so the pattern is judged at the same scale on a photo and on a picture)."""
+    r, m = L.astype(float), area.astype(float)
+    avg = lambda rad: _blur(r * m, rad) / np.maximum(_blur(m, rad), 1e-3)     # the surface only, never what is beside it
+    t = avg(max(1.0, span / 120)) / np.maximum(avg(span / 10), 1)          # blotches, not grain or light
+    v = t[area]
+    return float(v.std()) if v.size > 50 else 0.0
 
 
 def size_mm(size: str) -> tuple[float, float] | None:
@@ -72,7 +135,7 @@ def _homography(src, dst):
 
 
 def lay(picture: Path, quad: list, logo: dict, mask: Path, size: str = "", out: Path | None = None,
-        centre: tuple = (0.5, 0.5)) -> Path:
+        centre: tuple = (0.5, 0.5), pattern: Path | None = None, notes: list | None = None) -> Path:
     """Lay the logo on the surface marked by quad: four corners as shares of the picture, front-left, front-right,
     back-right, back-left (front = the side the letters are read from). The logo's width on the surface comes from
     the card (logo width in mm against the product's size) or two fifths of the front edge."""
@@ -100,6 +163,8 @@ def lay(picture: Path, quad: list, logo: dict, mask: Path, size: str = "", out: 
     big = m.transform((W * s, H * s), Image.PERSPECTIVE, tuple(c), Image.BICUBIC)
     a = np.asarray(big.resize((W, H), Image.BOX).filter(ImageFilter.GaussianBlur(0.5))).astype(float)[..., None] / 255
     px = np.asarray(im).astype(float)
+    if pattern and Path(pattern).exists():
+        px = _material(px, q, Hm, pattern, lw * float(logo.get("pattern_per_logo") or 1.6), long_mm / depth_mm, a[..., 0], notes)
     ratio = float(logo.get("ratio") or (0.45 if logo.get("style") != "light" else 1.4))
     if logo.get("style") == "light":
         res = px + a * (np.minimum(255, px * ratio) - px)
@@ -109,3 +174,47 @@ def lay(picture: Path, quad: list, logo: dict, mask: Path, size: str = "", out: 
     out = out or OUTPUTS / f"logo_lay_{uuid.uuid4().hex[:12]}.png"
     Image.fromarray(np.clip(res, 0, 255).astype("uint8")).save(out)
     return out
+
+
+def _material(px: np.ndarray, q: list, Hm, pattern: Path, frac: float, aspect: float, logo_a: np.ndarray,
+              notes: list | None) -> np.ndarray:
+    """The real material's pattern on a surface that came out much plainer than the close-up shows it. frac: how much
+    of the surface's long side the pattern sample covers at real scale (tiled, mirrored, to fill the surface)."""
+    from PIL import ImageDraw
+    Hh, Ww = px.shape[:2]
+    m = Image.new("L", (Ww, Hh), 0)
+    ImageDraw.Draw(m).polygon([tuple(p) for p in q], fill=255)
+    span = float(np.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]))
+    inside = np.asarray(m.filter(ImageFilter.MinFilter(5))) > 0
+    # judged well inside the surface: its edges and their highlights read as a pattern (2026-12-12)
+    core = np.asarray(m.filter(ImageFilter.MinFilter(max(9, int(span / 50) | 1)))) > 0
+    area = core & (logo_a < 0.02)
+    P = np.asarray(Image.open(pattern).convert("L")).astype(float)
+    P = 1 + (P - 128) / PAT_GAIN
+    real = mottle(P * 128, np.ones(P.shape, bool), P.shape[1] / max(0.05, min(1.0, frac)))
+    L = (px * [0.299, 0.587, 0.114]).sum(2)
+    have = mottle(L, area, span)
+    if real < 0.01 or have >= real * PLAIN:
+        return px
+    # the pattern in the surface's own coordinates (u along the long side, v across), tiled and mirrored
+    tw = 1024
+    th = max(64, round(tw / aspect))
+    pw = max(8, round(tw * min(1.0, frac)))
+    ph = max(8, round(pw * P.shape[0] / P.shape[1]))            # th / tw is depth / long: square pixels
+    tile = np.asarray(Image.fromarray(P.astype(np.float32), "F").resize((pw, ph), Image.BICUBIC))
+    tile = np.concatenate([tile, tile[:, ::-1]], 1)
+    tile = np.concatenate([tile, tile[::-1]], 0)
+    reps = (th // tile.shape[0] + 1, tw // tile.shape[1] + 1)
+    tex = np.tile(tile, reps)[:th, :tw]
+    # surface (u, v) -> picture: the inverse for PIL is picture -> texture pixels
+    corners = [(0, 0), (tw, 0), (tw, th), (0, th)]
+    img_pts = [tuple(p) for p in (q[3], q[2], q[1], q[0])]       # back-left, back-right, front-right, front-left = v 0..1
+    c = _homography(img_pts, corners)
+    warped = np.asarray(Image.fromarray(tex.astype(np.float32), "F").transform((Ww, Hh), Image.PERSPECTIVE, tuple(c),
+                                                                                  Image.BICUBIC, fillcolor=1.0))
+    feather = np.asarray(Image.fromarray(inside.astype(np.uint8) * 255).filter(ImageFilter.GaussianBlur(1.5))).astype(float) / 255
+    k = 1 - have / real                                          # only what the surface lacks
+    ratio = 1 + (warped - 1) * feather * k
+    if notes is not None:
+        notes.append("The surface came out plainer than the real material; its pattern from the close-up was laid on it.")
+    return np.clip(px * ratio[..., None], 0, 255)

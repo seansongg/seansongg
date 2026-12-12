@@ -2175,3 +2175,14 @@ def test_background_objects_must_make_sense_in_prompts_and_in_the_picture_check(
     # kept ahead of the general lessons, so a long prompt trimmed from the end keeps it
     ids = [x["id"] for x in lessons.BUILTIN]
     assert ids.index("background-sense") < ids.index("stray-text")
+
+
+def test_every_face_keeps_the_materials_pattern_in_prompts_and_the_check():
+    """A suede lid came out plain like plastic (2026-12-12): prompts ask every face to keep the material's pattern,
+    naming no object, and the picture check asks it of every picture."""
+    from app import lessons, promptlint
+    about = lessons.about("grey key box", {"name": "grey key box", "facts": ["Seamless grey suede."]})
+    assert "large evenly lit faces too" in lessons.guards(None, text=about)
+    s = next(x["guard"] for x in lessons.BUILTIN if x["id"] == "plain-face")
+    assert promptlint.check(s, about, product=about) == [] and not promptlint.strays(s, "")
+    assert any(x["id"] == "plain-face" for x in lessons.checks(None, {"name": "grey key box"}))

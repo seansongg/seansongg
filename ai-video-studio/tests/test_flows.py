@@ -4470,3 +4470,53 @@ const { chromium } = require('playwright');
     assert r["t1"] == "teal mug · 스토리보드 · 2번 샷 클립", r
     assert r["t2"] == "A teal mug on a walnut shelf"                      # a person's prompt, as written
     assert r["t3"].startswith("실제 로고") and "Demo key box" in r["t3"]
+
+
+def test_a_plain_generated_surface_gets_the_real_materials_pattern_before_the_logo(client, tmp_path):
+    """A suede lid came out plain grey, like plastic, while its sides and the factory photo showed the mottle
+    (2026-12-12). The close-up the logo comes from shows the material too: its pattern is kept with the logo and laid,
+    at real scale, on a surface that came out much plainer than the real one; a surface that already has its pattern is
+    left as it is."""
+    import pathlib
+    from PIL import ImageDraw, ImageFilter, ImageFont
+    from app import logo
+    font = ImageFont.truetype(str(pathlib.Path(__file__).resolve().parents[1] / "app" / "fonts" / "CormorantGaramond-Medium.ttf"), 64)
+    rng = np.random.default_rng(7)
+    blobs = Image.fromarray((rng.random((60, 180)) * 255).astype("uint8")).resize((900, 300), Image.BICUBIC).filter(ImageFilter.GaussianBlur(14))
+    b = np.asarray(blobs).astype(float); b = (b - b.mean()) / b.std()
+    close = Image.fromarray(np.clip(165 * (1 + 0.06 * b)[..., None] + rng.normal(0, 2, (300, 900, 3)), 0, 255).astype("uint8"))
+    ImageDraw.Draw(close).text((60, 110), "THORNE & VALE", font=font, fill=(70, 68, 64))
+    buf = io.BytesIO(); close.save(buf, "PNG")
+    cid = client.post("/api/assets", files={"file": ("close.png", buf.getvalue(), "image/png")}).json()["id"]
+    card = client.post("/api/products", json={"name": "Suede box", "size": "19 x 12 x 7 cm"}).json()
+    lg = client.post(f"/api/products/{card['id']}/logo", json={"asset": cid, "box": [0.03, 0.25, 0.97, 0.75], "width_mm": 75}).json()["logo"]
+    assert lg["pattern"] and lg["pattern_per_logo"] > 1
+    quad_px = [(300, 620), (1300, 680), (1440, 460), (480, 420)]
+    quad = [[x / 1600, y / 1200] for x, y in quad_px]
+
+    def lay(lid_pattern):
+        pic = Image.new("RGB", (1600, 1200), (230, 228, 222))
+        ImageDraw.Draw(pic).polygon(quad_px, fill=(160, 160, 158))
+        if lid_pattern:
+            a = np.asarray(pic).astype(float)
+            m = np.zeros((1200, 1600), bool); mm = Image.new("L", (1600, 1200)); ImageDraw.Draw(mm).polygon(quad_px, fill=255); m = np.asarray(mm) > 0
+            n = np.asarray(Image.fromarray((rng.random((120, 160)) * 255).astype("uint8")).resize((1600, 1200), Image.BICUBIC).filter(ImageFilter.GaussianBlur(12))).astype(float)
+            n = (n - n.mean()) / n.std()
+            a[m] *= (1 + 0.06 * n[m])[:, None]
+            pic = Image.fromarray(np.clip(a, 0, 255).astype("uint8"))
+        bb = io.BytesIO(); pic.save(bb, "PNG")
+        pid = client.post("/api/assets", files={"file": ("p.png", bb.getvalue(), "image/png")}).json()["id"]
+        j = client.post("/api/logo-lay", json={"asset": pid, "product": card["id"], "quad": quad}).json()
+        out = np.asarray(Image.open(assets.get(j["inputs"]["result_asset"]["id"])["path"]).convert("L").resize((1600, 1200), Image.BOX)).astype(float)
+        src = np.asarray(pic.convert("L")).astype(float)                         # (laid enlarged ×2, measured back at this size)
+        return j, out, src
+    area = np.zeros((1200, 1600), bool); area[470:520, 520:700] = True          # lid, clear of the letters
+    j, out, src = lay(False)
+    clear = np.zeros((300, 900), bool); clear[15:95, 40:860] = True                # the close-up above the letters
+    real = logo.mottle(np.asarray(close.convert("L")).astype(float), clear, 900)
+    got = logo.mottle(out, area, 1000)
+    assert logo.mottle(src, area, 1000) < 0.002 and got > real * 0.5, (got, real)
+    assert any("pattern" in n for n in j["inputs"]["notes"])
+    j2, out2, src2 = lay(True)                                                    # already has its pattern
+    assert not j2["inputs"]["notes"]
+    assert np.abs(out2[area] - src2[area]).max() <= 2

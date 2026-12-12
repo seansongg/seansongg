@@ -73,6 +73,13 @@ BUILTIN = [
      "guard": "True real-world sizes.",
      "check": "Are all objects a believable real size next to the product and the hands (a watch, a key, a passport)?",
      "from": "A child-sized watch; a passport wallet far too small for the box."},
+    {"id": "plain-face", "title": "A face of the product drawn plain",
+     "guard": "Every face of the product shows the material's own pattern and grain as in the reference photos, large "
+              "evenly lit faces too.",
+     "check": "Does every face of the product show the same surface pattern as the reference photos (the mottle of "
+              "suede, the grain of wood or leather), with no large face smoothed flat so it looks like plastic?",
+     "from": "A grey suede lid came out plain, like plastic, while the box's sides and the factory photo showed the "
+             "mottle (2026-12-12)."},
     {"id": "materials", "title": "Material details that aren't real",
      "guard": None,
      "check": "Do the surfaces and materials match the product facts (e.g. no stitching on seamless suede, right colours)?",

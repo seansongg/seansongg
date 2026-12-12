@@ -309,8 +309,10 @@ def set_logo(pid: str, req: LogoReq, request: Request):
     except ValueError as e:
         raise HTTPException(400, str(e))
     m = assets.register(got["mask"], origin=f"logo:{pid}")
+    pat = assets.register(got["pattern"], origin=f"logo:{pid}")
     card["logo"] = {"mask": m["id"], "style": got["style"], "ratio": got["ratio"], "aspect": got["aspect"],
-                    "width_mm": req.width_mm, "from": a["id"], "box": req.box}
+                    "width_mm": req.width_mm, "from": a["id"], "box": req.box,
+                    "pattern": pat["id"], "pattern_per_logo": got["pattern_per_logo"]}
     out = products.save(card)
     audit.log("product card", f"Logo set on “{card['name']}” from a close-up", audit.who_of(request))
     return {**out, "logo_url": m["url"]}
@@ -347,12 +349,15 @@ def lay_logo(req: LayReq):
                            params={"prompt": f"Real logo laid on: {card['name']}", "source_asset": a["id"],
                                    "product": card["id"], "quad": req.quad},
                            inputs={}, est_seconds=0, est_credits=0, est_usd=0, project_code=req.project_code)
+    notes: list = []
     try:
-        out = logo.lay(Path(a["path"]), req.quad, card["logo"], Path(assets.get(card["logo"]["mask"])["path"]), card.get("size", ""))
+        pat = card["logo"].get("pattern")
+        out = logo.lay(Path(a["path"]), req.quad, card["logo"], Path(assets.get(card["logo"]["mask"])["path"]), card.get("size", ""),
+                       pattern=Path(assets.get(pat)["path"]) if pat else None, notes=notes)
     except Exception as e:  # noqa: BLE001 - any failure ends the job
         store.update_job(job["id"], status="failed", error=str(e)[:300])
         raise HTTPException(400, "The logo could not be laid on this picture.") from e
     res = assets.register(out, origin=a["id"])
     store.update_job(job["id"], status="succeeded", progress=1, output_path=res["file"],
-                     inputs=json.dumps({"result_asset": res, "source_asset": a["id"]}))
+                     inputs=json.dumps({"result_asset": res, "source_asset": a["id"], "notes": notes}))
     return store.get_job(job["id"])
