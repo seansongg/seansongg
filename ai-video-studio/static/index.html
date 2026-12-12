@@ -783,6 +783,16 @@
   </div>
 </dialog>
 
+<dialog id="lbDlg" class="full lb-dlg" aria-labelledby="lbTitle">
+  <div class="lb-top"><h2 id="lbTitle">View large</h2><span class="lb-tools">
+    <label class="lb-vid">Speed <select id="lbSpeed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option></select></label>
+    <label class="switch lb-vid"><input type="checkbox" id="lbSound"><span>Sound</span></label>
+    <button type="button" class="btn ghost lb-vid" id="lbPrev" aria-label="One frame back">‹ Frame</button><button type="button" class="btn ghost lb-vid" id="lbPlay">Play / pause</button><button type="button" class="btn ghost lb-vid" id="lbNext" aria-label="One frame on">Frame ›</button>
+    <form method="dialog"><button class="btn ghost">Close</button></form></span></div>
+  <div class="lb-stage" id="lbStage"></div>
+  <p class="sub lb-keys">Click a picture to zoom in and move over it. Keys: , and . step one frame, space plays and pauses, Esc closes.</p>
+</dialog>
+
 <dialog id="takeDlg" class="full take-dlg" aria-labelledby="takeTitle">
   <div class="take-wrap">
     <header class="inline gap"><div><h2 id="takeTitle">Pick a picture</h2><p class="sub">Compare with the real parts on the right. The picture you replace can come back with Undo; the others stay here to pick later.</p></div><form method="dialog"><button class="btn ghost">Close</button></form></header>

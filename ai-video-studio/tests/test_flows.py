@@ -3937,6 +3937,8 @@ def test_storyboard_shots_can_be_added_moved_duplicated_and_removed_keeping_thei
          "shot_lengths": [1.2, 2.5], "shot_fades": ["both", ""]}
     rid = wait_run(client, client.post("/api/templates/storyboard_film/run", json={"fields": f}).json()["id"])["id"]
     keys = [sh["key"] for sh in recipes.get_run(rid)["fields"]["_shots"]]
+    # the large view puts a still beside the real product: every run with a product photo says where it is
+    assert client.get(f"/api/runs/{rid}").json()["product_url"].endswith(photos["product"]["file"])
     edit = lambda **kw: client.post(f"/api/runs/{rid}/shot-list", json=kw)
     r = edit(op="move", i=1, to=0).json()["fields"]
     assert [sh["key"] for sh in r["_shots"]] == keys[::-1] and r["shot_lengths"] == [2.5, 1.2] and r["shot_fades"] == ["", "both"]

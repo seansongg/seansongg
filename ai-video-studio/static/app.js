@@ -1579,19 +1579,58 @@ function openTakes(key) {
   $('takeRef').innerHTML = card.length ? card.map(p => `<figure><img src="${esc(p.url)}" alt=""><figcaption>Real: ${esc(p.part)}</figcaption></figure>`).join('')
     : (r.product_url ? `<figure><img src="${esc(r.product_url)}" alt=""><figcaption>Your product photo</figcaption></figure>` : '');
   $('takeGrid').innerHTML = (cur ? `<figure class="take now"><img src="${esc(cur)}" alt=""><figcaption>In use now</figcaption></figure>` : '')
-    + takes.map((t, i) => `<figure class="take ${t.picked ? 'picked' : ''} ${t.review?.verdict === 'fail' ? 'failed' : ''}"><img src="${esc(t.url)}" alt="">${rvDetail(t.review)}<figcaption>${rvBadge(t.review)} <button type="button" class="linkbtn take-rep" data-asset="${esc(t.asset)}" data-url="${esc(t.url)}">Report a problem</button></figcaption><figcaption><button type="button" class="btn ${t.picked ? 'ghost' : ''}" data-asset="${esc(t.asset)}" ${t.url === cur ? 'disabled' : ''}>${t.url === cur ? 'In use' : 'Use this · free'}</button> <a class="linkbtn" href="${esc(t.url)}" target="_blank" rel="noopener">Full size</a></figcaption></figure>`).join('');
+    + takes.map((t, i) => `<figure class="take ${t.picked ? 'picked' : ''} ${t.review?.verdict === 'fail' ? 'failed' : ''}"><img src="${esc(t.url)}" alt="">${rvDetail(t.review)}<figcaption>${rvBadge(t.review)} <button type="button" class="linkbtn take-rep" data-asset="${esc(t.asset)}" data-url="${esc(t.url)}">Report a problem</button></figcaption><figcaption><button type="button" class="btn ${t.picked ? 'ghost' : ''}" data-asset="${esc(t.asset)}" ${t.url === cur ? 'disabled' : ''}>${t.url === cur ? 'In use' : 'Use this · free'}</button> <button type="button" class="linkbtn take-lb" data-url="${esc(t.url)}">View large</button></figcaption></figure>`).join('');
   $('takeList').innerHTML = !r.review_available && (r.checklist || []).length
     ? `<p class="sub"><b>Check before you pick</b></p><ul class="take-checklist">${r.checklist.map(c => `<li>${esc(c.question)}</li>`).join('')}</ul>` : '';
   $('takeGrid').dataset.k = key; $('takeErr').hidden = true;
   $('takeDlg').showModal();
 }
 $('takeGrid').addEventListener('click', async e => {
+  const lb = e.target.closest('.take-lb');
+  if (lb) return openLightbox([{ url: lb.dataset.url, kind: 'img', label: 'This take' }, ...realOf(S.lk)], tr('Compare with the real product'));
   const rp = e.target.closest('.take-rep'); if (rp) { $('takeDlg').close(); return openReport($('takeGrid').dataset.k, rp.dataset.asset, rp.dataset.url); }
   const b = e.target.closest('button[data-asset]'); if (!b) return;
   b.disabled = true; b.textContent = 'Using…';
   try { S.lk = await post(`/api/runs/${S.lk.id}/scenes/${$('takeGrid').dataset.k}/pick`, { asset: b.dataset.asset }); $('takeDlg').close(); renderListing(); }
   catch (x) { $('takeErr').textContent = x.message; $('takeErr').hidden = false; b.disabled = false; }
 });
+
+/* ---------- the large view: stills and clips judged at full size, beside the real product ---------- */
+// takes were judged on 120 px muted hover thumbnails, though hardware has to be checked from a full-size crop beside
+// the real part and clips frame by frame (2026-12-12). items: [{url, kind: 'img' | 'video', label}]
+function openLightbox(items, title) {
+  items = items.filter(x => x && x.url);
+  if (!items.length) return;
+  $('lbTitle').textContent = title || 'View large';
+  $('lbStage').className = 'lb-stage n' + Math.min(items.length, 3);
+  $('lbStage').innerHTML = items.slice(0, 3).map(x => `<figure>${x.kind === 'video'
+    ? `<video src="${esc(x.url)}" loop playsinline muted preload="auto"></video>`
+    : `<span class="lb-pic"><img src="${esc(x.url)}" alt=""></span>`}<figcaption>${esc(x.label || '')}</figcaption></figure>`).join('');
+  const vs = lbVideos();
+  for (const el of $('lbDlg').querySelectorAll('.lb-vid')) el.hidden = !vs.length;
+  vs.forEach((v, k) => { v.playbackRate = Number($('lbSpeed').value); v.muted = k > 0 || !$('lbSound').checked; v.play().catch(() => {}); });
+  if (vs.length > 1) vs[0].ontimeupdate = () => { for (const v of vs.slice(1)) if (Math.abs(v.currentTime - vs[0].currentTime) > 0.08) v.currentTime = vs[0].currentTime; };
+  $('lbDlg').showModal();
+  $('lbStage').tabIndex = -1; $('lbStage').focus();        // the keys work at once (the speed box took them first)
+}
+const lbVideos = () => [...$('lbStage').querySelectorAll('video')];
+const lbStep = d => lbVideos().forEach(v => { v.pause(); v.currentTime = Math.max(0, Math.min(v.duration || 0, v.currentTime + d / 24)); });
+const lbToggle = () => { const vs = lbVideos(); if (!vs.length) return; const go = vs[0].paused; vs.forEach(v => (go ? v.play().catch(() => {}) : v.pause())); };
+$('lbSpeed').onchange = () => lbVideos().forEach(v => { v.playbackRate = Number($('lbSpeed').value); });
+$('lbSound').onchange = () => lbVideos().forEach((v, k) => { v.muted = k > 0 || !$('lbSound').checked; });
+$('lbPrev').onclick = () => lbStep(-1); $('lbNext').onclick = () => lbStep(1); $('lbPlay').onclick = lbToggle;
+$('lbDlg').addEventListener('close', () => lbVideos().forEach(v => v.pause()));
+$('lbDlg').addEventListener('keydown', e => {
+  if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
+  if (e.key === ',' || e.key === '.') { e.preventDefault(); lbStep(e.key === '.' ? 1 : -1); }
+  else if (e.key === ' ') { e.preventDefault(); lbToggle(); }
+});
+// a click zooms the picture in where it was clicked; moving over it moves the zoom
+const lbOrigin = (p, e) => { const r = p.getBoundingClientRect(); p.querySelector('img').style.transformOrigin = `${((e.clientX - r.left) / r.width) * 100}% ${((e.clientY - r.top) / r.height) * 100}%`; };
+$('lbStage').addEventListener('click', e => { const p = e.target.closest('.lb-pic'); if (!p) return; lbOrigin(p, e); p.classList.toggle('zoom'); });
+$('lbStage').addEventListener('mousemove', e => { const p = e.target.closest('.lb-pic.zoom'); if (p) lbOrigin(p, e); });
+const realOf = r => (r?.card_photos || []).length ? r.card_photos.slice(0, 1).map(p => ({ url: p.url, kind: 'img', label: 'Real: ' + p.part }))
+  : r?.product_url ? [{ url: r.product_url, kind: 'img', label: 'Your product photo' }] : [];
 
 /* ---------- review badges, reports, lessons ---------- */
 function rvBadge(rv) {
@@ -2653,7 +2692,7 @@ async function renderStoryboard() {
       : vd === 'pass' || vd === 'ok' ? ['pass', 'No jumps or flicker found'] : ['diff', 'Not checked'];
     const notes = [v.note, ...(v.vcheck?.checks || []).filter(c => c.level === 'warn' || c.level === 'check').map(c => c.text)].filter(Boolean).join(' ');
     const said = v.person_verdict ? (v.person_verdict.ok ? 'You said it looks right' : 'You said: something is wrong') : '';
-    return `<figure class="${v.job === sh.video ? 'on' : ''}"><video src="${esc(v.url)}" muted loop playsinline preload="metadata" onmouseenter="this.play()" onmouseleave="this.pause()" title="${esc(v.model || '')}"></video>
+    return `<figure class="${v.job === sh.video ? 'on' : ''}"><video src="${esc(v.url)}" muted loop playsinline preload="metadata" onmouseenter="this.play()" onmouseleave="this.pause()" title="${esc(v.model || '')}"></video><button type="button" class="lb-open sb-lbv" data-url="${esc(v.url)}" data-i="${i}" data-model="${esc(v.model || '')}" aria-label="View large">⤢</button>
       <span class="rv ${verdict[0]}" title="${esc(notes || (verdict[0] === 'pass' ? 'The check found no jumps or flicker; watch it yourself for anything physically wrong.' : ''))}">${verdict[1]}</span>${said ? `<small class="${v.person_verdict.ok ? 'n-ok' : 'n-warn'}">${said}</small>` : ''}
       <span class="sb-clip-acts"><button type="button" class="btn ${v.job === sh.video ? '' : 'ghost'} sb-vid" data-i="${i}" data-j="${esc(v.job)}">${v.job === sh.video ? 'Picked' : 'Use'}</button>
       <button type="button" class="iconbtn sb-judge" data-j="${esc(v.job)}" data-ok="1" title="Looks right" aria-label="Looks right">👍</button><button type="button" class="iconbtn sb-judge" data-j="${esc(v.job)}" data-ok="0" title="Something's wrong" aria-label="Something's wrong">👎</button>${v.sheet ? `<a class="iconbtn" href="${esc(v.sheet)}" target="_blank" rel="noopener" title="Frames" aria-label="Frames">▦</a>` : ''}</span></figure>`;
@@ -2677,7 +2716,7 @@ async function renderStoryboard() {
       ${(sh.warnings || []).map(w => `<p class="sb-warn">✎ ${esc(w)}</p>`).join('')}
       ${(r.camera_advice || {})[sh.camera] ? `<p class="sb-warn">⚠ ${esc(r.camera_advice[sh.camera].text)}${r.camera_advice[sh.camera].instead ? ` <button type="button" class="linkbtn sb-swap" data-i="${i}" data-c="${esc(PRESET_OF[r.camera_advice[sh.camera].instead] || r.camera_advice[sh.camera].instead)}">Use ${esc(PRESET_OF[r.camera_advice[sh.camera].instead] || r.camera_advice[sh.camera].instead)}</button>` : ''}</p>` : ''}
       <div class="sb-row">
-        <div class="sb-keys">${(sh.take_urls || []).map(t => `<figure class="${t.asset === sh.key ? 'on' : ''}"><img src="${esc(t.url)}" alt="" data-pick="${esc(t.asset)}" data-i="${i}">${t.review?.verdict === 'fail' ? '<span class="rv fail">Failed check</span>' : ''}</figure>`).join('')}
+        <div class="sb-keys">${(sh.take_urls || []).map(t => `<figure class="${t.asset === sh.key ? 'on' : ''}"><img src="${esc(t.url)}" alt="" data-pick="${esc(t.asset)}" data-i="${i}">${t.review?.verdict === 'fail' ? '<span class="rv fail">Failed check</span>' : ''}<button type="button" class="lb-open sb-lb" data-url="${esc(t.url)}" data-i="${i}" aria-label="View large">⤢</button></figure>`).join('')}
           ${kb[String(i)] ? '<em>Making…</em>' : ''}</div>
         <div class="sb-acts">
           ${sh.key ? `<button type="button" class="btn ${sh.approved ? 'ghost' : ''} sb-approve" data-i="${i}" data-v="${sh.approved ? 0 : 1}">${sh.approved ? 'Approved · undo' : 'Approve this still'}</button>` : '<span class="sub">No still yet.</span>'}
@@ -2710,6 +2749,14 @@ const SB_BUSY = 'Wait until the stills and clips being made are done; then shots
 $('sbShots').addEventListener('click', e => {
   const t = e.target;
   if (t.dataset.pick) return sbPost(`/shots/${t.dataset.i}`, { pick: t.dataset.pick });
+  const lbk = t.closest('.sb-lb, .sb-lbv');
+  if (lbk) {
+    const sh = S.sb.fields._shots[lbk.dataset.i], n = Number(lbk.dataset.i) + 1;
+    if (lbk.classList.contains('sb-lb')) return openLightbox([{ url: lbk.dataset.url, kind: 'img', label: tr(`Shot ${n}`) }, ...realOf(S.sb)], tr('Compare with the real product'));
+    // a clip beside the other finished clips of its shot (they play in step), or beside its still
+    const others = (sh.videos || []).filter(v => v.status === 'done' && v.url && v.url !== lbk.dataset.url).slice(0, 1).map(v => ({ url: v.url, kind: 'video', label: v.model || '' }));
+    return openLightbox([{ url: lbk.dataset.url, kind: 'video', label: lbk.dataset.model }, ...(others.length ? others : [{ url: sh.key_url, kind: 'img', label: tr('Its still') }])], tr(`Shot ${n}`));
+  }
   const ed = t.closest('.sb-up, .sb-down, .sb-dup, .sb-rm, .sb-add, .sb-undo-rm');
   if (ed) {
     const i = Number(ed.dataset.i);

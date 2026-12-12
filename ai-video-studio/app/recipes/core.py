@@ -402,6 +402,11 @@ def get_run(rid: str) -> dict:
     d["ad_scenes"] = ads
     d["set_usd"] = review.USD_PER_SET
     d["scene_undo"] = {k: len(v) for k, v in ((d["fields"] or {}).get("_history") or {}).items() if v}
+    try:                  # the real product beside a take in the large view, for every run that has one
+        if (d["fields"] or {}).get("product_photo"):
+            d["product_url"] = assets.get(d["fields"]["product_photo"])["url"]
+    except Exception:  # noqa: BLE001
+        pass
     if d.get("recipe") == "amazon_listing":
         try:
             d["product_url"] = assets.get(d["fields"]["product_photo"])["url"]
