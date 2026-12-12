@@ -176,16 +176,22 @@ def _scene_prompt(key: str, f: dict, brand: dict) -> str:
               "wearing exactly what they wear there, the same sleeves or bare arms (no other clothes). Unless the step happens "
               "elsewhere, it is the same room, table and light as in that photo." if _person_for(key, f) else "")
     facts = products.facts_for(card, f.get("product_name"), with_refs=products.refs(card) if card else None)
+    skip = ()
     if key == "life":
         head = f"{name} in a calm, well-styled home setting where it would really be used, seen whole."
+        if not (people or person):
+            # the room shot shows the product on its own unless someone was asked for (a person reference, the brand's
+            # people, the run's own words): a hand with a ring reached into one from the look's "well-kept hands"
+            head += " No people in view."
+            skip = ("hands",)
     else:
         c = _lines(f.get("steps"))[int(key[-1])]
         head = (f"One single photograph, not a collage or split screen, with no captions, labels or any text. It shows "
-                f"this step, with only hands in view: {c} If the step is about the {direction.bare(name)}, it is exactly the product in "
+                f"this step, with only neat, well-kept hands in view: {c} If the step is about the {direction.bare(name)}, it is exactly the product in "
                 f"the reference. If the step is about something else, show that thing and leave the product out. "
                 f"Natural light.")      # no examples named: "(a car door, a phone)" here invited a car (2026-12-11)
     # (priority, text): 0 never dropped; higher numbers go first when the prompt is too long
-    return _fit_prompt([(0, head), (3, look), (2, people), (0, exact), (1, lessons.guards(f.get("product_card"), text=_about(f))),
+    return _fit_prompt([(0, head), (3, look), (2, people), (0, exact), (1, lessons.guards(f.get("product_card"), skip=skip, text=_about(f))),
                         (0, person), (0, facts)])
 
 
@@ -806,6 +812,9 @@ async def start_experiment(rid: str, keys: list[str], per_arm: int, force: bool 
         raise ValueError("Pick the studio way, the plain way or both.")
     _check_credits(len(keys) * n_arms * per_arm * SCENE_CREDITS)
     brand, _ = ACT["brand"](f.get("brand_kit"))
+    # sent as part of this run, so the check at sending is the one the preview showed: outside a run the picture route
+    # reads a prompt as all the person's own words, and refused a studio sentence the preview had passed (2026-12-12)
+    recipes.core.RUN.set(rid)
     jobs = []
     for k in keys:
         for arm in [a for a in ARMS if a in arms]:

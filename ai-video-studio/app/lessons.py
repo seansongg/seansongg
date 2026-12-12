@@ -63,7 +63,7 @@ BUILTIN = [
      "from": "A watch and a velvet tray that seemed to float above the box."},
     {"id": "background-sense", "title": "Background objects that make no sense",
      # the guard names no objects (a word in a prompt invites the thing); the check may, for the reviewer
-     "guard": "Everything in the room is whole, placed where a person would use it, and clear of its neighbours: nothing "
+     "guard": "Everything in the room is whole, placed where it would be used, and clear of its neighbours: nothing "
               "half-hidden behind or growing out of another object.",
      "check": "Does every background object make sense where it is: whole, placed or mounted where a person would use "
               "it, and not wedged against, half-hidden behind or growing out of another object (a hook jammed against a "

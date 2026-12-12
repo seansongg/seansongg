@@ -398,7 +398,7 @@ def from_name(name: str | None) -> str:
     for colour, part in _PART_RX.findall(n):
         c = colour.lower()
         if c in ("gold", "golden", "silver", "brass", "copper", "chrome", "rose gold"):
-            out.append(f"{c.capitalize()} only on the {part.lower()}; nowhere else on the product.")
+            out.append(f"{c.capitalize()} only on the {part.lower()}; nowhere else on the product or in the picture.")   # (a gold ring and a gold-banded notebook, 2026-12-12)
         else:
             out.append(f"The {part.lower()} is {c}.")
     if not out:

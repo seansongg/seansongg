@@ -309,7 +309,7 @@ async def images(req: ImageReq):
     if req.brand:
         prompt = (prompt.rstrip(". ") + ". " + listing.brand_prompt(brand()))[:3000]
     recipes.precheck([prompt])                    # the text as sent, brand look and board notes included (in a run)
-    if not req.quote:
+    if not req.quote and not recipes.core.RUN.get():
         # outside a run too: New images had no prompt check, and a starter's "[product]" was sent as written (2026-12-11).
         # Everything here is the person's own text (prompt, board notes, brand look), so this catches blanks,
         # left-over placeholders and repeated sentences

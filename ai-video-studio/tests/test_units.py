@@ -2167,7 +2167,7 @@ def test_background_objects_must_make_sense_in_prompts_and_in_the_picture_check(
     from app import lessons, promptlint
     about = lessons.about("grey key box", {"name": "grey key box", "facts": ["Seamless grey suede, polished silver latch."]})
     g = lessons.guards(None, text=about)
-    assert "placed where a person would use it" in g
+    assert "placed where it would be used" in g and "person" not in g   # (a word invites the thing)
     sentence = next(x["guard"] for x in lessons.BUILTIN if x["id"] == "background-sense")
     assert promptlint.check(sentence, about, product=about) == [] and not promptlint.strays(sentence, "")
     qs = lessons.checks(None, {"name": "grey key box"})
@@ -2258,3 +2258,22 @@ def test_a_drawn_product_picture_is_told_from_a_photo(tmp_path):
     assert regions.looks_drawn(tmp_path / "drawn.png") and not regions.looks_drawn(tmp_path / "photo.png")
     Image.new("RGB", (W, W), (240, 240, 240)).save(tmp_path / "empty.png")
     assert not regions.looks_drawn(tmp_path / "empty.png")                   # nothing to judge is not a drawing
+
+
+def test_a_room_shot_has_no_one_in_it_unless_asked_and_an_accent_colour_stays_on_its_part():
+    """The paid matte check (2026-12-12): the mug was right, but a hand with a gold ring reached into the room shot and
+    a gold-banded notebook lay beside it. The look every scene gets said "neat, well-kept hands", and "gold" was ruled
+    out only on the rest of the product."""
+    from app import listing, recipes
+    mug = "a matte teal ceramic coffee mug with a thin gold rim"
+    f = {"product_name": mug, "product_photo": None, "steps": "Pour in your coffee."}
+    assert "hand" not in listing.DEFAULT_LOOK.lower()
+    life = recipes._scene_prompt("life", f, {})
+    assert "No people in view" in life and "hand" not in life.lower() and "finger" not in life.lower(), life
+    assert "nowhere else on the product or in the picture" in life
+    step = recipes._scene_prompt("step0", f, {})
+    assert "neat, well-kept hands in view" in step and "five fingers" in step and "No people" not in step
+    asked = recipes._scene_prompt("life", {**f, "people": "A woman in her thirties reading beside it"}, {})
+    assert "No people in view" not in asked and "woman in her thirties" in asked and "five fingers" in asked
+    kit = recipes._scene_prompt("life", f, {"people_gender": "women"})
+    assert "No people in view" not in kit                                  # the brand's people are someone asked for
