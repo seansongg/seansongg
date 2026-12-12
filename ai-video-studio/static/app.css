@@ -1024,3 +1024,8 @@ html:lang(ko) body{word-break:keep-all;overflow-wrap:anywhere}
 .lb-open{position:absolute;right:6px;top:6px;width:28px;height:28px;border-radius:8px;border:0;background:rgba(0,0,0,.55);color:#fff;cursor:pointer;font-size:14px;line-height:1}
 .sb-keys figure,.sb-vids figure{position:relative}
 @media (max-width:860px){.lb-stage.n2,.lb-stage.n3{grid-template-columns:1fr;grid-auto-rows:minmax(0,1fr)}.lb-dlg{width:calc(100vw - 16px);padding:10px}}
+
+/* what waits for this person */
+.needs{border:1px solid var(--accent);border-radius:12px;padding:10px 12px;margin:0 0 12px}
+.needs ul{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:13.5px}
+.needs li.nd-done{opacity:.7}

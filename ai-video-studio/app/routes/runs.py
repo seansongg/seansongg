@@ -203,8 +203,12 @@ def runs():
         if y:                       # the transcript stays on the server: the list only needs to know there is one
             r["fields"]["_yt"] = {"captions": len(y.get("segs") or [])}
         a = approvals.view(r)
+        last = (a.get("history") or [None])[-1]
+        # what happened last and what the client left open: the "Needs you" list is built from these
         r["approval"] = {"stage": a["stage"], "label": a["label"], "open_comments": a["open_comments"],
-                         "changed": bool(a["changed_since_approval"])}
+                         "changed": bool(a["changed_since_approval"]),
+                         "last": {"action": last["action"], "t": last["t"], "role": last.get("role")} if last else None,
+                         "client_open": sum(1 for c in a.get("comments") or [] if c.get("role") == "client" and not c.get("resolved"))}
     return out
 
 

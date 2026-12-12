@@ -1099,9 +1099,31 @@ function noteHtml(note) {
     return `<li class="n-${lv.toLowerCase()}"><b>${esc(lv)}</b>${esc(m ? m[2] : p)}</li>`; }).join('')}</ul>`;
 }
 const RUN_ST = { running: 'Running', done: 'Done', failed: 'Failed' };
+// what waits for this person, by role: sets to review (art director), sets sent back (maker), client comments and
+// today's approvals (everyone). Client decisions went unseen and the art director checked each run by hand (2026-12-12)
+function needsYou(runs, role, now) {
+  const out = [];
+  for (const r of runs) {
+    const a = r.approval; if (!a) continue;
+    if (role === 'ad' && a.stage === 'ad_review') out.push({ id: r.id, r, why: 'Waiting for your review' });
+    else if (role !== 'ad' && a.stage === 'draft' && a.last?.action === 'request_changes') out.push({ id: r.id, r, why: `Sent back with ${a.open_comments || 0} open comment(s)` });
+    else if (a.stage === 'client_review' && a.client_open) out.push({ id: r.id, r, why: `The client left ${a.client_open} comment(s)` });
+    else if (a.stage === 'approved' && a.last && now / 1000 - a.last.t < 86400) out.push({ id: r.id, r, why: 'Approved by the client today', done: true });
+  }
+  return out;
+}
+function renderNeeds(runs) {
+  const role = S.me?.user?.roles?.includes('ad') ? 'ad' : (() => { try { return localStorage.getItem('ap-role') || 'maker'; } catch { return 'maker'; } })();
+  const items = needsYou(runs, role, Date.now()), todo = items.filter(x => !x.done).length;
+  const title = id => S.tpls.find(t => t.id === id)?.title || id;
+  $('needsYou').hidden = !items.length;
+  $('needsYou').innerHTML = items.length ? `<b>Needs you</b> <span class="sub">(${role === 'ad' ? 'art director' : 'maker'})</span><ul>${items.map(x => `<li class="${x.done ? 'nd-done' : ''}"><button type="button" class="linkbtn ap-open" data-id="${esc(x.id)}"><span>${esc(title(x.r.recipe))}</span>${x.r.fields?.product_name ? ' · ' + esc(x.r.fields.product_name) : ''}${x.r.project_code ? ' · ' + esc(x.r.project_code) : ''}</button> <span>${esc(x.why)}</span></li>`).join('')}</ul>` : '';
+  document.title = (todo ? `(${todo}) ` : '') + ((S.cfg?.studio || S.cfg?.brand)?.name || document.title.replace(/^\(\d+\) /, ''));
+}
 async function refreshRuns() {
   let runs; try { runs = await api('/api/runs'); } catch { return; }
   $('runsPanel').hidden = !runs.length;
+  renderNeeds(runs);
   const title = id => id === 'review' ? 'Video review' : S.tpls.find(t => t.id === id)?.title || id;
   // one compact row per run, its steps folded away; every step and check written out made one run a screen tall
   // and the history endless (2026-12-09). Redrawn only when something changed, so an opened run stays open.
@@ -2462,6 +2484,7 @@ const AP_ACTIONS = {
   approved: [['reopen', 'Reopen', null]],
 };
 $('runList').addEventListener('click', e => { const b = e.target.closest('.ap-open'); if (b) openApproval(b.dataset.id); });
+$('needsYou').addEventListener('click', e => { const b = e.target.closest('.ap-open'); if (b) openApproval(b.dataset.id); });
 async function openApproval(id) {
   S.ap = await api(`/api/runs/${id}/approval`);
   try { $('apWho').value = localStorage.getItem('ap-who') || ''; $('apRole').value = localStorage.getItem('ap-role') || 'maker'; } catch {}

@@ -3960,3 +3960,37 @@ def test_storyboard_shots_can_be_added_moved_duplicated_and_removed_keeping_thei
     busy = edit(op="move", i=0, to=2)
     assert busy.status_code == 400 and "being made" in busy.json()["detail"]
     assert edit(op="remove", i=9).status_code == 400
+
+
+def test_needs_you_lists_what_waits_for_each_role(client, photos):
+    """Client decisions and sets waiting for review went unseen: the art director checked every run by hand and
+    nothing told a maker their set came back (2026-12-12). The run list says what happened last and what the client
+    left open, and the page's "Needs you" list picks out what waits for this person's role."""
+    import json, pathlib, re, shutil, subprocess, time
+    if not shutil.which("node"):
+        import pytest; pytest.skip("node not installed")
+    run = _social(client, photos, scene_photo=photos["scene"]["id"])
+    rid = run["id"]
+    tok = client.get(f"/api/runs/{rid}/approval").json()["approval"]["token"]
+    step = lambda a, r: client.post(f"/api/runs/{rid}/approval", json={"action": a, "who": "Kim", "role": r})
+    mine = lambda: next(r for r in client.get("/api/runs").json() if r["id"] == rid)
+    js = (pathlib.Path(__file__).resolve().parents[1] / "static" / "app.js").read_text()
+    fn = js[js.index("function needsYou("):js.index("function renderNeeds(")]
+
+    def needs(role):
+        script = fn + f"\nconsole.log(JSON.stringify(needsYou({json.dumps([mine()])}, {json.dumps(role)}, {time.time() * 1000}).map(x => x.why)));"
+        out = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=60)
+        assert out.returncode == 0, out.stderr
+        return json.loads(out.stdout)
+
+    step("submit", "maker")
+    assert mine()["approval"]["last"]["action"] == "submit"
+    assert needs("ad") == ["Waiting for your review"] and needs("maker") == []
+    step("ad_approve", "ad")
+    client.post(f"/api/review/{tok}/comments", json={"who": "Client Park", "text": "Bigger headline, please."})
+    assert mine()["approval"]["client_open"] == 1 and needs("maker") == ["The client left 1 comment(s)"]
+    client.post(f"/api/review/{tok}", json={"action": "request_changes", "who": "Client Park", "note": "See comments."})
+    assert needs("maker") == ["Sent back with 2 open comment(s)"] and needs("ad") == []
+    ko = _korean(["Waiting for your review", "Sent back with 2 open comment(s)", "The client left 1 comment(s)",
+                  "Approved by the client today", "Needs you"])
+    assert all(re.search("[가-힣]", k) for k in ko), ko

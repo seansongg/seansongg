@@ -961,6 +961,10 @@
     'One frame back': '한 프레임 뒤로',
     'One frame on': '한 프레임 앞으로',
     'Click a picture to zoom in and move over it. Keys: , and . step one frame, space plays and pauses, Esc closes.': '그림을 누르면 확대되고, 마우스로 움직이며 볼 수 있어요. 키: , 와 . 는 한 프레임씩, 스페이스는 재생·정지, Esc는 닫기.',
+    'Needs you': '내 차례',
+    '(art director)': '(아트 디렉터)',
+    '(maker)': '(제작자)',
+    'Approved by the client today': '오늘 클라이언트가 승인했어요',
     '+7 if it fails the check': '검수에서 떨어지면 +7',
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',
@@ -976,6 +980,8 @@
     return x;
   }).join('; ');
   const PATTERNS = [
+    [/^Sent back with (\d+) open comment\(s\)$/, (m, a) => `열린 댓글 ${a}개와 함께 돌아왔어요`],
+    [/^The client left (\d+) comment\(s\)$/, (m, a) => `클라이언트가 댓글 ${a}개를 남겼어요`],
     [/^Move shot (\d+) (earlier|later)$/, (m, a, b) => `${a}번 샷을 ${b === 'earlier' ? '앞으로' : '뒤로'}`],
     [/^A storyboard holds up to (\d+) shots\.$/, (m, a) => `스토리보드는 샷 ${a}개까지예요.`],
     [/^Round (\d+)$/, (m, a) => `${a}차`],

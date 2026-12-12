@@ -189,6 +189,10 @@
   'One frame back': 'Un fotograma atrás',
   'One frame on': 'Un fotograma adelante',
   'Click a picture to zoom in and move over it. Keys: , and . step one frame, space plays and pauses, Esc closes.': 'Haz clic en una imagen para ampliarla y muévete sobre ella. Teclas: , y . avanzan un fotograma, espacio reproduce y pausa, Esc cierra.',
+  'Needs you': 'Te necesita',
+  '(art director)': '(director de arte)',
+  '(maker)': '(creador)',
+  'Approved by the client today': 'El cliente lo aprobó hoy',
   '+7 if it fails the check': '+7 si no pasa la revisión',
   'When a new scene picture fails that check, make it once more (one more picture: about 7 credits)': 'Si una imagen de escena nueva no pasa la revisión, crearla una vez más (una imagen más: unos 7 créditos)',
   'Three steps from a product photo to a client sign-off. Nothing costs money until you press a button that shows a price.': 'Tres pasos de una foto de producto a la aprobación del cliente. Nada cuesta dinero hasta que pulsas un botón que muestra un precio.',
@@ -1669,6 +1673,8 @@
   const why = { 'lively voice': 'voz con energía', 'a lot said': 'mucho texto', 'a question or exclamation': 'una pregunta o exclamación', 'the strongest stretch left': 'el mejor tramo restante' };
   const kinds = { 'Shorts, TikTok, Reels 9:16': 'Shorts, TikTok, Reels 9:16', 'Instagram feed 4:5': 'feed de Instagram 4:5', 'Reels cover': 'portada de Reels' };
   const PATTERNS = [
+    [/^Sent back with (\d+) open comment\(s\)$/, (m, a) => `Devuelto con ${a} comentario(s) abierto(s)`],
+    [/^The client left (\d+) comment\(s\)$/, (m, a) => `El cliente dejó ${a} comentario(s)`],
     [/^Move shot (\d+) (earlier|later)$/, (m, a, b) => `Mover el plano ${a} ${b === 'earlier' ? 'antes' : 'después'}`],
     [/^A storyboard holds up to (\d+) shots\.$/, (m, a) => `Un storyboard admite hasta ${a} planos.`],
     [/^Round (\d+)$/, (m, a) => `Ronda ${a}`],
