@@ -4585,6 +4585,22 @@ def test_a_stray_thing_is_removed_with_its_shadow_and_the_edge_beside_it_stays_w
     out2, info2 = erase.erase(p, (330 / 760, 180 / 760, 560 / 760, 470 / 760), out=tmp_path / "w.png", whole=True)
     d2 = np.abs(np.asarray(Image.open(out2)).astype(float) - clean).max(2)
     assert info2["how"] == "along" and d2[180:470, 330:560].mean() < 6
+    # a box that cuts through a large thing never smears it (half a mug, 2026-12-12): refused, or the thing left whole
+    for name, thing in (("block", (slice(520, 700), slice(60, 300))), ("blob", None)):
+        big = clean.copy()
+        if thing:
+            big[thing] = 70
+        else:
+            big[np.hypot(xx - 200, yy - 610) < 110] = 70
+        bp = tmp_path / f"{name}.png"; Image.fromarray(big.astype("uint8")).save(bp)
+        try:
+            ob, _ = erase.erase(bp, (50 / 760, 500 / 760, 180 / 760, 720 / 760), out=tmp_path / f"{name}_o.png")
+        except ValueError as e:
+            assert "whole thing" in str(e)
+        else:
+            inside = np.abs(big - 70).max(2) < 1 if big.ndim == 3 else None
+            dd = np.abs(np.asarray(Image.open(ob)).astype(float) - big).max(2)
+            assert np.percentile(dd[np.abs(big.mean(2) - 70) < 2], 95) < 8, name
     # a plain wall: smooth
     plain = clean.copy(); plain[600:660, 100:160] = 90
     pp = tmp_path / "plain.png"; Image.fromarray(plain.astype("uint8")).save(pp)
@@ -4603,3 +4619,48 @@ def test_every_picture_kind_shows_as_a_picture_in_the_monitor():
     block = js[i:js.index("aud = isAud(j);", i)]
     missing = [k for k in kinds if f"'{k}'" not in block]
     assert not missing, missing
+
+
+def _table_scene(mug=True, W=900, H=1200):
+    """A mug on a table against a wall, its soft shadow on the table, the picture inside a darker frame (whose border
+    is the strongest edge around): synthetic, the shape of the demo picture the first version failed on (2026-12-12)."""
+    yy, xx = np.mgrid[0:H, 0:W].astype(float)
+    img = np.zeros((H, W, 3)) + np.array([112.0, 102, 84])                 # the frame around the picture
+    wall = np.stack([236 - 12 * xx / W - 8 * yy / H] * 3, -1) * np.array([1.0, 0.97, 0.93])
+    table = np.stack([150 - 10 * yy / H + 6 * xx / W] * 3, -1) * np.array([1.0, 0.70, 0.56])
+    scene = np.where((yy < 640)[..., None], wall, table)
+    inside = (yy >= 150) & (yy < 1050) & (xx >= 40) & (xx < 860)
+    img = np.where(inside[..., None], scene, img)
+    if mug:
+        d = ((xx - 450) / 190) ** 2 + ((yy - 805) / 46) ** 2
+        img = img - (30 * np.exp(-d * 1.6) * (yy >= 640))[..., None]       # the shadow, fading out
+        body = (xx > 335) & (xx < 565) & (yy > 500) & (yy < 800)
+        img = np.where(body[..., None], np.array([22.0, 118, 112]), img)
+    img = np.stack([_soft(img[..., k]) for k in range(3)], -1)
+    return np.clip(img + np.random.default_rng(4).normal(0, 1.2, img.shape), 0, 255).astype("uint8")
+
+
+def test_a_thing_on_a_table_goes_with_its_whole_shadow_and_a_box_cutting_through_it_is_refused(tmp_path):
+    """A mug on a table (2026-12-12): the fill followed the picture's own border instead of the table's edge behind
+    the mug and spread across the whole box; the shadow's faint skirt was left and the shadow stayed as a dark patch;
+    and a box across half the mug, or one cutting off its base, smeared what was left. Now the table's edge is
+    followed, the shadow goes to its faint end, and a box that cuts through the thing is refused."""
+    import pytest
+    from app import erase
+    W, H = 900, 1200
+    clean = _table_scene(False).astype(float)
+    p = tmp_path / "mug.png"; Image.fromarray(_table_scene(True)).save(p)
+    box = lambda x0, y0, x1, y1: (x0 / W, y0 / H, x1 / W, y1 / H)
+    out, info = erase.erase(p, box(270, 440, 640, 900), out=tmp_path / "o.png")
+    got = np.asarray(Image.open(out)).astype(float)
+    d = np.abs(got - clean).max(2)
+    assert info["how"] == "along"                                          # the table's edge, not the frame's
+    region = d[440:900, 270:640]
+    assert region.mean() < 4 and np.percentile(region, 99) < 25, (region.mean(), np.percentile(region, 99))
+    assert d[640 - 3:640 + 3, 300:600].mean() < 12                         # the table's edge runs on, still sharp
+    # the shadow is gone, skirt and all: what is left of its darkness (it was 30) stays under 4.5 anywhere
+    left = erase._blur((clean - got).mean(2), 6.0)[790:880, 250:650].max()
+    assert left < 4.5, left
+    for cut in (box(270, 440, 450, 900), box(270, 440, 640, 740)):         # half the mug; its base cut off
+        with pytest.raises(ValueError, match="whole thing"):
+            erase.erase(p, cut, out=tmp_path / "c.png")

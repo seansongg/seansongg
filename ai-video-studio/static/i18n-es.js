@@ -454,6 +454,8 @@
   'That box is too big to fill believably: remove one smaller thing at a time.': 'Ese recuadro es demasiado grande para rellenarlo de forma creíble: quita una cosa más pequeña cada vez.',
   'Nothing stands out in that box to remove.': 'No hay nada que destaque en ese recuadro para quitar.',
   'The surface came out plainer than the real material; its pattern from the close-up was laid on it.': 'La superficie salió más lisa que el material real; se le aplicó su textura del primer plano.',
+  'What\'s in the box goes past its edges: draw the box around the whole thing. (If it already is, the background changes too much across it to fill.)': 'Lo que hay en el recuadro sobresale de sus bordes: dibuja el recuadro alrededor de todo el objeto. (Si ya lo está, el fondo cambia demasiado a través de él para rellenarlo.)',
+  'Removing things needs OpenCV on this computer: pip install -r requirements.txt': 'Quitar cosas necesita OpenCV en este equipo: pip install -r requirements.txt',
   '+7 if it fails the check': '+7 si no pasa la revisión',
   'When a new scene picture fails that check, make it once more (one more picture: about 7 credits)': 'Si una imagen de escena nueva no pasa la revisión, crearla una vez más (una imagen más: unos 7 créditos)',
   'Three steps from a product photo to a client sign-off. Nothing costs money until you press a button that shows a price.': 'Tres pasos de una foto de producto a la aprobación del cliente. Nada cuesta dinero hasta que pulsas un botón que muestra un precio.',

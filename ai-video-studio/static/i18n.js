@@ -1219,6 +1219,8 @@
     'That box is too big to fill believably: remove one smaller thing at a time.': '상자가 너무 커서 자연스럽게 메울 수 없어요: 작은 것부터 하나씩 지우세요.',
     'Nothing stands out in that box to remove.': '그 상자 안에 지울 만큼 튀는 게 없어요.',
     'The surface came out plainer than the real material; its pattern from the close-up was laid on it.': '면이 실제 소재보다 밋밋하게 나와서, 클로즈업 사진의 결을 입혔어요.',
+    'What\'s in the box goes past its edges: draw the box around the whole thing. (If it already is, the background changes too much across it to fill.)': '상자 안의 물건이 상자 밖으로 이어져요: 물건 전체를 상자로 감싸 주세요. (이미 그렇게 했다면, 그 자리의 배경이 너무 많이 바뀌어서 자연스럽게 메울 수 없어요.)',
+    'Removing things needs OpenCV on this computer: pip install -r requirements.txt': '지우기 기능은 이 컴퓨터에 OpenCV가 있어야 해요: pip install -r requirements.txt',
     '+7 if it fails the check': '검수에서 떨어지면 +7',
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',
