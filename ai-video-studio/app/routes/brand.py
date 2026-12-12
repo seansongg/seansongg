@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import assets, audit, auth, listing, logo, products, store
+from .. import assets, audit, auth, erase, listing, logo, products, store
 from .. import review as picreview
 from ..config import BRAND, DATA
 
@@ -327,6 +327,45 @@ def remove_logo(pid: str, request: Request):
     return products.save(card)
 
 
+class EraseReq(BaseModel):
+    asset: str
+    box: list[float] = Field(min_length=4, max_length=4)        # shares x0, y0, x1, y1
+    whole: bool = False                                         # redraw everything in the box, not just what stands out
+    project_code: str = ""
+
+
+@api.post("/api/erase")
+def erase_thing(req: EraseReq):
+    """Remove something from a picture (and its shadow), filled along the edge beside it: a new picture in the
+    library. Free, on this computer."""
+    a = assets.get(req.asset)
+    if a["kind"] != "image":
+        raise HTTPException(400, "Only pictures can have something removed.")
+    job = store.create_job(task_type="erase", provider="local", model="studio",
+                           params={"prompt": "Removed from the picture" + (" (box redrawn)" if req.whole else ""),
+                                   "source_asset": a["id"], "box": req.box, "whole": req.whole},
+                           inputs={}, est_seconds=0, est_credits=0, est_usd=0, project_code=req.project_code)
+    try:
+        out, info = erase.erase(Path(a["path"]), tuple(req.box), whole=req.whole)
+    except ValueError as e:
+        store.update_job(job["id"], status="failed", error=str(e)[:300])
+        raise HTTPException(400, str(e)) from e
+    except Exception as e:  # noqa: BLE001 - any failure ends the job
+        store.update_job(job["id"], status="failed", error=str(e)[:300])
+        raise HTTPException(400, "That couldn't be removed from this picture.") from e
+    notes = []
+    if info["outside_box"] > info["pixels"] * 0.05:
+        notes.append("Its shadow beside it was removed too.")
+    if info["how"] == "along" and not req.whole:
+        notes.append("Filled along the edge beside it. If that edge still looks broken, mark the whole stretch and "
+                     "choose to redraw everything in the box.")
+    res = assets.register(out, origin=a["id"])
+    store.update_job(job["id"], status="succeeded", progress=1, output_path=res["file"],
+                     inputs=json.dumps({"result_asset": res, "source_asset": a["id"], "source_url": a["url"], "notes": notes,
+                                        "erase": info}))
+    return store.get_job(job["id"])
+
+
 class LayReq(BaseModel):
     asset: str
     product: str
@@ -359,5 +398,5 @@ def lay_logo(req: LayReq):
         raise HTTPException(400, "The logo could not be laid on this picture.") from e
     res = assets.register(out, origin=a["id"])
     store.update_job(job["id"], status="succeeded", progress=1, output_path=res["file"],
-                     inputs=json.dumps({"result_asset": res, "source_asset": a["id"], "notes": notes}))
+                     inputs=json.dumps({"result_asset": res, "source_asset": a["id"], "source_url": a["url"], "notes": notes}))
     return store.get_job(job["id"])

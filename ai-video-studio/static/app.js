@@ -665,6 +665,15 @@ $('lgGo').onclick = async () => {
     $('lgDlg').close(); S.sel = n.id; S.shown = ''; libKey = ''; await refresh();
   } catch (x) { $('lgErr').textContent = x.message; $('lgErr').hidden = false; $('lgGo').disabled = false; }
 };
+// remove a stray thing from a picture, free (a coat hook against a mirror, 2026-12-12)
+$('imgErase').onclick = () => {
+  const j = allJobs().find(x => x.id === S.sel); if (!j?.inputs?.result_asset) return;
+  openBox(null, j.inputs.result_asset.url, null, null);
+  S.boxErase = { asset: j.inputs.result_asset.id, project: j.project_code || '' };
+  $('boxTitle').textContent = tr('Remove something');
+  $('boxHow').textContent = tr('Drag a box around the thing to remove, loosely. Its shadow goes with it, and the space is filled along the edge beside it (a mirror, a shelf) or smoothly on a plain surface.');
+  $('boxWholeL').hidden = false; $('boxSave').textContent = tr('Remove · free');
+};
 $('imgAsRef').onclick = () => {
   const j = allJobs().find(x => x.id === S.sel);
   addRefAsset(j.inputs.result_asset); setMode('image_gen'); window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1976,10 +1985,10 @@ const label = s => ({ queued: 'Queued', running: 'Generating', succeeded: 'Done'
 // dates in the page's language: "Dec 12, 01:23 PM" stayed English on the Korean page (2026-12-12)
 const LOCALE = { ko: 'ko-KR', es: 'es-ES', en: 'en-US' };
 const when = iso => new Date(iso).toLocaleString(LOCALE[window.studioLang?.get?.()] || 'en-US', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-const IMG_TASKS = ['photo_edit', 'image_gen', 'image_upscale', 'logo_lay'];
+const IMG_TASKS = ['photo_edit', 'image_gen', 'image_upscale', 'logo_lay', 'erase'];
 const isImg = j => IMG_TASKS.includes(j.task_type);
 const outUrl = j => (isImg(j) || ['tts', 'music', 'sfx', 'video_sfx'].includes(j.task_type)) ? j.inputs.result_asset?.url : `/files/outputs/${j.output_path}`;
-const KIND = { video_upscale: 'Upscaled video', frame_rate: 'Smooth motion', tts: 'Voiceover', music: 'Music', sfx: 'Sound effect', video_sfx: 'Sound for clip', dub: 'Dubbed', mix: 'Sound mix', image_gen: 'Image', image_upscale: 'Upscaled image', photo_edit: 'Photo clean-up', performance: 'Dance', text_to_video: 'Text to video', image_to_video: 'Image to video', video_edit: 'Video edit', sequence: 'Edit', end_card: 'Closing logo', import: 'Imported video', face_blur: 'Faces hidden', timeline: 'Timeline edit', logo_lay: 'Real logo laid' };
+const KIND = { video_upscale: 'Upscaled video', frame_rate: 'Smooth motion', tts: 'Voiceover', music: 'Music', sfx: 'Sound effect', video_sfx: 'Sound for clip', dub: 'Dubbed', mix: 'Sound mix', image_gen: 'Image', image_upscale: 'Upscaled image', photo_edit: 'Photo clean-up', performance: 'Dance', text_to_video: 'Text to video', image_to_video: 'Image to video', video_edit: 'Video edit', sequence: 'Edit', end_card: 'Closing logo', import: 'Imported video', face_blur: 'Faces hidden', timeline: 'Timeline edit', logo_lay: 'Real logo laid', erase: 'Removed from the picture' };
 const REVIEW = { draft: 'Draft', review: 'In review', approved: 'Approved', rejected: 'Rejected' };
 const isAud = j => ['tts', 'music', 'sfx', 'video_sfx'].includes(j.task_type);
 const isVideo = j => j.status === 'succeeded' && !isImg(j) && !isAud(j);
@@ -2096,8 +2105,14 @@ function showMonitor() {
   const where = j.provider === 'local' ? 'Made on this computer' : j.provider === 'mock' ? 'Offline demo' : `${j.provider} / ${j.model}`;
   const cost = j.est_usd != null ? ` · ${tr('est.')} $${Number(j.est_usd).toFixed(2)}` : '';
   $('monMeta').textContent = `${tr(where)}${cost}${j.project_code ? ' · ' + j.project_code : ''}${j.group_id ? ` · ${tr('take')} ${j.take}` : ''}${j.error ? ' · ' + tr(j.error) : ''}`;
+  // what a free step on this computer did (the shadow removed too, the material's pattern laid on a plain lid)
+  const notes = Array.isArray(j.inputs?.notes) ? j.inputs.notes.filter(n => typeof n === 'string') : [];
+  $('monNotes').hidden = !notes.length; $('monNotes').textContent = notes.map(tr).join(' ');
   const key = j.id + j.status; if (key === S.shown) return; S.shown = key;
-  const photo = j.task_type === 'photo_edit' || j.task_type === 'image_upscale', seq = j.task_type === 'sequence' || j.task_type === 'mix', img = j.task_type === 'image_gen', aud = isAud(j);
+  // pictures made on this computer from another picture (the real logo laid, something removed) show as pictures,
+  // beside the original: they showed as an empty video player (2026-12-12)
+  const local = j.task_type === 'logo_lay' || j.task_type === 'erase';
+  const photo = j.task_type === 'photo_edit' || j.task_type === 'image_upscale' || local, seq = j.task_type === 'sequence' || j.task_type === 'mix', img = j.task_type === 'image_gen', aud = isAud(j);
   const gen = j.task_type === 'text_to_video' || j.task_type === 'image_to_video';
   const refFig = $('scrRef').closest('figure'); refFig.hidden = seq;
   if (aud) $('scrRef').innerHTML = `<p class="prompt">${esc(j.params.text || j.params.prompt || 'Sound for the clip')}</p>`;
@@ -2105,11 +2120,11 @@ function showMonitor() {
     const refs = j.params.refs || [];
     $('scrRef').innerHTML = `<div class="prompt">${esc(j.params.prompt)}${refs.length ? `<div class="refthumbs">${refs.map(r => `<img src="${esc(r.url)}" alt="">`).join('')}</div>` : ''}</div>`;
   }
-  if (!img && !aud) $('scrRef').innerHTML = seq ? '' : photo ? `<img src="${esc(j.inputs.character_url)}" alt="Original">`
+  if (!img && !aud) $('scrRef').innerHTML = seq ? '' : photo ? `<img src="${esc(j.inputs.character_url || j.inputs.source_url || '')}" alt="Original">`
     : gen ? (j.inputs.character_url ? `<img src="${esc(j.inputs.character_url)}" alt="First frame">` : `<p class="prompt">${esc(j.params.prompt)}</p>`)
     : `<video src="${esc(j.inputs.reference_url)}" muted loop autoplay playsinline></video>`;
   refFig.querySelector('figcaption').textContent = aud ? (j.task_type === 'tts' ? `Script · voice ${j.params.voice}` : 'Prompt') : img ? 'Prompt and references' : photo ? 'Original' : gen ? (j.inputs.continues ? 'Continues from the last frame' : j.inputs.character_url ? 'First frame' : 'Prompt') : j.task_type === 'video_edit' ? 'Original clip' : 'Reference (what the model saw)';
-  $('outCap').textContent = j.task_type === 'video_upscale' || j.task_type === 'frame_rate' ? j.params.prompt : aud ? `${KIND[j.task_type]} · ${j.model}` : j.task_type === 'dub' ? j.params.prompt : img ? `${j.model}${j.group_id ? ` · image ${j.take}` : ''}` : j.task_type === 'image_upscale' ? 'Upscaled' : photo ? 'Cleaned photo' : seq ? j.params.prompt : j.task_type === 'video_edit' ? `Edited: ${j.params.prompt}` : (j.inputs.audio ? 'Result, with the song' : 'Result');
+  $('outCap').textContent = j.task_type === 'video_upscale' || j.task_type === 'frame_rate' ? j.params.prompt : aud ? `${KIND[j.task_type]} · ${j.model}` : j.task_type === 'dub' ? j.params.prompt : img ? `${j.model}${j.group_id ? ` · image ${j.take}` : ''}` : j.task_type === 'image_upscale' ? 'Upscaled' : local ? KIND[j.task_type] : photo ? 'Cleaned photo' : seq ? j.params.prompt : j.task_type === 'video_edit' ? `Edited: ${j.params.prompt}` : (j.inputs.audio ? 'Result, with the song' : 'Result');
   $('scrOut').innerHTML = j.status === 'succeeded'
     ? (aud ? `<div class="aud-player"><span class="wave big">${'<i></i>'.repeat(28)}</span><audio src="${esc(outUrl(j))}" controls></audio></div>` : photo || img ? `<img src="${esc(outUrl(j))}" alt="Result">` : `<video src="${esc(outUrl(j))}" controls loop autoplay playsinline></video>`)
     : `<span class="empty">${['failed', 'cancelled'].includes(j.status) ? label(j.status) : 'Generating…'}</span>`;
@@ -2556,9 +2571,11 @@ $('tplFields').addEventListener('click', e => {
   const b = e.target.closest('.sp-mark'); if (!b) return;
   const x = (S.spScenes || []).find(v => v.asset === b.dataset.a); if (x) openBox(x.asset, x.url, x.box, loadScenePick);
 });
+const BOX_HOW = 'Drag a box around the whole product, open lid and hardware included. Ads can then let this photo fill the frame and keep the words off the product.';
 function openBox(aid, url, box, after) {
   if (aid) S.boxJob = null;
-  S.boxPick = null; S.boxLogo = null; $('boxTitle').textContent = tr('Mark the product');
+  S.boxPick = null; S.boxLogo = null; S.boxErase = null; $('boxTitle').textContent = tr('Mark the product');
+  $('boxHow').textContent = tr(BOX_HOW); $('boxWholeL').hidden = true; $('boxWhole').checked = false; $('boxSave').textContent = tr('Save');
   S.boxA = aid; S.boxR = box ? [...box] : null; S.boxAfter = after;
   $('boxImg').src = url; $('boxErr').hidden = true; drawBox(); $('boxDlg').showModal();
 }
@@ -2574,6 +2591,16 @@ $('boxStage').addEventListener('pointermove', e => { if (!boxStart) return; cons
 $('boxStage').addEventListener('pointerup', () => { boxStart = null; });
 async function saveBox(box) {
   $('boxErr').hidden = true;
+  if (S.boxErase) {         // something to remove from a picture (and its shadow), filled along the edge beside it
+    if (!box) { $('boxDlg').close(); S.boxErase = null; return; }
+    $('boxSave').disabled = true;
+    try {
+      const n = await post('/api/erase', { asset: S.boxErase.asset, box, whole: $('boxWhole').checked, project_code: S.boxErase.project });
+      $('boxDlg').close(); S.boxErase = null; S.sel = n.id; S.shown = ''; libKey = ''; await refresh();
+    } catch (x) { $('boxErr').textContent = x.message; $('boxErr').hidden = false; }
+    $('boxSave').disabled = false;
+    return;
+  }
   if (S.boxLogo) {          // the logo's letters on a close-up
     if (!box) { $('boxDlg').close(); S.boxLogo = null; return; }
     try {

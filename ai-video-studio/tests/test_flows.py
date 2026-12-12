@@ -4520,3 +4520,86 @@ def test_a_plain_generated_surface_gets_the_real_materials_pattern_before_the_lo
     j2, out2, src2 = lay(True)                                                    # already has its pattern
     assert not j2["inputs"]["notes"]
     assert np.abs(out2[area] - src2[area]).max() <= 2
+
+
+def _soft(a, r=1.5):
+    from app.logo import _blur
+    return _blur(a, r)
+
+
+def _mirror_scene(hook=True, size=760):
+    """A wall with a round mirror's rim running down it (dark rim, a bright band outside it, the glass inside), and
+    optionally a hook against the rim with its shadow: synthetic, the shape of the real case (2026-12-12)."""
+    yy, xx = np.mgrid[0:size, 0:size].astype(float)
+    wall = 205 + 20 * yy / size
+    r = np.hypot(xx - (size + 470), yy - size * 0.45)
+    R = 820
+    img = wall.copy()
+    img = np.where(r < R, 146.0, img)                                  # glass
+    img = np.where(np.abs(r - R) < 4, 62.0, img)                       # rim
+    img = np.where((r >= R + 4) & (r < R + 24), 238.0, img)            # the bright band outside it
+    if hook:
+        cx, cy = 400, 300
+        sh = ((xx - (cx + 30)) / 26) ** 2 + ((yy - (cy + 60)) / 70) ** 2 < 1
+        img = np.where(sh & (r > R + 4), img - 18, img)                # its shadow on the wall and band
+        hk = (((xx - cx) / 18) ** 2 + ((yy - cy) / 90) ** 2 < 1) | (((xx - (cx + 22)) / 24) ** 2 + ((yy - (cy + 20)) / 16) ** 2 < 1)
+        img = np.where(hk, 120.0, img)
+    img = _soft(img)                                                    # soft edges as in a photo, then its grain
+    rng = np.random.default_rng(3)
+    img = img + rng.normal(0, 1.2, img.shape)
+    return np.clip(np.stack([img, img * 0.99, img * 0.97], -1), 0, 255).astype("uint8")
+
+
+def test_a_stray_thing_is_removed_with_its_shadow_and_the_edge_beside_it_stays_whole(client, tmp_path):
+    """A hook against a mirror's rim: filled from the wall around it the rim's band broke, its shadow left behind was
+    stretched into a crescent, and telling it from the wall by brightness took in the mirror (2026-12-12). Removing it
+    takes the shadow too, fills along the rim (the band and glass run on unbroken), leaves the glass in the box alone,
+    and a thing on a plain wall is filled smoothly."""
+    from app import erase
+    clean = _mirror_scene(False).astype(float)
+    with_hook = _mirror_scene(True)
+    p = tmp_path / "hook.png"; Image.fromarray(with_hook).save(p)
+    box = (360 / 760, 200 / 760, 470 / 760, 400 / 760)
+    out, info = erase.erase(p, box, out=tmp_path / "o.png")
+    got = np.asarray(Image.open(out)).astype(float)
+    assert info["how"] == "along" and info["outside_box"] > 0               # the shadow below the box went too
+    region = np.zeros((760, 760), bool); region[200:440, 340:520] = True
+    d = np.abs(got - clean).max(2)
+    assert d[region].mean() < 5 and np.percentile(d[region], 99) < 30, (d[region].mean(), np.percentile(d[region], 99))
+    # the glass in the box, where the hook doesn't cover it, is untouched (brightness alone took the mirror in)
+    from app.logo import _dilate
+    yy, xx = np.mgrid[0:760, 0:760]
+    covered = _dilate(np.abs(with_hook.astype(float) - clean).max(2) > 6, 10)
+    glass = (np.hypot(xx - (760 + 470), yy - 760 * 0.45) < 812) & region & ~covered
+    assert glass.sum() > 3000 and np.abs(got - with_hook.astype(float)).max(2)[glass].max() <= 6   # grain at the seam
+    # through the API: a new picture in the library, free, with what was done
+    buf = io.BytesIO(); Image.fromarray(with_hook).save(buf, "PNG")
+    aid = client.post("/api/assets", files={"file": ("h.png", buf.getvalue(), "image/png")}).json()["id"]
+    r = client.post("/api/erase", json={"asset": aid, "box": list(box)})
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["task_type"] == "erase" and j["status"] == "succeeded" and j["est_credits"] == 0
+    assert any("shadow" in n for n in j["inputs"]["notes"])
+    assert client.post("/api/erase", json={"asset": aid, "box": [0, 0, 0.9, 0.9]}).status_code == 400   # too big
+    # redrawing the whole box rebuilds what runs through it
+    out2, info2 = erase.erase(p, (330 / 760, 180 / 760, 560 / 760, 470 / 760), out=tmp_path / "w.png", whole=True)
+    d2 = np.abs(np.asarray(Image.open(out2)).astype(float) - clean).max(2)
+    assert info2["how"] == "along" and d2[180:470, 330:560].mean() < 6
+    # a plain wall: smooth
+    plain = clean.copy(); plain[600:660, 100:160] = 90
+    pp = tmp_path / "plain.png"; Image.fromarray(plain.astype("uint8")).save(pp)
+    out3, info3 = erase.erase(pp, (95 / 760, 595 / 760, 165 / 760, 665 / 760), out=tmp_path / "p.png")
+    d3 = np.abs(np.asarray(Image.open(out3)).astype(float) - clean).max(2)
+    assert info3["how"] == "smooth" and d3[590:670, 90:170].max() < 12
+
+
+def test_every_picture_kind_shows_as_a_picture_in_the_monitor():
+    """A removed-from-the-picture result and a real-logo result showed as an empty video player: the monitor knew only
+    some picture kinds (2026-12-12). Every kind the library counts as a picture is shown as a picture."""
+    import pathlib, re
+    js = (pathlib.Path(__file__).resolve().parents[1] / "static" / "app.js").read_text()
+    kinds = re.findall(r"'(\w+)'", re.search(r"const IMG_TASKS = \[(.*?)\];", js).group(1))
+    i = js.index("const local = j.task_type")
+    block = js[i:js.index("aud = isAud(j);", i)]
+    missing = [k for k in kinds if f"'{k}'" not in block]
+    assert not missing, missing

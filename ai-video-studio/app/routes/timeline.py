@@ -122,7 +122,7 @@ def timeline_media():
         if j["status"] != "succeeded":
             continue
         ra = (j.get("inputs") or {}).get("result_asset")
-        if j["task_type"] in IMAGE_TASKS and ra and str(ra.get("url", "")).lower().endswith(timeline.STILL_EXT):
+        if j["task_type"] in IMAGE_TASKS | {"logo_lay", "erase"} and ra and str(ra.get("url", "")).lower().endswith(timeline.STILL_EXT):
             # pictures hold on the video track (a title card, a product still between clips, 2026-12-12)
             stills.append({"source": j["id"], "url": ra["url"], "thumb": ra["url"], "still": True, "seconds": 3.0,
                            "label": (j.get("params") or {}).get("user_prompt") or (j.get("params") or {}).get("prompt") or "Picture"})
@@ -130,7 +130,7 @@ def timeline_media():
         if j["task_type"] in ("tts", "music", "sfx") and ra:
             sounds.append({"asset": ra["id"], "url": ra["url"], "kind": {"tts": "voice"}.get(j["task_type"], j["task_type"]),
                            "label": (j.get("params") or {}).get("prompt") or j["task_type"], "seconds": ra.get("seconds")})
-        elif j["task_type"] not in IMAGE_TASKS and j.get("output_path") and str(j["output_path"]).endswith(".mp4"):
+        elif j["task_type"] not in IMAGE_TASKS | {"logo_lay", "erase"} and j.get("output_path") and str(j["output_path"]).endswith(".mp4"):
             vids.append({"source": j["id"], "url": f"/files/outputs/{j['output_path']}",
                          "thumb": f"/files/outputs/{j['inputs']['thumb']}" if (j.get("inputs") or {}).get("thumb") else None,
                          "label": (j.get("params") or {}).get("prompt") or j["task_type"],

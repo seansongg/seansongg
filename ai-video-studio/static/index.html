@@ -398,6 +398,7 @@
     </div>
     <div class="bar" id="monBar" hidden><i id="monBarFill"></i></div>
     <p class="meta" id="monMeta"></p>
+    <p class="sub" id="monNotes" hidden></p>
     <p class="links" id="monLinks"></p>
     <section class="motion" id="monMotion" hidden>
       <h3>Motion check <span class="sub" id="mmVerdict"></span></h3>
@@ -439,6 +440,7 @@
         <button type="button" class="btn ghost" id="imgUpscale">Upscale 2×</button>
         <button type="button" class="btn ghost" id="imgAsRef">Use as reference</button>
         <button type="button" class="btn ghost" id="imgLogo">Lay the real logo</button>
+        <button type="button" class="btn ghost" id="imgErase">Remove something · free</button>
         <button type="button" class="btn ghost" id="imgReuse">Use these settings</button>
         <button type="button" class="btn ghost addBoard">Add to board</button>
       </div></details>
@@ -736,8 +738,9 @@
 
 <dialog id="boxDlg" class="wide" aria-labelledby="boxTitle">
   <h2 id="boxTitle">Mark the product</h2>
-  <p class="sub">Drag a box around the whole product, open lid and hardware included. Ads can then let this photo fill the frame and keep the words off the product.</p>
+  <p class="sub" id="boxHow">Drag a box around the whole product, open lid and hardware included. Ads can then let this photo fill the frame and keep the words off the product.</p>
   <div class="box-stage" id="boxStage"><img id="boxImg" alt="" draggable="false"><i id="boxRect" class="box-rect" hidden></i></div>
+  <label class="inline" id="boxWholeL" hidden><input type="checkbox" id="boxWhole"> Redraw everything in the box (for an edge that still looks broken)</label>
   <p class="err" id="boxErr" hidden></p>
   <div class="inline gap"><button type="button" class="btn" id="boxSave">Save</button><button type="button" class="btn ghost" id="boxClear">Clear the mark</button><form method="dialog"><button class="btn ghost">Cancel</button></form></div>
 </dialog>
