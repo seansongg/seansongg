@@ -4619,6 +4619,10 @@ def test_every_picture_kind_shows_as_a_picture_in_the_monitor():
     block = js[i:js.index("aud = isAud(j);", i)]
     missing = [k for k in kinds if f"'{k}'" not in block]
     assert not missing, missing
+    # and each takes the next step (remove something, then the logo, then a side): the actions under a picture were
+    # shown only for generated and edited ones, so a picture made here was a dead end (2026-12-12)
+    done = re.search(r"const imgDone = ([^;]+);", js).group(1)
+    assert "photo" in done and "local" in block[block.index("const photo"):]
 
 
 def _table_scene(mug=True, W=900, H=1200):
@@ -4727,3 +4731,19 @@ def test_a_plain_face_without_the_logo_gets_the_real_materials_pattern_too(clien
     assert r3.status_code == 400 and "three sizes" in r3.json()["detail"]
     said = [r2.json()["detail"], r3.json()["detail"], j["params"]["prompt"]]
     assert all(re.search("[가-힣]", k) and k != e for k, e in zip(_korean(said), said))
+    # a card whose logo was set before patterns were kept gets its pattern from the same close-up, when first needed
+    from app import products
+    old = products.get(card["id"]); old["logo"].pop("pattern"); old["logo"].pop("pattern_per_logo"); products.save(old)
+    assert not products.get(card["id"])["logo"].get("pattern")
+    assert client.post("/api/logo-lay", json=body).status_code == 200 and products.get(card["id"])["logo"]["pattern"]
+    # a face with a faint pattern of its own (a third of the real one) gets what it lacks, and the two don't simply add
+    # up: it still lands as strong as the real material (the real side landed at 55%)
+    n = np.asarray(Image.fromarray((rng.random((120, 160)) * 255).astype("uint8")).resize((1600, 1200), Image.BICUBIC).filter(ImageFilter.GaussianBlur(12))).astype(float)
+    a = np.asarray(pic).astype(float) * (1 + 0.016 * (n - n.mean()) / n.std())[..., None]
+    faint = Image.fromarray(np.clip(a, 0, 255).astype("uint8"))
+    bb = io.BytesIO(); faint.save(bb, "PNG")
+    fid = client.post("/api/assets", files={"file": ("f.png", bb.getvalue(), "image/png")}).json()["id"]
+    j4 = client.post("/api/logo-lay", json={**body, "asset": fid}).json()
+    out4 = np.asarray(Image.open(assets.get(j4["inputs"]["result_asset"]["id"])["path"]).convert("L")).astype(float)
+    had, got4 = logo.mottle(np.asarray(faint.convert("L")).astype(float), area, 250), logo.mottle(out4, area, 250)
+    assert real * 0.15 < had < real * 0.5 and real * 0.85 < got4 < real * 1.3, (had, got4, real)

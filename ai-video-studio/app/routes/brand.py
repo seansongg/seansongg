@@ -366,6 +366,21 @@ def erase_thing(req: EraseReq):
     return store.get_job(job["id"])
 
 
+def _material_of(card: dict) -> str | None:
+    """The card's material pattern; a logo set before patterns were kept gets it now, from the same close-up."""
+    lg = card["logo"]
+    if lg.get("pattern") or not (lg.get("from") and lg.get("box")):
+        return lg.get("pattern")
+    try:
+        got = logo.extract(Path(assets.get(lg["from"])["path"]), tuple(lg["box"]), lg.get("style") or "auto")
+        lg["pattern"] = assets.register(got["pattern"], origin=f"logo:{card['id']}")["id"]
+        lg["pattern_per_logo"] = got["pattern_per_logo"]
+        products.save(card)
+    except Exception:  # noqa: BLE001 - the close-up is gone or unreadable: the logo still lays, without the material
+        return None
+    return lg["pattern"]
+
+
 class LayReq(BaseModel):
     asset: str
     product: str
@@ -386,7 +401,7 @@ def lay_logo(req: LayReq):
     if any(len(p) != 2 or not all(-0.2 <= v <= 1.2 for v in p) for p in req.quad):
         raise HTTPException(400, "Mark the four corners of the surface the logo sits on.")
     bare = req.face != "top"
-    pat = card["logo"].get("pattern")
+    pat = _material_of(card)
     if bare and not pat:
         raise HTTPException(400, "Set the logo on the product card again: its close-up also gives the material's pattern.")
     job = store.create_job(task_type="logo_lay", provider="local", model="studio",

@@ -2164,7 +2164,8 @@ function showMonitor() {
   $('sendSign').hidden = !!j.signoff || !(pic || vid);
   $('noteInput').value = j.note || '';
   $('actions').hidden = !isVideo(j);
-  const imgDone = j.status === 'succeeded' && (img || j.task_type === 'image_upscale' || j.task_type === 'photo_edit') && j.inputs.result_asset;
+  // a picture made here (logo laid, something removed) takes the next step too: a hook removed, then the logo, then a side
+  const imgDone = j.status === 'succeeded' && (img || photo) && j.inputs.result_asset;
   $('imgActions').hidden = !imgDone; imgActionErr('');
   $('imgVary').hidden = !img; $('imgUpscale').hidden = j.task_type === 'image_upscale';
   $('imgReuse').hidden = !(j.task_type === 'image_gen' && j.params.user_prompt && (!j.run || j.recipe === 'review'));
