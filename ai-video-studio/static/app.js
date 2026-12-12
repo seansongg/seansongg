@@ -1973,7 +1973,9 @@ $('boardAddGo').onclick = async () => {
 
 /* ---------- library + monitor ---------- */
 const label = s => ({ queued: 'Queued', running: 'Generating', succeeded: 'Done', failed: 'Failed', cancelled: 'Cancelled' }[s] || s);
-const when = iso => new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+// dates in the page's language: "Dec 12, 01:23 PM" stayed English on the Korean page (2026-12-12)
+const LOCALE = { ko: 'ko-KR', es: 'es-ES', en: 'en-US' };
+const when = iso => new Date(iso).toLocaleString(LOCALE[window.studioLang?.get?.()] || 'en-US', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const IMG_TASKS = ['photo_edit', 'image_gen', 'image_upscale', 'logo_lay'];
 const isImg = j => IMG_TASKS.includes(j.task_type);
 const outUrl = j => (isImg(j) || ['tts', 'music', 'sfx', 'video_sfx'].includes(j.task_type)) ? j.inputs.result_asset?.url : `/files/outputs/${j.output_path}`;
@@ -2027,7 +2029,7 @@ async function refresh() {
   const groups = {}; for (const j of S.jobs) if (j.group_id) groups[j.group_id] = (groups[j.group_id] || 0) + 1;
   // the newest few, the rest on request: all 126 at once made the page 120 phone screens long (2026-12-09)
   const all = filtered(), list = S.libAll ? all : all.slice(0, LIB_SHOWN);
-  const key = JSON.stringify([S.libQ, S.libAll, all.length, S.older.length, S.olderDone, list.map(j => [j.id, j.status, Math.round((j.progress || 0) * 20), j.review_status, j.signoff?.stage, j.starred, j.id === S.sel])]);
+  const key = JSON.stringify([window.studioLang?.get?.(), S.libQ, S.libAll, all.length, S.older.length, S.olderDone, list.map(j => [j.id, j.status, Math.round((j.progress || 0) * 20), j.review_status, j.signoff?.stage, j.starred, j.id === S.sel])]);
   if (key !== libKey) {   // rebuild only when something changed, so hover-play isn't interrupted
     libKey = key;
     $('jobs').innerHTML = list.length ? list.map(j => {
@@ -2043,7 +2045,9 @@ async function refresh() {
         : j.review_status === 'rejected' ? `<span class="badge rv-rejected">${esc('Rejected')}</span>` : '';
       const kind = j.inputs.test ? '3 s test' : (KIND[j.task_type] || j.task_type);
       // a title a person reads (product · template · shot); the full prompt stays in the tooltip and the monitor
-      const full = j.params.prompt || j.params.instruction || kind, title = j.title || full;
+      // the studio's own words in a title ("Storyboard", "Shot 2 clip") in the page's language; a person's prompt as written
+      // (titles sit where the page's translator never looks, so they stayed English, 2026-12-12)
+      const full = j.params.prompt || j.params.instruction || kind, title = (j.title || full).split(' · ').map(tr).join(' · ');
       return `<li data-id="${esc(j.id)}" class="${j.id === S.sel ? 'sel' : ''}" tabindex="0" role="button" aria-label="${esc(kind)}, ${esc(label(j.status))}: ${esc(title.slice(0, 80))}">
         <span class="g-media">${media}${pct}<span class="g-badges">${take}${rv}${j.starred ? '<span class="badge star-b">★</span>' : ''}</span></span>
         <span class="g-text"><b class="st-${esc(j.status)}">${esc(kind)}${j.status !== 'succeeded' ? ' · ' + label(j.status) : ''}</b>
@@ -2088,10 +2092,10 @@ function showMonitor() {
   st.textContent = label(j.status) + (j.status === 'running' ? ` ${Math.round((j.progress || 0) * 100)}%` : '');
   $('monBar').hidden = j.status !== 'running';
   $('monBarFill').style.width = `${Math.round((j.progress || 0) * 100)}%`;
-  const cost = j.est_usd != null ? ` · est. $${Number(j.est_usd).toFixed(2)}` : '';
   // where it was made, in words: "local / ffmpeg" and "mock / mock-1" meant nothing to a person
   const where = j.provider === 'local' ? 'Made on this computer' : j.provider === 'mock' ? 'Offline demo' : `${j.provider} / ${j.model}`;
-  $('monMeta').textContent = `${where}${cost}${j.project_code ? ' · ' + j.project_code : ''}${j.group_id ? ` · take ${j.take}` : ''}${j.error ? ' · ' + j.error : ''}`;
+  const cost = j.est_usd != null ? ` · ${tr('est.')} $${Number(j.est_usd).toFixed(2)}` : '';
+  $('monMeta').textContent = `${tr(where)}${cost}${j.project_code ? ' · ' + j.project_code : ''}${j.group_id ? ` · ${tr('take')} ${j.take}` : ''}${j.error ? ' · ' + tr(j.error) : ''}`;
   const key = j.id + j.status; if (key === S.shown) return; S.shown = key;
   const photo = j.task_type === 'photo_edit' || j.task_type === 'image_upscale', seq = j.task_type === 'sequence' || j.task_type === 'mix', img = j.task_type === 'image_gen', aud = isAud(j);
   const gen = j.task_type === 'text_to_video' || j.task_type === 'image_to_video';

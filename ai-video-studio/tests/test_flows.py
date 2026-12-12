@@ -4290,6 +4290,16 @@ def _check_texts():
         if p.name in ("notify.py", "review.py"):       # a channel message and the words sent to the picture checker
             continue
         for node in ast.walk(ast.parse(p.read_text())):
+            # template step names and results, change-record lines and setup fixes reach the page too (2026-12-12)
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
+                base, n, args = node.func.value.id, node.func.attr, node.args
+                pick = (args[0] if base == "ctx" and n == "step" and args else
+                        args[1] if (base, n) in (("ctx", "done"), ("ctx", "fail"), ("audit", "log")) and len(args) > 1 else None)
+                if pick is not None:
+                    out += [(f"{p.name}:{node.lineno}", s) for s in render(pick) if any(c.isalpha() for c in s.replace("{}", ""))]
+            if isinstance(node, ast.Dict) and p.name == "setupcheck.py":
+                out += [(f"{p.name}:{v.lineno}", v.value) for k, v in zip(node.keys, node.values)
+                        if isinstance(k, ast.Constant) and k.value == "any" and isinstance(v, ast.Constant)]
             if isinstance(node, ast.Dict):
                 for k, v in zip(node.keys, node.values):
                     if isinstance(k, ast.Constant) and k.value == "text":
@@ -4300,15 +4310,19 @@ def _check_texts():
 
 def test_every_check_the_server_writes_reads_in_korean():
     """Checks came from the server in English and about sixty stayed English on the Korean page ("Product fills 62%
-    of the frame", "Shots 2 and 3 came out as the same picture") (2026-12-12). Every check text in app/, with sample
-    values for its numbers and names, translates."""
+    of the frame", "Shots 2 and 3 came out as the same picture") (2026-12-12); so did template step names and results,
+    change-record lines and setup fixes. Every such text in app/, with sample values for its numbers and names,
+    translates."""
     import itertools, re
     names = {"Look: {}.": ["Editorial"], "{}, {} shots, {} s on average": ["fast cutting", "6", "1.2"],
              "Brand guide: the {} colour #{} isn't in the brand palette.": ["Accent", "2a7a7c"],
              "The product takes only {} of the frame in shot {} ({} shots need about {} or more); the rest is background.":
-                 ["45%", "2", "medium", "60%"]}
-    units = r"(?<![A-Za-z])(Runway|Claude|Amazon|YouTube|AI|ffmpeg|LUFS|dBTP|OpenCV|SRT|Faraday|shield|signal|lining)(?![A-Za-z])"
-    english = lambda k: re.search(r"[A-Za-z]{4,}", re.sub(units, "", re.sub(r'"[^"]*"', "", k)))
+                 ["45%", "2", "medium", "60%"],
+             "Client: {} on {}": ["request changes", "run_abc123"]}
+    units = (r"(?<![A-Za-z])(Runway|Claude|Amazon|YouTube|AI|ffmpeg|LUFS|dBTP|OpenCV|SRT|Faraday|shield|signal|lining|Python|pip|install|"
+             r"Enter|Demo)(?![A-Za-z])")
+    code = r"[\w-]*[_./=][\w./=-]*"                   # names a person types as they are: STUDIO_AUTH=header, deploy/
+    english = lambda k: re.search(r"[A-Za-z]{4,}", re.sub(units, "", re.sub(code, "", re.sub(r'["“][^"”]*["”]', "", k))))
     texts = _check_texts()
     assert len(texts) > 80
     tries = []
@@ -4317,7 +4331,7 @@ def test_every_check_the_server_writes_reads_in_korean():
         if t in names:
             combos = [names[t]]
         else:
-            combos = [c for c in itertools.product(["3", "45%", "Medium"], repeat=min(n, 3))] or [()]
+            combos = [c for c in itertools.product(["3", "45%", "Medium", "Demo"], repeat=min(n, 3))] or [()]
         for c in combos:
             s = t
             for v in list(c) + ["3"] * (n - len(c)):
@@ -4390,3 +4404,69 @@ def test_timeline_cuts_each_choose_their_join_and_pictures_supers_and_music_entr
     assert loud(1, 3.5) < 50 and loud(4.6, 6) > 500
     vids = client.get("/api/timeline-media").json()
     assert "stills" in vids
+
+
+def test_every_line_the_page_scripts_write_reads_in_korean():
+    """The page's scripts write their own lines ("Uploading…", "Describe the shot first.", "Click again to delete",
+    "Pick step 2"): about fifty stayed English on the Korean page because only the HTML was checked (2026-12-12).
+    Every whole line the scripts put on the page (through tr()/t(), textContent, a confirm box, or text between tags in
+    a template) translates. Fragments that are joined to a value later are covered by their patterns elsewhere."""
+    import pathlib, re
+    root = pathlib.Path(__file__).resolve().parents[1] / "static"
+    lit = r"'((?:[^'\\\n]|\\.){3,400})'"
+    keep = {"Claude", "SRT", "Runway"}
+    texts = set()
+    for f in ("app.js", "timeline.js", "canvas.js", "model3d.js"):
+        src = (root / f).read_text()
+        found = [m.group(1) for pat in (r"\b(?:tr|t)\(\s*" + lit, r"\.textContent\s*=\s*" + lit,
+                                        r"(?:alert|confirm|prompt)\(\s*(?:tr\(|t\()?" + lit)
+                 for m in re.finditer(pat, src)]
+        found += [re.sub(r"\s+", " ", m.group(1)).strip() for m in re.finditer(r">([^<>`${}]{3,300})<", src)]
+        for s in found:
+            s = s.replace("\\'", "'").strip()
+            if (re.search(r"[A-Za-z]{3}", s) and s not in keep and "&" not in s and "${" not in s and not s.endswith((":", " "))
+                    and not re.search(r"&&|\|\||==|=>|\(|\)\.|^[\w./#-]+$|^[+·]", s)):
+                texts.add(s)
+    texts = sorted(texts)
+    assert len(texts) > 200
+    missing = [en for en, k in zip(texts, _korean(texts)) if k == en]
+    assert not missing, missing
+
+
+def test_library_titles_and_dates_read_in_the_pages_language():
+    """Library cards read "teal mug · Storyboard · Shot 2 clip" and "Dec 12, 01:23 PM" on the Korean page: titles sit
+    where the page's translator never looks (a person's prompt must stay as written) and dates used the browser's
+    English (2026-12-12). The studio's own words in a title and the date follow the page's language; a person's words
+    stay as they are."""
+    import json, pathlib, re, shutil, subprocess
+    if not shutil.which("node"):
+        import pytest; pytest.skip("node not installed")
+    root = pathlib.Path(__file__).resolve().parents[1] / "static"
+    js = (root / "app.js").read_text()
+    when = js[js.index("const LOCALE"):js.index("\n", js.index("const when ="))]
+    title = re.search(r"title = (\(j\.title \|\| full\)[^;]+);", js).group(1)
+    run = """
+const { chromium } = require('playwright');
+(async () => { const [i18n, when, title] = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+  const b = await chromium.launch(); const p = await b.newPage();
+  await p.setContent('<body><main>x</main></body>');
+  await p.evaluate(() => localStorage.setItem && 0).catch(() => {});
+  await p.addScriptTag({ content: i18n });
+  const out = await p.evaluate(([when, title]) => {
+    window.studioLang.set('ko');
+    const tr = s => window.studioLang.t(s);
+    eval(when + '; window.W = when;');
+    const T = (jt, full) => { const j = { title: jt }; return eval(title); };
+    return { date: window.W('2026-12-12T13:23:00'), t1: T('teal mug · Storyboard · Shot 2 clip', ''),
+             t2: T(null, 'A teal mug on a walnut shelf'), t3: T(null, 'Real logo laid on: Demo key box') };
+  }, [when, title]);
+  console.log(JSON.stringify(out)); await b.close(); })();
+"""
+    out = subprocess.run(["node", "-e", run], input=json.dumps([(root / "i18n.js").read_text(), when, title]),
+                         capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr
+    r = json.loads(out.stdout)
+    assert "12월" in r["date"] and "Dec" not in r["date"], r
+    assert r["t1"] == "teal mug · 스토리보드 · 2번 샷 클립", r
+    assert r["t2"] == "A teal mug on a walnut shelf"                      # a person's prompt, as written
+    assert r["t3"].startswith("실제 로고") and "Demo key box" in r["t3"]
