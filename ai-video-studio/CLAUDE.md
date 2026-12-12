@@ -24,6 +24,10 @@ change the user did not ask for):
   light (polished metal mirrors the light the rest of the picture shows; dull dark grey beside brightly lit suede is
   paint, not chrome). "Same two-panel latch"
   passed a latch with a hinge column, a block-thick body and two screws under it (2026-12-09).
+- Then the background, object by object: is each one whole and placed where a person would use it, not wedged
+  against, half-hidden behind or growing out of another object? An empty coat hook jammed against a mirror's rim
+  passed a check that looked only at the product (2026-12-12). A wrong background object on a plain wall can be
+  removed on this computer, free, before paying for a new picture.
 - A product box you estimate by eye is not a person's mark: snap it to the product (`depth.refine_box`) and save
   it as automatic. Eye-estimated boxes marked "person" missed a lid corner and took in a strip of table (2026-12-09).
 - Before showing a clip, watch its frames for physics: a held or dropped object (stays in the fingers until set

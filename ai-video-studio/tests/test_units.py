@@ -2156,3 +2156,22 @@ def test_ad_looks_render_in_the_brand_colour_and_names_read_back(tmp_path):
     got, missed = perf.match([{"name": name, "impressions": 1000, "clicks": 10, "spend": 5, "conversions": 1},
                               {"name": "SPRING-ab12cd-S2H3-191", "impressions": 500, "clicks": 2, "spend": 2, "conversions": 0}], "run_ab12cd", ads)
     assert set(got) == {"ad_01", "ad_02"} and not missed
+
+
+def test_background_objects_must_make_sense_in_prompts_and_in_the_picture_check():
+    """An empty double coat hook sat against the rim of a round mirror in a hallway listing picture, where nothing could
+    hang from it; the prompts asked nothing of background objects and the check looked at the product only (2026-12-12).
+    Every picture prompt now asks for background objects that are whole and placed where they would be used, without
+    naming any object (a named thing gets drawn), and the picture check asks about them."""
+    from app import lessons, promptlint
+    about = lessons.about("grey key box", {"name": "grey key box", "facts": ["Seamless grey suede, polished silver latch."]})
+    g = lessons.guards(None, text=about)
+    assert "placed where a person would use it" in g
+    sentence = next(x["guard"] for x in lessons.BUILTIN if x["id"] == "background-sense")
+    assert promptlint.check(sentence, about, product=about) == [] and not promptlint.strays(sentence, "")
+    qs = lessons.checks(None, {"name": "grey key box"})
+    q = next(x for x in qs if x["id"] == "background-sense")
+    assert "mounted where a person would use it" in q["question"]
+    # kept ahead of the general lessons, so a long prompt trimmed from the end keeps it
+    ids = [x["id"] for x in lessons.BUILTIN]
+    assert ids.index("background-sense") < ids.index("stray-text")
