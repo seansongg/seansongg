@@ -63,7 +63,8 @@ from .amazon import (
     _video_durations, video_plan, make_video, reorder,
 )
 from .film import (
-    CAMERA, SHOT_RATIOS, HOLD_STILL, SHOT_RULES, HAND_ACTION, VIDEO_PHYSICS, CARD_PARTS, _video_prompt,
+    CAMERA, CAMERA_WORDS, read_camera, camera_line, SHOT_RATIOS, HOLD_STILL, SHOT_RULES, HAND_ACTION, VIDEO_PHYSICS,
+    CARD_PARTS, _video_prompt,
     VIDEO_PROMPT_MAX, OPEN_RX, CLOSED_RX, shot_state, _state_photos, _shot_state, PLACE_LIT, _place, shot_warnings,
     parse_shots, PACE, _keyframe_prompt, _sent_parts, _keyframe_refs, run_storyboard, _asset_path, ECHO_LIMIT,
     _flag_echo, auto_mark, _auto_claude, _shot, new_keyframes, _collect_keyframes, find_product, clear_interrupted,

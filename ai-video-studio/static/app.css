@@ -190,6 +190,7 @@ a.btn{text-decoration:none;display:inline-block}
 .files a{display:inline-block;font-size:14px;padding:7px 11px;border:1px solid var(--line);border-radius:8px;color:var(--ink);text-decoration:none}
 /* library */
 .filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+.lib-search{flex:1 1 200px;min-width:0;max-width:340px}
 .filters select{width:auto}
 .gallery{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px}
 .gallery li{cursor:pointer;border-radius:10px;border:1px solid var(--line);background:var(--bg);overflow:hidden;display:flex;flex-direction:column}
@@ -599,6 +600,13 @@ dialog.phone .lk-stage img{width:400px;height:400px;max-width:100%;object-fit:co
 .sp{overflow:hidden;border-radius:8px}
 .sp-box{position:absolute;border:2px dashed var(--accent);pointer-events:none;border-radius:2px}
 .sp-mark{font-size:11px;text-align:left}
+.sp-tag{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sp-add{display:flex;align-items:center;justify-content:center;aspect-ratio:1;border:1.5px dashed var(--line-2,var(--line));border-radius:8px;cursor:pointer;font-size:12px;color:var(--muted);text-align:center;padding:6px}
+.sp-add:hover{border-color:var(--accent);color:var(--ink)}
+.sp-add input{display:none}
+.sp-empty{grid-column:2/-1;align-self:center}
+.sp-other{grid-column:1/-1;margin-top:4px}
+.sp-other summary{cursor:pointer;font-size:12.5px;color:var(--muted)}
 .box-stage{position:relative;display:inline-block;max-width:100%;cursor:crosshair;touch-action:none;user-select:none;margin:8px 0}
 .box-stage img{display:block;max-width:100%;max-height:62vh;border-radius:8px}
 .box-rect{position:absolute;border:2px solid var(--accent);background:color-mix(in srgb,var(--accent) 18%,transparent);pointer-events:none}

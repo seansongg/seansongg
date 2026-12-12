@@ -604,6 +604,22 @@ $('imgAnimate').onclick = () => {
   if (!$('genPrompt').value) $('genPrompt').value = `${j.params.prompt}. Subtle, natural motion, slow camera push-in.`;
   setMode('text_to_video'); genOptions(); window.scrollTo({ top: 0, behavior: 'smooth' });
 };
+// the same prompt, shape, references, board and brand look in the New images form, to change and run again (only
+// the person's own words: a template's long prompt is the template's)
+$('imgReuse').onclick = async () => {
+  const j = allJobs().find(x => x.id === S.sel); if (!j) return;
+  setMode('image_gen');
+  $('imgPrompt').value = j.params.user_prompt || j.params.prompt || '';
+  if (j.params.aspect && [...$('imgAspect').options].some(o => o.value === j.params.aspect)) $('imgAspect').value = j.params.aspect;
+  $('imgProject').value = j.project_code || '';
+  if (j.params.board_id && [...$('imgBoard').options].some(o => o.value === j.params.board_id)) $('imgBoard').value = j.params.board_id;
+  $('imgBrand').checked = !!j.params.brand;
+  S.refs = [];
+  for (const r of j.params.user_refs || []) {
+    try { const a = await api('/api/assets/' + encodeURIComponent(r.asset)); S.refs.push({ asset: a.id, url: a.url, tag: r.tag || `ref${S.refs.length + 1}`, person: !!r.person }); } catch {}
+  }
+  drawRefs(); renderBrandSwitches(); imgEstimate(); window.scrollTo({ top: 0, behavior: 'smooth' });
+};
 $('imgAsRef').onclick = () => {
   const j = allJobs().find(x => x.id === S.sel);
   addRefAsset(j.inputs.result_asset); setMode('image_gen'); window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -814,7 +830,8 @@ async function tplSetup() {
   try { S.tpls = await api('/api/templates'); } catch { return; }
   // the studio's core (video and voice) up front; the rest one click away. Ten cards with clipped descriptions
   // were clutter; a card's description shows once it is picked (2026-12-09)
-  const CORE = ['storyboard_film', 'youtube_edit', 'product_launch', 'social_3cut', 'localise_talk'];
+  // the ad tools sat behind 'Other templates' though an agency's work is mostly ads (2026-12-12)
+  const CORE = ['storyboard_film', 'social_ads', 'ad_batch', 'youtube_edit', 'product_launch', 'social_3cut', 'localise_talk'];
   const card = t => `<li><button type="button" data-id="${esc(t.id)}"><b>${esc(t.title)}</b><small>${esc(t.length)}</small></button></li>`;
   const core = CORE.map(id => S.tpls.find(t => t.id === id)).filter(Boolean), rest = S.tpls.filter(t => !CORE.includes(t.id));
   $('tplCards').innerHTML = core.map(card).join('') + (rest.length ? `<li class="tpl-more"><details><summary>Other templates (${rest.length})</summary><ul class="tpl-cards">${rest.map(card).join('')}</ul></details></li>` : '');
@@ -927,11 +944,39 @@ $('tplFields').addEventListener('click', async e => {
 });
 async function loadScenePick() {
   const fs = $('tplFields').querySelector('.scene-pick'); if (!fs) return;
-  let sc = []; try { sc = await api('/api/scenes'); } catch {}
+  const was = new Set([...fs.querySelectorAll('input:checked')].map(x => x.value));
+  const v = tplValues(), q = new URLSearchParams();
+  if (v.product_photo) q.set('product', v.product_photo);
+  if (v.product_card) q.set('card', v.product_card);
+  if (v.product_name) q.set('name', v.product_name);
+  let sc = []; try { sc = await api('/api/scenes?' + q); } catch {}
+  // photos added here come first and stay through a reload; another product's pictures are folded away
+  sc = [...(S.spExtra || []).filter(x => !sc.some(y => y.asset === x.asset)), ...sc];
   S.spScenes = sc;
-  fs.querySelector('.sp-grid').innerHTML = sc.length ? sc.map(x => `<div class="sp-cell"><label class="sp"><input type="checkbox" value="${esc(x.asset)}"><img src="${esc(x.url)}" alt="">${x.box ? `<i class="sp-box" style="left:${x.box[0] * 100}%;top:${x.box[1] * 100}%;width:${(x.box[2] - x.box[0]) * 100}%;height:${(x.box[3] - x.box[1]) * 100}%"></i>` : ''}</label><button type="button" class="linkbtn sp-mark" data-a="${esc(x.asset)}">${x.box ? 'Product marked' : 'Mark product'}</button></div>`).join('')
-    : '<span class="sub">No checked scenes yet: make a listing or an ad first.</span>';
+  const cell = x => `<div class="sp-cell"><label class="sp"><input type="checkbox" value="${esc(x.asset)}" ${was.has(x.asset) || x.added ? 'checked' : ''}><img src="${esc(x.url)}" alt="">${x.box ? `<i class="sp-box" style="left:${x.box[0] * 100}%;top:${x.box[1] * 100}%;width:${(x.box[2] - x.box[0]) * 100}%;height:${(x.box[3] - x.box[1]) * 100}%"></i>` : ''}</label><small class="sp-tag" title="${esc(x.product_name || '')}"><span>${esc(x.source || 'Picture')}</span> · <span>${x.verdict === 'pass' ? '✓ Checked' : 'Not checked'}</span></small><button type="button" class="linkbtn sp-mark" data-a="${esc(x.asset)}">${x.box ? 'Product marked' : 'Mark product'}</button></div>`;
+  const mine = sc.filter(x => x.match !== 'other'), other = sc.filter(x => x.match === 'other');
+  const add = '<label class="sp-add"><input type="file" multiple accept="image/jpeg,image/png,image/webp"><span>+ Add photos</span></label>';
+  fs.querySelector('.sp-grid').innerHTML = add + mine.map(cell).join('')
+    + (mine.length ? '' : '<span class="sub sp-empty">No pictures of this product yet: make a listing, a storyboard or an ad first, or add photos.</span>')
+    + (other.length ? `<details class="sp-other"><summary>Pictures of other products (${other.length})</summary><div class="sp-grid">${other.map(cell).join('')}</div></details>` : '');
+  for (const x of S.spExtra || []) x.added = false;          // checked once when added; the person decides after
 }
+$('tplFields').addEventListener('change', async e => {
+  const add = e.target.closest('.sp-add');
+  if (add && e.target.files?.length) {
+    const lab = add.querySelector('span'), files = [...e.target.files];
+    S.spExtra = S.spExtra || [];
+    for (const [k, f] of files.entries()) {
+      lab.textContent = `Uploading ${k + 1} of ${files.length}…`;
+      try { const a = await uploadFile(f); S.spExtra.unshift({ asset: a.id, url: a.url, source: 'Added', added: true, match: 'same' }); }
+      catch (x) { lab.textContent = `${f.name}: ${x.message}`; return; }
+    }
+    await loadScenePick(); tplQuote();
+    return;
+  }
+  // a different product: the pictures offered change with it
+  if (e.target.closest('[data-id="product_card"],[data-id="product_name"]')) loadScenePick();
+});
 /* "Use the brand look" in the Images and Video tabs: on by default once the brand kit sets people or a look */
 let brandSwInit = false;
 async function renderBrandSwitches() {
@@ -1012,7 +1057,7 @@ $('tplFields').addEventListener('change', async e => {
   } else if (drop && e.target.files?.[0]) {
     if (S.tpl?.batch === drop.dataset.id) S.tplBatch = [];
     const f = e.target.files[0]; drop.querySelector('.tf-name').textContent = 'Uploading…';
-    try { const a = await uploadFile(f); S.tplVals[drop.dataset.id] = a.id; drop.querySelector('.tf-name').textContent = `${f.name}${a.seconds ? ` · ${Number(a.seconds).toFixed(1)} s` : ''}`; }
+    try { const a = await uploadFile(f); S.tplVals[drop.dataset.id] = a.id; drop.querySelector('.tf-name').textContent = `${f.name}${a.seconds ? ` · ${Number(a.seconds).toFixed(1)} s` : ''}`; if (drop.dataset.id === 'product_photo') loadScenePick(); }
     catch (x) { drop.querySelector('.tf-name').textContent = x.message; }
   }
   tplQuote();
@@ -1810,10 +1855,25 @@ async function loadOlderJobs() {
   S.older.push(...more.filter(j => !have.has(j.id)));
   S.olderDone = more.length < 60; S.libAll = true; libKey = ''; refresh();
 }
-const allJobs = () => { const ids = new Set(S.jobs.map(j => j.id)); return [...S.jobs, ...S.older.filter(j => !ids.has(j.id))]; };
+const allJobs = () => { const ids = new Set(S.jobs.map(j => j.id)); const out = [...S.jobs]; for (const j of [...S.older, ...(S.libHits || [])]) if (!ids.has(j.id)) { ids.add(j.id); out.push(j); } return out; };
+// search: words in the title (product, template, shot), the prompt or the project, across all work, older included
+function searched(list) {
+  const q = (S.libQ || '').toLowerCase().split(/\s+/).filter(Boolean); if (!q.length) return list;
+  const hit = new Set((S.libHits || []).map(j => j.id));
+  return list.filter(j => hit.has(j.id) || q.every(w => `${j.title || ''} ${j.params?.prompt || ''} ${j.project_code || ''}`.toLowerCase().includes(w)));
+}
+let libQTimer;
+$('fSearch').addEventListener('input', () => {
+  clearTimeout(libQTimer);
+  libQTimer = setTimeout(async () => {
+    const q = $('fSearch').value.trim(); S.libQ = q;
+    S.libHits = q ? await api('/api/jobs?limit=200&q=' + encodeURIComponent(q)).catch(() => []) : null;
+    if ($('fSearch').value.trim() === q) { libKey = ''; refresh(); }
+  }, 300);
+});
 function filtered() {
   const p = $('fProject').value, st = $('fStatus').value, k = $('fKind').value, star = $('fStar').checked;
-  return allJobs().filter(j => (!p || (j.project_code || '') === p) && (!st || (j.review_status || 'draft') === st)
+  return searched(allJobs()).filter(j => (!p || (j.project_code || '') === p) && (!st || (j.review_status || 'draft') === st)
     && (!k || (k === 'gen' ? ['text_to_video', 'image_to_video'].includes(j.task_type) : k === 'img' ? ['image_gen', 'image_upscale'].includes(j.task_type) : k === 'aud' ? isAud(j) : j.task_type === k)) && (!star || j.starred));
 }
 let libKey = '';
@@ -1830,7 +1890,7 @@ async function refresh() {
   const groups = {}; for (const j of S.jobs) if (j.group_id) groups[j.group_id] = (groups[j.group_id] || 0) + 1;
   // the newest few, the rest on request: all 126 at once made the page 120 phone screens long (2026-12-09)
   const all = filtered(), list = S.libAll ? all : all.slice(0, LIB_SHOWN);
-  const key = JSON.stringify([S.libAll, all.length, S.older.length, S.olderDone, list.map(j => [j.id, j.status, Math.round((j.progress || 0) * 20), j.review_status, j.starred, j.id === S.sel])]);
+  const key = JSON.stringify([S.libQ, S.libAll, all.length, S.older.length, S.olderDone, list.map(j => [j.id, j.status, Math.round((j.progress || 0) * 20), j.review_status, j.starred, j.id === S.sel])]);
   if (key !== libKey) {   // rebuild only when something changed, so hover-play isn't interrupted
     libKey = key;
     $('jobs').innerHTML = list.length ? list.map(j => {
@@ -1843,14 +1903,15 @@ async function refresh() {
       const take = j.group_id ? `<span class="badge">Take ${j.take}/${groups[j.group_id]}</span>` : '';
       const rv = j.review_status && j.review_status !== 'draft' ? `<span class="badge rv-${esc(j.review_status)}">${REVIEW[j.review_status]}</span>` : '';
       const kind = j.inputs.test ? '3 s test' : (KIND[j.task_type] || j.task_type);
-      const title = j.params.prompt || j.params.instruction || kind;
+      // a title a person reads (product · template · shot); the full prompt stays in the tooltip and the monitor
+      const full = j.params.prompt || j.params.instruction || kind, title = j.title || full;
       return `<li data-id="${esc(j.id)}" class="${j.id === S.sel ? 'sel' : ''}" tabindex="0" role="button" aria-label="${esc(kind)}, ${esc(label(j.status))}: ${esc(title.slice(0, 80))}">
         <span class="g-media">${media}${pct}<span class="g-badges">${take}${rv}${j.starred ? '<span class="badge star-b">★</span>' : ''}</span></span>
         <span class="g-text"><b class="st-${esc(j.status)}">${esc(kind)}${j.status !== 'succeeded' ? ' · ' + label(j.status) : ''}</b>
-        <small title="${esc(title)}">${esc(title)}</small><small>${when(j.created_at)}${j.project_code ? ' · ' + esc(j.project_code) : ''}</small></span></li>`;
+        <small title="${esc(full)}">${esc(title)}</small><small>${when(j.created_at)}${j.project_code ? ' · ' + esc(j.project_code) : ''}</small></span></li>`;
     }).join('') + (all.length > LIB_SHOWN ? `<li class="more-row"><button type="button" class="linkbtn lib-toggle">${S.libAll ? 'Show fewer' : `Show all ${all.length}`}</button></li>` : '')
       + (S.libAll && !S.olderDone && S.jobs.length >= 50 ? `<li class="more-row"><button type="button" class="linkbtn lib-older">Show older work</button></li>` : '')
-      : '<li class="none">Nothing here yet.</li>';
+      : `<li class="none">${S.libQ ? 'Nothing matches the search.' : 'Nothing here yet.'}</li>`;
   }
   showMonitor();
   spend();
@@ -1934,6 +1995,7 @@ function showMonitor() {
   const imgDone = j.status === 'succeeded' && (img || j.task_type === 'image_upscale' || j.task_type === 'photo_edit') && j.inputs.result_asset;
   $('imgActions').hidden = !imgDone; imgActionErr('');
   $('imgVary').hidden = !img; $('imgUpscale').hidden = j.task_type === 'image_upscale';
+  $('imgReuse').hidden = !(j.task_type === 'image_gen' && j.params.user_prompt && !j.run);
   if (imgDone) priceImgActions(j);
   if (imgDone) $('imgDl').href = outUrl(j);
   // the other images made in the same set, to compare side by side
@@ -2132,9 +2194,18 @@ async function renderQuality() {
   const q = await api('/api/quality'), m = q.summary;
   S.qCr = q.credits_per_picture; S.qBal = q.balance;
   const tiles = [['Pictures made', m.pictures], ['Usable on the first try', pct(m.first_try_rate)], ['Usable in the end', pct(m.usable_rate)],
-    ['Tries per picture', m.tries_per_picture ?? '–'], ['Fixes per picture', m.fixes_per_picture ?? '–'],
+    ['Not judged yet', pct(m.unjudged_rate)], ['Tries per picture', m.tries_per_picture ?? '–'], ['Fixes per picture', m.fixes_per_picture ?? '–'],
     ['Credits per usable picture', m.credits_per_usable ?? '–']];
-  $('qTiles').innerHTML = tiles.map(([l, v]) => `<div class="q-tile"><b>${esc(String(v))}</b><span>${esc(l)}</span></div>`).join('');
+  const qTile = ([l, v]) => `<div class="q-tile"><b>${esc(String(v ?? '–'))}</b><span>${esc(l)}</span></div>`;
+  $('qTiles').innerHTML = tiles.map(qTile).join('');
+  // usable is judged, never assumed; free demo pictures are left out and said so (2026-12-12)
+  $('qNote').innerHTML = [m.demo_pictures && !m.pictures ? '<b>Only demo pictures so far: the numbers start with the first paid picture.</b>' : '',
+    'Usable means the check passed or the picture is in a set the client approved; pictures nobody has judged yet are counted apart.',
+    m.demo_pictures ? `Not counted: ${m.demo_pictures} free demo pictures made offline.` : ''].filter(Boolean).map(x => `<span>${x.startsWith('<') ? x : esc(x)}</span>`).join(' ');
+  const so = m.signoff || {};
+  $('qSign').innerHTML = so.sent ? [['Sets sent to the client', so.sent], ['Approved on the first round', pct(so.first_round_rate)],
+    ['Rounds per approved set', so.rounds], ['Hours from sending to approval (median)', so.median_hours]].map(qTile).join('')
+    : '<p class="sub">No set has gone to a client yet.</p>';
   $('qMistakes').innerHTML = m.mistakes.length ? m.mistakes.map(x => `<li>${esc(x.title)} · ${x.count}</li>`).join('') : '<li class="sub empty-item">None recorded yet.</li>';
   const cams = q.cameras || [];
   $('qCams').innerHTML = cams.length ? `<table class="perf"><thead><tr><th>Model</th><th>Camera move</th><th>Clips</th><th>Motion problems</th><th>Shape change</th><th>Jump</th><th>Picked</th><th></th></tr></thead><tbody>${cams.map(r => `<tr class="c-${r.call === 'risky' ? 'behind' : r.call === 'ok' ? 'winner' : 'x'}"><td>${esc(r.model)}</td><td>${esc(r.camera)}</td><td>${r.clips}</td><td>${r.problems} (${Math.round(r.rate * 100)}%)</td><td>${r.morph}</td><td>${r.jump}</td><td>${r.picked}</td><td><b>${esc(CAM_CALL[r.call])}</b></td></tr>`).join('')}</tbody></table>`
@@ -2147,7 +2218,7 @@ async function renderQuality() {
   if (cur) $('qRun').value = cur;
   qKeys(runs);
   $('qExps').innerHTML = q.experiments.length ? q.experiments.map(e => `<li><button type="button" class="linkbtn q-open" data-id="${esc(e.id)}">${esc(e.keys.map(keyLabel).join(', '))} · ${e.per_arm} each way</button> · ${when(e.created * 1000)} · ${e.revealed
-      ? `studio ${pct(e.result.studio.rate)} <i class="q-bar" style="width:${Math.round((e.result.studio.rate || 0) * 60)}px"></i> plain ${pct(e.result.plain.rate)} <i class="q-bar" style="width:${Math.round((e.result.plain.rate || 0) * 60)}px;opacity:.5"></i>`
+      ? `studio ${pct(e.result.studio.rate)} <i class="q-bar" style="width:${Math.round((e.result.studio.rate || 0) * 60)}px"></i> plain ${pct(e.result.plain.rate)} <i class="q-bar" style="width:${Math.round((e.result.plain.rate || 0) * 60)}px;opacity:.5"></i>${e.result.enough === false ? ` <span class="sub">${esc(`Too few to conclude: ${e.result.studio.pictures} and ${e.result.plain.pictures} pictures; 10 each way needed.`)}</span>` : ''}`
       : `${e.judged} of ${e.ready} judged${e.ready < e.items.length ? ' · making…' : ''}`}</li>`).join('') : '<li class="sub empty-item">No experiments yet.</li>';
   S.qRuns = runs;
   $('qNew').hidden = !runs.length; $('qNone').hidden = !!runs.length;
@@ -2234,7 +2305,7 @@ function renderJudge() {
   const e = S.judge, r = S.judgeRun;
   const steps = ((r?.fields?.steps) || '').split('\n').filter(x => x.trim());
   $('judgeHead').innerHTML = `${r?.product_url ? `<img src="${esc(r.product_url)}" alt="">` : ''}<div>${e.revealed
-    ? `<b>Result</b>: studio ${e.result.studio.usable} of ${e.result.studio.pictures} usable (${pct(e.result.studio.rate)}), plain ${e.result.plain.usable} of ${e.result.plain.pictures} (${pct(e.result.plain.rate)})`
+    ? `<b>Result</b>: studio ${e.result.studio.usable} of ${e.result.studio.pictures} usable (${pct(e.result.studio.rate)}), plain ${e.result.plain.usable} of ${e.result.plain.pictures} (${pct(e.result.plain.rate)})${e.result.enough === false ? ` <span class="sub">${esc(`Too few to conclude: ${e.result.studio.pictures} and ${e.result.plain.pictures} pictures; 10 each way needed.`)}</span>` : ''}`
     : `${e.judged} of ${e.ready} judged`}</div>`;
   $('judgeGrid').innerHTML = e.items.map(i => {
     const what = i.key === 'life' ? 'Scene' : `${keyLabel(i.key)}: ${steps[Number(i.key.slice(-1))] || ''}`;

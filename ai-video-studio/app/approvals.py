@@ -99,6 +99,41 @@ def get(rid: str) -> dict:
     return _load().get(rid) or _blank(rid)
 
 
+def records() -> dict:
+    """Every run's sign-off record, read once."""
+    return _load()
+
+
+def signoff_stats(since: float = 0, skip=None) -> dict:
+    """The numbers an agency is judged on, from the sign-off history: how many sets went to the client, how many the
+    client approved on the first round, rounds per approved set, and the median hours from first sending to approval.
+    skip(rid) leaves a run out (offline demo runs)."""
+    import statistics
+    sent = approved = first = 0
+    rounds, hours = [], []
+    for rid, a in records().items():
+        if skip and skip(rid):
+            continue
+        h = [e for e in a.get("history") or [] if e.get("t", 0) >= since]
+        sends = [e for e in h if e.get("action") == "ad_approve"]
+        if not sends:
+            continue
+        sent += 1
+        done = next((e for e in h if e.get("action") in ("client_approve", "client_recorded")), None)
+        if not done:
+            continue
+        approved += 1
+        before = [e for e in sends if e["t"] <= done["t"]]
+        rounds.append(len(before))
+        hours.append((done["t"] - before[0]["t"]) / 3600)
+        if len(before) == 1:
+            first += 1
+    return {"sent": sent, "approved": approved,
+            "first_round_rate": round(first / approved, 3) if approved else None,
+            "rounds": round(sum(rounds) / len(rounds), 1) if rounds else None,
+            "median_hours": round(statistics.median(hours), 1) if hours else None}
+
+
 def view(run: dict) -> dict:
     """The approval as shown: stage, whether the approved pictures still match, open comments."""
     a = get(run["id"])

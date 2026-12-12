@@ -244,8 +244,12 @@ def test_blind_experiment_hides_the_way_until_judged_and_changes_nothing_in_use(
     assert e["revealed"] and {i["arm"] for i in e["items"]} == {"studio", "plain"}
     assert e["result"]["studio"]["pictures"] == 2 and e["result"]["plain"]["pictures"] == 2
     assert e["result"]["studio"]["usable"] + e["result"]["plain"]["usable"] == 2
+    assert e["result"]["enough"] is False                     # 2 a side settles nothing; the page says so
     q = client.get("/api/quality").json()
     assert any(x["id"] == eid for x in q["experiments"])
+    from app import metrics
+    job = next(i["job"] for x in metrics._load_exp() if x["id"] == eid for i in x["items"] if i.get("job"))
+    assert metrics.job_info(job)["provider"] == "mock"         # picture events record who made them: demos count apart
 
 
 
@@ -2873,9 +2877,11 @@ def test_jobs_cut_off_by_a_restart_are_failed_instead_of_running_for_good(client
     sent = store.create_job(task_type="image_to_video", provider="mock", model="m", params={}, inputs={},
                             est_seconds=1, est_credits=0, est_usd=0)
     store.update_job(sent["id"], status="running", provider_task_id="task_9")
-    assert j["id"] in worker.fail_interrupted()
-    assert store.get_job(j["id"])["status"] == "failed"
-    assert store.get_job(sent["id"])["status"] == "running"          # one with a task is still polled
+    cut = worker.fail_interrupted()
+    assert j["id"] in cut and store.get_job(j["id"])["status"] == "failed"
+    # one with a task is left to the poller (which may fail it itself: the mock forgets tasks; reading its status
+    # here raced with the live poller, 2026-12-12)
+    assert sent["id"] not in cut
 
 
 def test_the_setup_check_lists_every_part_with_what_to_do(client, monkeypatch):
@@ -3790,3 +3796,62 @@ def test_a_pasted_korean_script_becomes_several_timed_captions(client):
     js = (pathlib.Path(__file__).resolve().parents[1] / "static" / "timeline.js").read_text()
     body = js[js.index("$('tlCapScript')"):js.index("$('tlCapScript')") + 600]
     assert "prompt(" not in body and "scriptBox()" in body
+
+
+def test_ad_backgrounds_offer_this_products_keyframes_and_library_pictures(client, photos, monkeypatch):
+    """Ads never offered storyboard keyframes or pictures from New images, so a studio full of pictures showed "No
+    checked scenes yet" (2026-12-12). Keyframes and library pictures are offered now, tagged with where they came from
+    and their check; another product's keyframe is folded away as "other", never offered as this product's."""
+    import time
+    from app import store
+    monkeypatch.setattr(recipes.regions, "near_copy", lambda a, b, limit=15.0: False)
+    f = {"product_photo": photos["product"]["id"], "product_name": "grey key box", "project_code": "TEST",
+         "shots": "Hero shot: the closed box on a console // Push in", "shot_seconds": "4"}
+    run = wait_run(client, client.post("/api/templates/storyboard_film/run", json={"fields": f}).json()["id"])
+    key = run["fields"]["_shots"][0]["key"]
+    assert key
+    r = client.post("/api/images", json={"prompt": "The grey key box on a walnut shelf", "count": 1, "provider": "mock",
+                                         "refs": [{"asset": photos["product"]["id"]}]})
+    assert r.status_code == 200, r.text
+    end = time.time() + 60
+    while time.time() < end and store.get_job(r.json()["id"])["status"] in ("queued", "running"):
+        time.sleep(0.3)
+    lib = store.get_job(r.json()["id"])["inputs"]["result_asset"]["id"]
+    mine = client.get("/api/scenes", params={"product": photos["product"]["id"], "name": "grey key box"}).json()
+    by = {x["asset"]: x for x in mine}
+    assert by[key]["source"] == "Storyboard" and by[key]["match"] == "same"
+    assert by[lib]["source"] == "New images" and by[lib]["match"] == "same"
+    other = client.get("/api/scenes", params={"product": photos["scene"]["id"], "name": "teal mug"}).json()
+    assert {x["asset"]: x["match"] for x in other}[key] == "other"               # Y's ads: X's keyframe is folded away
+    assert [x["match"] for x in other] == sorted((x["match"] for x in other), key={"same": 0, "unknown": 1, "other": 2}.get)
+
+
+def test_library_titles_say_product_template_and_shot_and_search_finds_old_work(client, photos, monkeypatch):
+    """Library tiles showed the raw model prompt ("The opening frame of a film shot, one single photograph…") for
+    every storyboard still, and there was no search (2026-12-12). Each job gets a title a person reads, and the
+    library is searched on the server, older work and Korean words included."""
+    import time
+    from app import store
+    monkeypatch.setattr(recipes.regions, "near_copy", lambda a, b, limit=15.0: False)
+    f = {"product_photo": photos["product"]["id"], "product_name": "a grey key box", "project_code": "LIB-T",
+         "shots": "Hero shot: the closed box on a console // Push in", "shot_seconds": "4"}
+    run = wait_run(client, client.post("/api/templates/storyboard_film/run", json={"fields": f}).json()["id"])
+    key = run["fields"]["_shots"][0]["key"]
+    jobs = client.get("/api/jobs", params={"limit": 200}).json()
+    still = next(j for j in jobs if (j["inputs"].get("result_asset") or {}).get("id") == key)
+    assert still["title"] == "grey key box · Storyboard · Shot 1" and still["run"] == run["id"]
+    ids = []
+    for prompt in ("머그 컵을 원목 선반 위에", "A walnut shelf with a lamp"):
+        r = client.post("/api/images", json={"prompt": prompt, "count": 1, "provider": "mock", "project_code": "LIB-T"})
+        assert r.status_code == 200, r.text
+        ids.append(r.json()["id"])
+    end = time.time() + 60
+    while time.time() < end and any(store.get_job(i)["status"] in ("queued", "running") for i in ids):
+        time.sleep(0.3)
+    by_title = {j["id"]: j for j in client.get("/api/jobs").json()}
+    assert by_title[ids[1]]["title"] == "A walnut shelf with a lamp" and "run" not in by_title[ids[1]]
+    assert [j["id"] for j in client.get("/api/jobs", params={"q": "머그"}).json()] == [ids[0]]
+    assert ids[1] in [j["id"] for j in client.get("/api/jobs", params={"q": "WALNUT lamp"}).json()]
+    assert not client.get("/api/jobs", params={"q": "walnut 머그"}).json()          # every word must match
+    assert all(j["project_code"] == "LIB-T" for j in client.get("/api/jobs", params={"q": "lib-t"}).json())
+    assert client.get("/api/jobs", params={"q": "100%"}).json() == []               # % is a letter, not a wildcard

@@ -126,18 +126,24 @@ def get_job(jid: str) -> dict | None:
         return _row(c.execute("select * from jobs where id=?", (jid,)).fetchone())
 
 
-def list_jobs(limit: int = 50, before: str | None = None) -> list[dict]:
+def list_jobs(limit: int = 50, before: str | None = None, q: str | None = None) -> list[dict]:
     """The newest jobs, or (before = a job id) the ones made before that job: older work used to vanish from the
-    library past the newest 50 (2026-12-11)."""
+    library past the newest 50 (2026-12-11). q finds words in the prompt, the project code or the id."""
+    where, args = [], []
     with conn() as c:
         if before:
             ref = c.execute("select created_at, rowid from jobs where id=?", (before,)).fetchone()
             if not ref:
                 return []
-            rows = c.execute("select * from jobs where created_at < ? or (created_at = ? and rowid < ?) "
-                             "order by created_at desc, rowid desc limit ?", (ref[0], ref[0], ref[1], limit)).fetchall()
-        else:
-            rows = c.execute("select * from jobs order by created_at desc, rowid desc limit ?", (limit,)).fetchall()
+            where.append("(created_at < ? or (created_at = ? and rowid < ?))")
+            args += [ref[0], ref[0], ref[1]]
+        esc = lambda w: "%" + w.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        for word in (q or "").split()[:6]:
+            # params are stored as ASCII JSON: Korean words are searched in the same escaped form
+            where.append("(params like ? escape '\\' or project_code like ? escape '\\' or id like ? escape '\\')")
+            args += [esc(json.dumps(word)[1:-1]), esc(word), esc(word)]
+        sql = "select * from jobs" + (" where " + " and ".join(where) if where else "") + " order by created_at desc, rowid desc limit ?"
+        rows = c.execute(sql, (*args, limit)).fetchall()
     return [_row(r) for r in rows]
 
 

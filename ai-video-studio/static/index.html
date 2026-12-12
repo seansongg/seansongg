@@ -436,6 +436,7 @@
       <details class="more-acts"><summary class="btn ghost">More</summary><div class="more-list">
         <button type="button" class="btn ghost" id="imgUpscale">Upscale 2×</button>
         <button type="button" class="btn ghost" id="imgAsRef">Use as reference</button>
+        <button type="button" class="btn ghost" id="imgReuse">Use these settings</button>
         <button type="button" class="btn ghost addBoard">Add to board</button>
       </div></details>
     </div>
@@ -534,6 +535,7 @@
   <section class="history panel" aria-labelledby="histTitle">
     <div class="mon-head"><h2 id="histTitle">Library</h2><a class="csv" href="/api/usage.csv">Usage CSV</a></div>
     <div class="filters">
+      <input type="search" id="fSearch" class="lib-search" placeholder="Search: product, words, project" aria-label="Search the library" autocomplete="off">
       <select id="fProject" aria-label="Project"><option value="">All projects</option></select>
       <select id="fStatus" aria-label="Review status"><option value="">Any status</option><option value="draft">Draft</option><option value="review">In review</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select>
       <select id="fKind" aria-label="Type"><option value="">All types</option><option value="performance">Dance</option><option value="img">Images</option><option value="gen">Text / image to video</option><option value="video_edit">Video edit</option><option value="sequence">Edits</option><option value="aud">Audio</option><option value="photo_edit">Photo clean-ups</option></select>
@@ -755,6 +757,9 @@
   <div class="q-wrap">
     <header class="inline gap"><div><h2 id="qTitle">Quality</h2><p class="sub">How often a new picture can be used as it comes, and what a usable picture really costs. Counted from every picture made, fixed, undone, reported or checked in this studio.</p></div><form method="dialog"><button class="btn ghost">Close</button></form></header>
     <div class="q-tiles" id="qTiles"></div>
+    <p class="sub q-note" id="qNote"></p>
+    <h3>Client sign-off</h3>
+    <div class="q-tiles" id="qSign"></div>
     <div class="q-cols">
       <section class="q-cams"><h3>Camera moves by model</h3><p class="sub">From the motion check on every clip. A move is called "Avoid" only with at least 5 clips and a clearly high problem rate.</p><div id="qCams"></div><button type="button" class="linkbtn" id="qBackfill">Check clips made before the motion check · free</button></section>
       <section><h3>Commonest mistakes</h3><ol class="q-list" id="qMistakes"></ol><h3>Lessons since they were added</h3><ul class="q-list" id="qLessons"></ul></section>

@@ -160,6 +160,7 @@ def test_quality_numbers_count_first_try_fixes_and_reports(tmp_path, monkeypatch
     log("made", rid="r", key="life", asset="c1", credits=7, source="run", used=True)
     log("reported", rid="r", key="life", asset="c1", problem="Latch stands up like a handle")  # never usable
     log("reviewed", asset="b2", verdict="pass", failed=[], asked=["hardware-shape"])
+    log("reviewed", asset="a1", verdict="pass", failed=[], asked=["hardware-shape"])           # judged usable
     log("made", rid="r", key="step2", asset="x", credits=7, source="experiment")             # experiments don't count here
     m = metrics.summary()
     assert m["pictures"] == 3
@@ -2032,3 +2033,58 @@ def test_offline_partial_fix_always_changes_the_painted_part(tmp_path):
         out = np.asarray(Image.open(mock.MockProvider()._make(job)).convert("RGB")).astype(int)
         assert out.shape == (200, 300, 3)                                    # same frame as the photo
         assert np.abs(out - np.array(colour)).mean() > 20, name               # visibly changed everywhere it lands
+
+
+def test_camera_moves_are_read_in_korean_and_common_spellings():
+    """'푸시 인', 'zoom in' and 'dolly in' were refused as unknown camera moves, though Korean mode shows 푸시 인 in the
+    shot box itself (2026-12-12). Common names and the Korean labels map to the studio's moves; speed words are read;
+    a bare 'orbit' asks which way instead of guessing; a typo names the closest move."""
+    import pytest
+    from app import recipes
+    cases = {"푸시 인": "Push in", "줌인": "Push in", "dolly in": "Push in", "Push-In": "Push in", "slow push in": "Push in",
+             "풀백": "Pull back", "zoom out": "Pull back", "왼쪽 오빗": "Orbit left", "arc right": "Orbit right",
+             "틸트 업": "Tilt up", "옆으로 슬라이드": "Slide sideways", "truck left": "Slide sideways",
+             "핸드헬드": "Handheld", "hand-held": "Handheld", "고정": "Static", "locked-off": "Static", "천천히 줌인": "Push in"}
+    for words, move in cases.items():
+        sh = recipes.parse_shots(f"The mug on a table // {words}")[0]
+        assert sh["camera"] == move, words
+    fast = recipes.parse_shots("The mug on a table // fast push in")[0]
+    assert fast["camera"] == "Push in" and fast.get("speed") == "fast"
+    assert "slowly" not in recipes.camera_line(fast) and "quick" in recipes.camera_line(fast)
+    assert "slowly" in recipes.camera_line(recipes.parse_shots("The mug // Push in")[0])
+    with pytest.raises(ValueError, match="Orbit left or Orbit right"):
+        recipes.parse_shots("The mug // orbit")
+    with pytest.raises(ValueError, match="Pull back"):
+        recipes.parse_shots("The mug // pull bak")
+
+
+def test_quality_leaves_out_demo_pictures_and_counts_unjudged_apart(tmp_path, monkeypatch):
+    """The Quality page could show "100% usable, 0 credits per usable picture" on a demo: free offline pictures were
+    counted, and a picture nobody complained about counted as usable (2026-12-12). Demo pictures are left out and
+    counted on their own; usable means the check passed or the client approved the set; the rest is "not judged yet";
+    sign-off numbers come from the approval history."""
+    from app import approvals, metrics
+    monkeypatch.setattr(metrics, "PATH", tmp_path / "ev.jsonl")
+    monkeypatch.setattr(approvals, "PATH", tmp_path / "ap.json")
+    log = metrics.log
+    log("made", rid="d", key="step0", asset="m1", credits=0, provider="mock", source="run", used=True)    # offline demo
+    log("reviewed", asset="m1", verdict="pass")
+    log("made", rid="r", key="step0", asset="a1", credits=7, provider="runway", source="run", used=True)  # nobody judged it
+    log("made", rid="r", key="step1", asset="b1", credits=7, provider="runway", source="run", used=True)  # client approved
+    log("made", rid="r", key="life", asset="c1", credits=7, provider="runway", source="run", used=True)
+    log("reviewed", asset="c1", verdict="fail")
+    hist = [{"t": 100, "action": "submit"}, {"t": 200, "action": "ad_approve"}, {"t": 300, "action": "request_changes"},
+            {"t": 400, "action": "submit"}, {"t": 500, "action": "ad_approve"}, {"t": 500 + 7200, "action": "client_approve"}]
+    approvals._save({"r": {"run": "r", "history": hist, "approved": {"outputs": {"step1": "b1"}}},
+                     "d": {"run": "d", "history": [{"t": 1, "action": "ad_approve"}, {"t": 2, "action": "client_approve"}],
+                           "approved": {"outputs": {"step0": "m1"}}}})
+    m = metrics.summary()
+    assert m["pictures"] == 3 and m["demo_pictures"] == 1
+    assert m["usable_rate"] == round(1 / 3, 3) and m["unjudged_rate"] == round(1 / 3, 3)
+    assert m["first_try_rate"] == round(1 / 3, 3)
+    so = m["signoff"]
+    assert so["sent"] == 1 and so["approved"] == 1 and so["rounds"] == 2 and so["first_round_rate"] == 0
+    assert so["median_hours"] == round((7700 - 200) / 3600, 1)
+    # pictures logged before the provider was recorded still count as real
+    log("made", rid="old", key="step0", asset="o1", credits=7, source="run", used=True)
+    assert metrics.summary()["pictures"] == 4

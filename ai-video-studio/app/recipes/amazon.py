@@ -342,7 +342,7 @@ async def run_amazon_listing(ctx: Ctx, f: dict) -> None:
             done = await ctx.wait([j["id"] for j in jobs])
             for k, j in zip(keys, done):
                 scenes[k] = j["inputs"]["result_asset"]["id"]
-                metrics.log("made", rid=ctx.run["id"], key=k, asset=scenes[k], credits=metrics.job_credits(j["id"]),
+                metrics.log("made", rid=ctx.run["id"], key=k, asset=scenes[k], **metrics.job_info(j["id"]),
                             source="run", used=True)
             ctx.save()
             ctx.done(s)
@@ -403,7 +403,7 @@ async def _regen(rid: str, key: str, job_id: str, source: str = "new") -> None:
         r = await asyncio.to_thread(recipes._auto_review, run, key, new)
         if r and r.get("verdict") == "fail":   # never swap a picture that failed its checks in on its own
             metrics.log("fixed" if source == "fix" else "made", rid=rid, key=key, asset=None if source == "fix" else new,
-                        credits=metrics.job_credits(job_id), source=source, used=False)
+                        **metrics.job_info(job_id), source=source, used=False)
             with _run_lock(rid):
                 run = get_run(rid)
                 run["fields"].setdefault("_busy", {}).pop(key, None)
@@ -425,7 +425,7 @@ async def _regen(rid: str, key: str, job_id: str, source: str = "new") -> None:
             scenes[key] = j["inputs"]["result_asset"]["id"]
             _save(run)
         metrics.log("fixed" if source == "fix" else "made", rid=rid, key=key, asset=scenes[key],
-                    credits=metrics.job_credits(job_id), source=source, used=True)
+                    **metrics.job_info(job_id), source=source, used=True)
         try:
             await asyncio.to_thread(recompose, rid, SCENE_SLOT[key], {})
         except ValueError as e:
@@ -604,7 +604,7 @@ async def _collect_takes(rid: str, key: str, job_ids: list[str]) -> None:
     got = [j["inputs"]["result_asset"]["id"] for j in done if j and j["status"] == "succeeded"]
     for j in done:
         if j and j["status"] == "succeeded":
-            metrics.log("made", rid=rid, key=key, asset=j["inputs"]["result_asset"]["id"], credits=metrics.job_credits(j["id"]),
+            metrics.log("made", rid=rid, key=key, asset=j["inputs"]["result_asset"]["id"], **metrics.job_info(j["id"]),
                         source="takes", used=False)
         else:
             metrics.log("failed", rid=rid, key=key, source="takes")
@@ -708,7 +708,7 @@ async def _collect_ad_scenes(rid: str, key: str, src: str, job_ids: list[str], r
         copy = await asyncio.to_thread(regions.near_copy, assets.get(aid)["path"], assets.get(src)["path"])
         r = None if copy else await asyncio.to_thread(recipes._auto_review, get_run(rid), key, aid)
         new.append({"asset": aid, "from": key, "copy": copy, "verdict": (r or {}).get("verdict")})
-        metrics.log("made", rid=rid, key=key, asset=aid, credits=metrics.job_credits(j["id"]), source="adscene")
+        metrics.log("made", rid=rid, key=key, asset=aid, **metrics.job_info(j["id"]), source="adscene")
     f0 = get_run(rid)["fields"]
     brand, _ = ACT["brand"](f0.get("brand_kit"))
     if new and not retry and brand.get("auto_retry") and all(x["copy"] or x["verdict"] == "fail" for x in new):

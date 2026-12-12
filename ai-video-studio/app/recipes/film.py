@@ -25,6 +25,71 @@ CAMERA = {
     "Slide sideways": "The camera slides sideways slowly on a dolly, parallel to the product, one continuous move.",
     "Handheld": "Gentle handheld camera, slight natural sway, following the action, no cuts.",
 }
+# how people write camera moves, in English and Korean, mapped to the studio's moves: "푸시 인", "zoom in" and
+# "dolly in" were refused as unknown, though Korean mode shows 푸시 인 in the shot list itself (2026-12-12)
+CAMERA_WORDS = {
+    "Static": ["static", "still", "locked", "locked off", "tripod", "fixed", "no move", "no movement",
+               "고정", "정지", "스태틱", "픽스", "고정 샷", "삼각대"],
+    "Push in": ["push in", "push", "dolly in", "zoom in", "move in", "track in", "push forward",
+                "푸시 인", "푸쉬 인", "줌 인", "달리 인", "트랙 인", "다가가기", "밀고 들어가기"],
+    "Pull back": ["pull back", "pull out", "dolly out", "zoom out", "move out", "track out", "back out", "reveal",
+                  "풀 백", "풀 아웃", "줌 아웃", "달리 아웃", "트랙 아웃", "멀어지기", "물러나기"],
+    "Orbit left": ["orbit left", "arc left", "circle left", "rotate left", "왼쪽 오빗", "왼쪽 오비트", "왼쪽으로 돌기",
+                   "좌측 오빗", "왼쪽 회전", "왼쪽으로 회전"],
+    "Orbit right": ["orbit right", "arc right", "circle right", "rotate right", "오른쪽 오빗", "오른쪽 오비트",
+                    "오른쪽으로 돌기", "우측 오빗", "오른쪽 회전", "오른쪽으로 회전"],
+    "Tilt up": ["tilt up", "tilt", "pedestal up", "틸트 업", "틸트", "위로 틸트", "올려보기", "올려다보기"],
+    "Slide sideways": ["slide sideways", "slide", "sideways", "truck", "truck left", "truck right", "dolly left",
+                       "dolly right", "track left", "track right", "tracking", "pan", "pan left", "pan right",
+                       "옆으로 슬라이드", "슬라이드", "옆으로", "트래킹", "트럭", "좌우 이동", "패닝", "팬"],
+    "Handheld": ["handheld", "hand held", "shaky", "핸드헬드", "핸드 헬드", "들고 찍기", "손으로 들고"],
+}
+CAMERA_ASK = {"orbit": "Orbit which way: Orbit left or Orbit right?", "오빗": "Orbit which way: Orbit left or Orbit right?",
+              "오비트": "Orbit which way: Orbit left or Orbit right?", "회전": "Orbit which way: Orbit left or Orbit right?",
+              "돌기": "Orbit which way: Orbit left or Orbit right?"}
+FAST_WORDS = ("fast", "quick", "quickly", "rapid", "snappy", "빠른", "빠르게", "빨리", "재빨리")
+SLOW_WORDS = ("slow", "slowly", "gentle", "gently", "smooth", "smoothly", "느린", "느리게", "천천히", "부드럽게", "살짝")
+
+
+def _cam_key(s: str) -> str:
+    """'Push-In', 'pushin' and '푸시인' all read the same."""
+    return re.sub(r"[\s\-_.·]+", "", s.lower())
+
+
+_CAM_INDEX = {_cam_key(w): k for k, words in CAMERA_WORDS.items() for w in [k] + words}
+
+
+def read_camera(words: str) -> tuple[str, str | None]:
+    """(move, speed) from what a person typed after '//': the studio's names, common English and Korean names, with
+    a speed word or not ('slow push in', '천천히 줌인', 'fast dolly in'). Raises with the closest move on a miss."""
+    import difflib
+    raw = words.strip()
+    if not raw:
+        return "Push in", None
+    low = raw.lower()
+    speed = None
+    for w in FAST_WORDS + SLOW_WORDS:
+        if re.search(rf"(?<![a-z가-힣]){re.escape(w)}(?![a-z])", low):
+            speed = "fast" if w in FAST_WORDS else speed
+            low = re.sub(rf"(?<![a-z가-힣]){re.escape(w)}(?![a-z])", " ", low)
+    key = _cam_key(low)
+    if key in _CAM_INDEX:
+        return _CAM_INDEX[key], speed
+    if key in CAMERA_ASK:
+        raise ValueError(CAMERA_ASK[key])
+    near = difflib.get_close_matches(key, list(_CAM_INDEX), n=1, cutoff=0.75)
+    hint = f" Did you mean {_CAM_INDEX[near[0]]}?" if near else ""
+    raise ValueError(f"Unknown camera move \"{raw[:30]}\".{hint} Use one of: {', '.join(CAMERA)}.")
+
+
+def camera_line(sh: dict) -> str:
+    """The camera sentence for the video model, at the shot's speed."""
+    line = CAMERA[sh["camera"]]
+    if sh.get("speed") == "fast":
+        line = line.replace("slowly and smoothly", "quickly").replace(" slowly", " quickly").replace("Gentle handheld", "Energetic handheld")
+    return line
+
+
 SHOT_RATIOS = {"Vertical 9:16": ("720:1280", "9:16"), "Square 1:1": ("960:960", "1:1"), "Wide 16:9": ("1280:720", "16:9")}
 HOLD_STILL = ("The product keeps exactly its shape, parts, colours and proportions in every frame: nothing bends, melts, "
               "stretches, merges, appears or disappears. Hands keep five fingers.")
@@ -75,7 +140,7 @@ def _video_prompt(sh: dict, f: dict) -> str:
     card = products.get(f.get("product_card"))
     said = direction.en_hints(sh["text"]).lower()
     facts = [x.rstrip(".") for x in (card or {}).get("facts") or [] if any(p in said and p in x.lower() for p in CARD_PARTS)]
-    bits = [f"{sh['text']} The {name}.", CAMERA[sh["camera"]], HOLD_STILL]
+    bits = [f"{sh['text']} The {name}.", camera_line(sh), HOLD_STILL]
     if HAND_ACTION.search(direction.en_hints(sh["text"])):
         bits.append(VIDEO_PHYSICS)
     # within the video model's limit: longer card facts made the prompt 1000+ characters and every clip of a
@@ -154,11 +219,15 @@ def parse_shots(text: str) -> list[dict]:
     out = []
     for line in _lines(text)[:8]:
         what, _, cam = line.partition("//")
-        cam = next((k for k in CAMERA if k.lower() == cam.strip().lower()), "Push in" if not cam.strip() else None)
-        if cam is None:
-            raise ValueError(f"Unknown camera move in \"{line.strip()[:60]}\". Use one of: {', '.join(CAMERA)}.")
+        try:
+            cam, speed = read_camera(cam)
+        except ValueError as e:
+            raise ValueError(f"{e} (in \"{line.strip()[:60]}\")") from e
         if what.strip():
-            out.append({"text": what.strip(), "camera": cam, "warnings": shot_warnings(what)})
+            sh = {"text": what.strip(), "camera": cam, "warnings": shot_warnings(what)}
+            if speed:
+                sh["speed"] = speed
+            out.append(sh)
     return out
 
 
@@ -282,7 +351,7 @@ async def run_storyboard(ctx: Ctx, f: dict) -> None:
         if i and await asyncio.to_thread(recipes._flag_echo, aid, f):
             echoes.append(i + 1)
         f["_shots"][i]["found"] = await asyncio.to_thread(recipes.auto_mark, aid, f["product_photo"], f["product_name"].strip(), use_claude)
-        metrics.log("made", rid=ctx.run["id"], key=f"shot{i}", asset=aid, credits=metrics.job_credits(j["id"]), source="keyframe", used=True)
+        metrics.log("made", rid=ctx.run["id"], key=f"shot{i}", asset=aid, **metrics.job_info(j["id"]), source="keyframe", used=True)
     # the first keyframe sets the person for the rest, when a shot shows one: a near-black product macro became the
     # "person" reference for every remake of a storyboard with no people in it (2026-12-09)
     if not f.get("person_ref") and f["_shots"] and any(router.HANDS.search(sh["text"]) for sh in f["_shots"]):
@@ -404,7 +473,7 @@ async def _collect_keyframes(rid: str, i: int, job_ids: list[str], retry: bool =
         if j and j["status"] == "succeeded":
             aid = j["inputs"]["result_asset"]["id"]
             got.append(aid)
-            metrics.log("made", rid=rid, key=f"shot{i}", asset=aid, credits=metrics.job_credits(j["id"]), source="keyframe")
+            metrics.log("made", rid=rid, key=f"shot{i}", asset=aid, **metrics.job_info(j["id"]), source="keyframe")
     # the checks run before the run is locked: awaiting them while holding the (thread) lock froze the whole server
     # when three shots were remade at once, since the next shot's collector blocked the event loop on it (2026-12-09)
     f = get_run(rid)["fields"]
@@ -549,7 +618,7 @@ async def _collect_shot_fix(rid: str, i: int, job_id: str) -> None:
         if j and j["status"] == "succeeded":
             aid = j["inputs"]["result_asset"]["id"]
             run["fields"]["_shots"][i]["takes"].append(aid)
-            metrics.log("fixed", rid=rid, key=f"shot{i}", asset=None, credits=metrics.job_credits(job_id), source="fix")
+            metrics.log("fixed", rid=rid, key=f"shot{i}", asset=None, **metrics.job_info(job_id), source="fix")
         else:
             run["error"] = f"The fix didn't come through: {(j or {}).get('error') or (j or {}).get('status')}"
         _save(run)
@@ -570,8 +639,9 @@ def shot_update(rid: str, i: int, pick: str | None = None, approve: bool | None 
         if text is not None and text.strip() and text.strip() != sh["text"]:
             sh["text"], sh["warnings"], sh["approved"] = text.strip()[:400], shot_warnings(text), False
         if camera is not None:
-            if camera not in CAMERA:
+            if not camera.strip():
                 raise ValueError("Unknown camera move.")
+            camera, _ = read_camera(camera)
             if camera != sh["camera"]:
                 sh["camera"], sh["video"] = camera, None
         if approve is not None:

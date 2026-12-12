@@ -365,8 +365,9 @@ async def run_review_scene(rid: str, key: str, req: ReviewReq2):
 
 
 @api.get("/api/scenes")
-async def list_scenes():
-    return recipes.recent_scenes()
+async def list_scenes(product: str | None = None, card: str | None = None, name: str | None = None):
+    """Pictures to reuse as ad backgrounds; given the ad's product, each says whether it shows that product."""
+    return recipes.recent_scenes(product=product, card=card, name=name)
 
 
 class VideoReq(BaseModel):

@@ -3,7 +3,7 @@ import asyncio
 import os
 import shutil
 import json
-
+import re
 import tempfile
 from pathlib import Path
 
@@ -404,23 +404,63 @@ def social_drop_variant(rid: str) -> dict:
         return run
 
 
-def recent_scenes(limit: int = 24) -> list[dict]:
-    """Scene pictures from listing and social runs, newest first, to reuse as an ad background."""
+SCENE_SOURCES = {"amazon_listing": "Listing", "social_ads": "Social ad", "ad_batch": "Ad batch", "storyboard_film": "Storyboard"}
+
+
+def _same_name(a: str | None, b: str | None) -> bool:
+    norm = lambda x: re.sub(r"[^0-9a-z가-힣]+", " ", (x or "").lower()).strip()
+    return bool(norm(a)) and norm(a) == norm(b)
+
+
+def recent_scenes(limit: int = 36, product: str | None = None, card: str | None = None, name: str | None = None) -> list[dict]:
+    """Pictures the studio already made, newest first, to reuse as an ad background: listing and ad scenes, storyboard
+    keyframes (the picked one per shot), and pictures from New images. Storyboard keyframes and library pictures were
+    never offered, so a seeded studio's batch said "No checked scenes yet" (2026-12-12).
+    Given the ad's product (photo, card or name), each picture says whether it shows the same product ("same"),
+    another one ("other") or nobody knows ("unknown"); another product's keyframe must not end up in this one's ads."""
     out, seen = [], set()
+
+    def add(aid, run_id, source, prod, prod_card, prod_name):
+        if not aid or aid in seen:
+            return
+        verdict = (review.get(aid) or {}).get("verdict")
+        if verdict == "fail":                                   # never offer a failed picture
+            return
+        try:
+            a = assets.get(aid)
+        except Exception:  # noqa: BLE001
+            return
+        seen.add(aid)
+        if not (product or card or name) or not (prod or prod_card or prod_name):
+            match = "unknown"
+        elif (product and prod == product) or (card and prod_card == card) or _same_name(name, prod_name):
+            match = "same"
+        else:
+            match = "other"
+        out.append({"asset": aid, "url": a["url"], "run": run_id, "box": review.marked_box(aid), "source": source,
+                    "verdict": verdict, "match": match, "product_name": prod_name})
+
     with store.conn() as c:
-        rows = c.execute("select id, recipe, fields from runs order by created_at desc limit 40").fetchall()
+        rows = c.execute("select id, recipe, fields, created_at from runs order by created_at desc limit 40").fetchall()
+    in_runs = set()     # everything a run made or holds: a run offers its own pictures, never its copies or spare takes
     for r in rows:
+        in_runs.update(re.findall(r"\b(?:as|job)_[0-9a-f]{12}\b", r["fields"] or ""))
         f = json.loads(r["fields"] or "{}")
+        src = SCENE_SOURCES.get(r["recipe"], "Picture")
+        shots = [sh.get("key") for sh in f.get("_shots") or [] if isinstance(sh, dict)]
         ids = [x["asset"] for x in reversed(f.get("_ad_scenes") or []) if not x.get("copy") and x.get("verdict") != "fail"] + \
-            list((f.get("_scenes") or {}).values()) + [f.get("_scene"), f.get("scene_photo"), f.get("lifestyle_photo")]
+            list((f.get("_scenes") or {}).values()) + shots + [f.get("_scene"), f.get("scene_photo"), f.get("lifestyle_photo")]
         for aid in ids:
-            if aid and aid not in seen and (review.get(aid) or {}).get("verdict") != "fail":   # never offer a failed picture
-                try:
-                    a = assets.get(aid)
-                except Exception:  # noqa: BLE001
-                    continue
-                seen.add(aid)
-                out.append({"asset": aid, "url": a["url"], "run": r["id"], "box": review.marked_box(aid)})
+            add(aid, r["id"], src, f.get("product_photo"), f.get("product_card"), f.get("product_name"))
+    for j in store.list_jobs(80):
+        p = j.get("params") or {}
+        res = (j.get("inputs") or {}).get("result_asset") or {}
+        if j["task_type"] != "image_gen" or j["status"] != "succeeded" or j["id"] in in_runs or res.get("id") in in_runs:
+            continue                                            # a template's pictures are offered through its run
+        refs = [r.get("asset") for r in p.get("user_refs") or [] if not r.get("person")]
+        add(res.get("id"), None, "New images", product if product in refs else (refs[0] if refs else None), None, None)
+    order = {"same": 0, "unknown": 1, "other": 2}
+    out.sort(key=lambda x: order[x["match"]])                   # stable: newest first within each group
     return out[:limit]
 
 

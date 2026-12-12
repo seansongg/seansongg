@@ -6,7 +6,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from .. import assets, reframe, finishing, store, worker
+from .. import assets, library, reframe, finishing, store, worker
 from .. import review as picreview
 from ..config import OUTPUTS
 from ..providers import PROVIDERS, pick
@@ -56,8 +56,9 @@ class SequenceReq(BaseModel):
 
 
 @api.get("/api/jobs")
-def jobs(limit: int = 50, before: str | None = None):
-    return store.list_jobs(max(1, min(200, limit)), before)
+def jobs(limit: int = 50, before: str | None = None, q: str | None = None):
+    """Newest first, each with a title a person can read (product · template · shot), not the model prompt."""
+    return library.titled(store.list_jobs(max(1, min(200, limit)), before, q))
 
 
 @api.get("/api/projects")

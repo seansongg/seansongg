@@ -255,7 +255,7 @@ RECIPES = {
         "sections": [
             {"id": "product", "title": "Product", "hint": "The real photo and card keep the product right in every still.",
              "fields": ["product_photo", "product_name", "product_card"]},
-            {"id": "shots", "title": "Shots", "hint": "Camera moves: " + ", ".join(CAMERA) + ".",
+            {"id": "shots", "title": "Shots", "hint": "Camera moves: " + ", ".join(CAMERA) + ". Korean and common names work too (줌인, dolly in), and \"fast\" makes a move quicker.",
              "fields": ["direction", "shots", "ratio", "shot_seconds"]},
             {"id": "look", "title": "Look and people", "fields": ["people", "look"]},
         ],
