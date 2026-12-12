@@ -4071,3 +4071,38 @@ def test_roles_guard_brand_rules_the_ai_label_and_lessons_and_every_change_is_re
     finally:
         client.put("/api/brand", json={"disclosure_text": "AI-generated"}, headers=boss)
         client.put("/api/budget", json={"monthly_usd": 0}, headers=boss)
+
+
+def test_approval_comes_only_from_sign_off_and_pictures_can_be_sent_as_a_contact_sheet(client, photos):
+    """An "Approved" switch anyone could click was what delivered files carried, along with the full engineered
+    prompt, and single pictures could not be sent for sign-off at all (2026-12-12). A person shortlists or rejects;
+    approval comes from Sign-off; pictures go through it as one contact sheet; files carry the real sign-off."""
+    import time
+    from app import finishing, store
+    r = client.post("/api/images", json={"prompt": "A walnut shelf with a lamp", "count": 2, "provider": "mock"})
+    assert r.status_code == 200, r.text
+    gid = r.json()["group_id"]
+    ids = [j["id"] for j in store.list_jobs(50) if j.get("group_id") == gid]
+    end = time.time() + 60
+    while time.time() < end and any(store.get_job(i)["status"] in ("queued", "running") for i in ids):
+        time.sleep(0.3)
+    bad = client.patch(f"/api/jobs/{ids[0]}/review", json={"review_status": "approved"})
+    assert bad.status_code == 400 and "Sign-off" in bad.json()["detail"]
+    assert client.patch(f"/api/jobs/{ids[1]}/review", json={"review_status": "rejected", "starred": True}).status_code == 200
+    prov = finishing.provenance(store.get_job(ids[0]), {})
+    assert "prompt" not in prov and "review_status" not in prov and prov["sign_off"]["approved"] is False
+    sent = client.post("/api/review-set", json={"jobs": ids, "title": "Shelf pictures"})
+    assert sent.status_code == 200, sent.text
+    rid = sent.json()["run"]
+    assert [o["slot"] for o in sent.json()["outputs"]] == ["pic1", "pic2"]
+    jobs = {j["id"]: j for j in client.get("/api/jobs").json()}
+    assert jobs[ids[0]]["run"] == rid and jobs[ids[0]]["signoff"]["stage"] == "draft"
+    tok = client.get(f"/api/runs/{rid}/approval").json()["approval"]["token"]
+    step = lambda a, role: client.post(f"/api/runs/{rid}/approval", json={"action": a, "who": "Kim", "role": role})
+    step("submit", "maker"); step("ad_approve", "ad")
+    assert client.post(f"/api/review/{tok}", json={"action": "client_approve", "who": "Client Park"}).status_code == 200
+    client.cookies.clear()
+    assert {j["id"]: j for j in client.get("/api/jobs").json()}[ids[0]]["signoff"]["stage"] == "approved"
+    prov = finishing.provenance(store.get_job(ids[0]), {})
+    assert prov["sign_off"]["approved"] is True and prov["sign_off"]["by"] == "Client Park"
+    assert client.post("/api/review-set", json={"jobs": ["job_nope"]}).status_code == 400

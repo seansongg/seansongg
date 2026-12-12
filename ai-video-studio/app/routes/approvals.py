@@ -231,6 +231,40 @@ class ReviewReq(BaseModel):
     title: str = Field("", max_length=80)
 
 
+class ReviewSetReq(BaseModel):
+    jobs: list[str] = Field(min_length=1, max_length=24)
+    title: str = Field("", max_length=80)
+
+
+@api.post("/api/review-set")
+def send_pictures_for_review(req: ReviewSetReq, request: Request):
+    """Pictures from the library through sign-off as one contact sheet (maker, art director, client, with pins).
+    Single pictures could not be sent for sign-off at all (2026-12-12)."""
+    outs = []
+    for n, jid in enumerate(dict.fromkeys(req.jobs), 1):
+        j = store.get_job(jid)
+        res = ((j or {}).get("inputs") or {}).get("result_asset") or {}
+        if not j or j["status"] != "succeeded" or not res.get("id"):
+            raise HTTPException(400, "Only finished pictures can be sent for sign-off.")
+        try:
+            a = assets.get(res["id"])
+        except HTTPException:
+            raise HTTPException(400, "A picture's file is missing.") from None
+        if a["kind"] != "image":
+            raise HTTPException(400, "Only pictures go in a contact sheet; send a video on its own.")
+        outs.append({"slot": f"pic{n}", "label": f"Picture {n}", "url": a["url"], "asset": a["id"], "job": jid})
+    first = store.get_job(req.jobs[0])
+    title = req.title.strip() or ((first.get("params") or {}).get("user_prompt") or "Pictures")[:80]
+    now_ = store.now()
+    run = {"id": "run_" + uuid.uuid4().hex[:10], "created_at": now_, "updated_at": now_, "recipe": "review",
+           "status": "done", "fields": {"product_name": title, "_review_of": "pictures"}, "steps": [], "outputs": outs,
+           "error": None, "project_code": first.get("project_code")}
+    recipes._save(run)
+    approvals.ensure(run["id"])
+    audit.log("sign-off", f"{len(outs)} picture(s) sent for sign-off as {run['id']}", audit.who_of(request), run=run["id"])
+    return _approval_payload(run, request=request)
+
+
 @api.post("/api/jobs/{jid}/review")
 def send_video_for_review(jid: str, req: ReviewReq, request: Request):
     """Put a finished video through sign-off. A newer cut of the same timeline edit becomes the next version of its

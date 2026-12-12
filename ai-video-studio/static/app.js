@@ -1956,7 +1956,8 @@ $('fSearch').addEventListener('input', () => {
 });
 function filtered() {
   const p = $('fProject').value, st = $('fStatus').value, k = $('fKind').value, star = $('fStar').checked;
-  return searched(allJobs()).filter(j => (!p || (j.project_code || '') === p) && (!st || (j.review_status || 'draft') === st)
+  const stOk = j => !st || (st === 'rejected' ? j.review_status === 'rejected' : st === 'signed' ? j.signoff?.stage === 'approved' : !!j.signoff && j.signoff.stage !== 'approved');
+  return searched(allJobs()).filter(j => (!p || (j.project_code || '') === p) && stOk(j)
     && (!k || (k === 'gen' ? ['text_to_video', 'image_to_video'].includes(j.task_type) : k === 'img' ? ['image_gen', 'image_upscale'].includes(j.task_type) : k === 'aud' ? isAud(j) : j.task_type === k)) && (!star || j.starred));
 }
 let libKey = '';
@@ -1973,7 +1974,7 @@ async function refresh() {
   const groups = {}; for (const j of S.jobs) if (j.group_id) groups[j.group_id] = (groups[j.group_id] || 0) + 1;
   // the newest few, the rest on request: all 126 at once made the page 120 phone screens long (2026-12-09)
   const all = filtered(), list = S.libAll ? all : all.slice(0, LIB_SHOWN);
-  const key = JSON.stringify([S.libQ, S.libAll, all.length, S.older.length, S.olderDone, list.map(j => [j.id, j.status, Math.round((j.progress || 0) * 20), j.review_status, j.starred, j.id === S.sel])]);
+  const key = JSON.stringify([S.libQ, S.libAll, all.length, S.older.length, S.olderDone, list.map(j => [j.id, j.status, Math.round((j.progress || 0) * 20), j.review_status, j.signoff?.stage, j.starred, j.id === S.sel])]);
   if (key !== libKey) {   // rebuild only when something changed, so hover-play isn't interrupted
     libKey = key;
     $('jobs').innerHTML = list.length ? list.map(j => {
@@ -1984,7 +1985,9 @@ async function refresh() {
         : (j.inputs.character_url ? `<img src="${esc(j.inputs.character_url)}" alt="">` : `<span class="ph">${label(j.status)}</span>`);
       const pct = j.status === 'running' ? `<i class="prog" style="width:${Math.round((j.progress || 0) * 100)}%"></i>` : '';
       const take = j.group_id ? `<span class="badge">Take ${j.take}/${groups[j.group_id]}</span>` : '';
-      const rv = j.review_status && j.review_status !== 'draft' ? `<span class="badge rv-${esc(j.review_status)}">${REVIEW[j.review_status]}</span>` : '';
+      // only the real sign-off says approved; a person's own call is shortlist (star) or reject
+      const rv = j.signoff ? `<span class="badge rv-${j.signoff.stage === 'approved' ? 'approved' : 'review'}">${esc(j.signoff.label)}</span>`
+        : j.review_status === 'rejected' ? `<span class="badge rv-rejected">${esc('Rejected')}</span>` : '';
       const kind = j.inputs.test ? '3 s test' : (KIND[j.task_type] || j.task_type);
       // a title a person reads (product · template · shot); the full prompt stays in the tooltip and the monitor
       const full = j.params.prompt || j.params.instruction || kind, title = j.title || full;
@@ -2071,14 +2074,19 @@ function showMonitor() {
   renderMotion(j);
   // review + actions
   $('review').hidden = j.status !== 'succeeded';
-  for (const b of $('reviewSeg').children) b.setAttribute('aria-checked', b.dataset.v === (j.review_status || 'draft'));
+  $('rejectBtn').setAttribute('aria-pressed', j.review_status === 'rejected');
+  $('rejectBtn').textContent = j.review_status === 'rejected' ? 'Rejected · undo' : 'Reject';
   $('starBtn').setAttribute('aria-pressed', !!j.starred);
+  $('signChip').hidden = !j.signoff; $('signChip').dataset.run = j.run || '';
+  if (j.signoff) $('signChip').textContent = j.signoff.stage === 'approved' ? `Sign-off: approved${j.signoff.by ? ' · ' + j.signoff.by : ''}` : `Sign-off: ${j.signoff.label}`;
+  const pic = j.status === 'succeeded' && j.inputs.result_asset && isImg(j), vid = j.status === 'succeeded' && isVideo(j);
+  $('sendSign').hidden = !!j.signoff || !(pic || vid);
   $('noteInput').value = j.note || '';
   $('actions').hidden = !isVideo(j);
   const imgDone = j.status === 'succeeded' && (img || j.task_type === 'image_upscale' || j.task_type === 'photo_edit') && j.inputs.result_asset;
   $('imgActions').hidden = !imgDone; imgActionErr('');
   $('imgVary').hidden = !img; $('imgUpscale').hidden = j.task_type === 'image_upscale';
-  $('imgReuse').hidden = !(j.task_type === 'image_gen' && j.params.user_prompt && !j.run);
+  $('imgReuse').hidden = !(j.task_type === 'image_gen' && j.params.user_prompt && (!j.run || j.recipe === 'review'));
   if (imgDone) priceImgActions(j);
   if (imgDone) $('imgDl').href = outUrl(j);
   // the other images made in the same set, to compare side by side
@@ -2105,7 +2113,24 @@ async function saveReview(data) {
   try { Object.assign(j, await api(`/api/jobs/${j.id}/review`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) })); } catch { return; }
   S.shown = ''; libKey = ''; showMonitor(); refresh();
 }
-$('reviewSeg').addEventListener('click', e => { const b = e.target.closest('button[data-v]'); if (b) saveReview({ review_status: b.dataset.v }); });
+$('rejectBtn').onclick = () => saveReview({ review_status: $('rejectBtn').getAttribute('aria-pressed') === 'true' ? 'draft' : 'rejected' });
+$('signChip').onclick = () => { if ($('signChip').dataset.run) openApproval($('signChip').dataset.run); };
+// a clip goes on its own; a picture goes with the other takes of its generation, as one contact sheet
+$('sendSign').onclick = async () => {
+  const j = allJobs().find(x => x.id === S.sel); if (!j) return;
+  $('sendSign').disabled = true;
+  try {
+    let r;
+    if (isVideo(j)) r = await post(`/api/jobs/${encodeURIComponent(j.id)}/review`, { title: j.title || '' });
+    else {
+      const group = j.group_id ? allJobs().filter(x => x.group_id === j.group_id && x.status === 'succeeded' && x.inputs.result_asset && x.review_status !== 'rejected') : [j];
+      if (!confirm(tr(`Send ${group.length} picture(s) for sign-off as one contact sheet?`))) { $('sendSign').disabled = false; return; }
+      r = await post('/api/review-set', { jobs: group.map(x => x.id), title: (j.title || '').slice(0, 80) });
+    }
+    S.shown = ''; libKey = ''; await refresh(); refreshRuns(); await openApproval(r.run);
+  } catch (x) { imgActionErr(x.message); }
+  $('sendSign').disabled = false;
+};
 $('starBtn').onclick = () => saveReview({ starred: $('starBtn').getAttribute('aria-pressed') !== 'true' });
 $('noteInput').addEventListener('change', () => saveReview({ note: $('noteInput').value }));
 

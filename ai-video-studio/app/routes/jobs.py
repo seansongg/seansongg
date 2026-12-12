@@ -148,11 +148,18 @@ async def cancel(jid: str):
 
 
 # ---------- review ----------
+SIGN_OFF_ONLY = ("Approval goes through Sign-off (maker, art director, client): use Send for sign-off. "
+                 "Here you can shortlist a picture or reject it.")
+
+
 @api.patch("/api/jobs/{jid}/review")
 def review(jid: str, req: ReviewReq):
     if not store.get_job(jid):
         raise HTTPException(404, "No such job.")
     upd = req.model_dump(exclude_none=True)
+    # an "Approved" anyone could click was what delivered files carried, beside the real sign-off (2026-12-12)
+    if upd.get("review_status") in ("review", "approved"):
+        raise HTTPException(400, SIGN_OFF_ONLY)
     if "starred" in upd:
         upd["starred"] = int(upd["starred"])
     store.update_job(jid, **upd)

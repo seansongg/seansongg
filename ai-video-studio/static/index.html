@@ -406,10 +406,10 @@
     </section>
 
     <div class="review" id="review" hidden>
-      <div class="seg" id="reviewSeg" role="radiogroup" aria-label="Review status">
-        <button type="button" data-v="draft">Draft</button><button type="button" data-v="review">In review</button><button type="button" data-v="approved">Approved</button><button type="button" data-v="rejected">Rejected</button>
-      </div>
-      <button type="button" class="star" id="starBtn" aria-pressed="false" title="Star">★</button>
+      <button type="button" class="star" id="starBtn" aria-pressed="false" title="Shortlist">★ <span>Shortlist</span></button>
+      <button type="button" class="btn ghost" id="rejectBtn" aria-pressed="false">Reject</button>
+      <button type="button" class="ap-chip" id="signChip" hidden></button>
+      <button type="button" class="btn ghost" id="sendSign" hidden>Send for sign-off</button>
       <input id="noteInput" placeholder="Note for the team (saved automatically)" maxlength="2000">
     </div>
 
@@ -537,7 +537,7 @@
     <div class="filters">
       <input type="search" id="fSearch" class="lib-search" placeholder="Search: product, words, project" aria-label="Search the library" autocomplete="off">
       <select id="fProject" aria-label="Project"><option value="">All projects</option></select>
-      <select id="fStatus" aria-label="Review status"><option value="">Any status</option><option value="draft">Draft</option><option value="review">In review</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select>
+      <select id="fStatus" aria-label="Status"><option value="">Any status</option><option value="signed">Approved in sign-off</option><option value="insign">In sign-off</option><option value="rejected">Rejected</option></select>
       <select id="fKind" aria-label="Type"><option value="">All types</option><option value="performance">Dance</option><option value="img">Images</option><option value="gen">Text / image to video</option><option value="video_edit">Video edit</option><option value="sequence">Edits</option><option value="aud">Audio</option><option value="photo_edit">Photo clean-ups</option></select>
       <label class="switch"><input type="checkbox" id="fStar"><span>Starred only</span></label>
     </div>

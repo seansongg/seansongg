@@ -105,11 +105,21 @@ def provenance(job: dict, brand: dict) -> dict:
         "task": job["task_type"],
         "vendor_route": job["provider"],
         "model": job.get("model"),
-        "prompt": p.get("prompt") or p.get("instruction"),
+        # no engineered prompt in a file that goes to the client, and the approval is the real sign-off, never a
+        # switch anyone could set (both shipped in delivered files, 2026-12-12)
         "project_code": job.get("project_code"),
-        "review_status": job.get("review_status"),
+        "sign_off": _sign_off(job),
         "note": "Generated with AI models. Check rights in any reference media before publishing.",
     }
+
+
+def _sign_off(job: dict) -> dict:
+    from . import library
+    hit = library.run_of(job)
+    so = library.signoff_of(hit["run"] if hit else None)
+    if not so or so["stage"] != "approved":
+        return {"approved": False, "stage": (so or {}).get("label") or "Not sent for sign-off"}
+    return {"approved": True, "by": so["by"], "at": datetime.fromtimestamp(so["t"], timezone.utc).isoformat(timespec="seconds") if so.get("t") else None}
 
 
 def deliver(src: Path, job: dict, brand: dict, formats: list[str], fit: str, label: bool,

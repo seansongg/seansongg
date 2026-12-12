@@ -180,7 +180,7 @@ dialog.wide{max-width:min(860px,94vw);width:100%}
 .seg button[aria-checked=true]{background:var(--brand);color:#fff}
 .seg button[data-v=approved][aria-checked=true]{background:#0b7a47}
 .seg button[data-v=rejected][aria-checked=true]{background:#c4113f}
-.star{font-size:20px;line-height:1;width:40px;height:38px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--muted);cursor:pointer}
+.star{font-size:15px;line-height:1;min-width:40px;padding:0 10px;height:38px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--muted);cursor:pointer}
 .star[aria-pressed=true]{color:#e8a400;border-color:#e8a400}
 .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 a.btn{text-decoration:none;display:inline-block}
@@ -1032,3 +1032,7 @@ html:lang(ko) body{word-break:keep-all;overflow-wrap:anywhere}
 .lb-marks{position:relative;height:16px;margin-top:-2px;background:color-mix(in srgb,currentColor 10%,transparent);border-radius:4px}
 .lb-mark{position:absolute;top:1px;width:12px;height:14px;margin-left:-6px;border:0;border-radius:3px;background:#d9a43a;cursor:pointer}
 .lb-mark.warn{background:#e0533d}
+
+/* a person's own call (shortlist, reject) beside the read-only sign-off */
+#rejectBtn[aria-pressed=true]{color:#c0392b;border-color:#c0392b}
+#signChip{cursor:pointer;border:1px solid var(--line);background:none;color:inherit;font:inherit;padding:6px 10px;border-radius:999px}

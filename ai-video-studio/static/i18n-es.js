@@ -219,6 +219,16 @@
   'With sign-in off, anyone who can open the studio can change the brand rules, the AI label and the budgets. Fine for a demo on one computer.': 'Sin inicio de sesión, cualquiera que abra el estudio puede cambiar las reglas de marca, la etiqueta de IA y los presupuestos. Vale para una demo en un solo equipo.',
   'Ready for a demo on this computer. For a team, turn sign-in on.': 'Listo para una demo en este equipo. Para un equipo, activa el inicio de sesión.',
   'The AI label can be changed but not left empty: Korea\'s AI Basic Act expects it on realistic AI pictures.': 'La etiqueta de IA se puede cambiar pero no dejar vacía: la Ley básica de IA de Corea la exige en imágenes realistas de IA.',
+  'Shortlist': 'Preselección',
+  'Reject': 'Descartar',
+  'Rejected · undo': 'Descartada · deshacer',
+  'Send for sign-off': 'Enviar a aprobación',
+  'Approved in sign-off': 'Aprobado en la aprobación',
+  'In sign-off': 'En aprobación',
+  'Approval goes through Sign-off (maker, art director, client): use Send for sign-off. Here you can shortlist a picture or reject it.': 'La aprobación pasa por el flujo de aprobación (creador, director de arte, cliente): usa Enviar a aprobación. Aquí puedes preseleccionar o descartar.',
+  'Only finished pictures can be sent for sign-off.': 'Solo se pueden enviar imágenes terminadas.',
+  'Only pictures go in a contact sheet; send a video on its own.': 'En una hoja de contactos solo van imágenes; envía el vídeo por separado.',
+  'Sign-off': 'Aprobación',
   '+7 if it fails the check': '+7 si no pasa la revisión',
   'When a new scene picture fails that check, make it once more (one more picture: about 7 credits)': 'Si una imagen de escena nueva no pasa la revisión, crearla una vez más (una imagen más: unos 7 créditos)',
   'Three steps from a product photo to a client sign-off. Nothing costs money until you press a button that shows a price.': 'Tres pasos de una foto de producto a la aprobación del cliente. Nada cuesta dinero hasta que pulsas un botón que muestra un precio.',
@@ -1699,6 +1709,10 @@
   const why = { 'lively voice': 'voz con energía', 'a lot said': 'mucho texto', 'a question or exclamation': 'una pregunta o exclamación', 'the strongest stretch left': 'el mejor tramo restante' };
   const kinds = { 'Shorts, TikTok, Reels 9:16': 'Shorts, TikTok, Reels 9:16', 'Instagram feed 4:5': 'feed de Instagram 4:5', 'Reels cover': 'portada de Reels' };
   const PATTERNS = [
+    [/^Send (\d+) picture\(s\) for sign-off as one contact sheet\?$/, (m, a) => `¿Enviar ${a} imagen(es) a aprobación en una hoja de contactos?`],
+    [/^Sign-off: approved(?: · (.+))?$/, (m, a) => `Aprobado${a ? ' · ' + a : ''}`],
+    [/^Sign-off: (.+)$/, (m, a) => `Aprobación: ${ES[a] || a}`],
+    [/^Picture (\d+)$/, (m, a) => `Imagen ${a}`],
     [/^Use the suggested clips \((\d+)\)$/, (m, a) => `Usar los clips sugeridos (${a})`],
     [/^Pick a clip for shot ([\d, ]+)$/, (m, a) => `Elige un clip para el plano ${a}`],
     [/^Use the suggested clip for shot ([\d, ]+)\? Each is the one clean take of its shot\.$/, (m, a) => `¿Usar el clip sugerido para el plano ${a}? Cada uno es la única toma limpia de su plano.`],

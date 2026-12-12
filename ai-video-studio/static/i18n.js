@@ -991,6 +991,15 @@
     'With sign-in off, anyone who can open the studio can change the brand rules, the AI label and the budgets. Fine for a demo on one computer.': '로그인이 꺼져 있으면 스튜디오를 열 수 있는 누구나 브랜드 규칙, AI 표시, 예산을 바꿀 수 있어요. 컴퓨터 한 대에서 하는 데모라면 괜찮아요.',
     'Ready for a demo on this computer. For a team, turn sign-in on.': '이 컴퓨터에서 데모할 준비가 됐어요. 팀이 쓰려면 로그인을 켜세요.',
     'The AI label can be changed but not left empty: Korea\'s AI Basic Act expects it on realistic AI pictures.': 'AI 표시는 바꿀 수 있지만 비워 둘 수는 없어요. 한국 AI 기본법은 사실적인 AI 그림에 표시를 요구해요.',
+    'Shortlist': '후보',
+    'Reject': '탈락',
+    'Rejected · undo': '탈락됨 · 취소',
+    'Send for sign-off': '승인 요청 보내기',
+    'Approved in sign-off': '승인 완료',
+    'In sign-off': '승인 진행 중',
+    'Approval goes through Sign-off (maker, art director, client): use Send for sign-off. Here you can shortlist a picture or reject it.': '승인은 승인 흐름(제작자 → 아트 디렉터 → 클라이언트)으로만 해요. \'승인 요청 보내기\'를 쓰세요. 여기서는 후보로 표시하거나 탈락시킬 수 있어요.',
+    'Only finished pictures can be sent for sign-off.': '완성된 그림만 승인 요청을 보낼 수 있어요.',
+    'Only pictures go in a contact sheet; send a video on its own.': '한 장에 모아 보내는 건 그림만 돼요. 영상은 따로 보내세요.',
     '+7 if it fails the check': '검수에서 떨어지면 +7',
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',
@@ -1006,6 +1015,10 @@
     return x;
   }).join('; ');
   const PATTERNS = [
+    [/^Send (\d+) picture\(s\) for sign-off as one contact sheet\?$/, (m, a) => `그림 ${a}장을 한 장에 모아 승인 요청을 보낼까요?`],
+    [/^Sign-off: approved(?: · (.+))?$/, (m, a) => `승인 완료${a ? ' · ' + a : ''}`],
+    [/^Sign-off: (.+)$/, (m, a) => `승인: ${KO[a] || a}`],
+    [/^Picture (\d+)$/, (m, a) => `그림 ${a}`],
     [/^Use the suggested clips \((\d+)\)$/, (m, a) => `추천 클립 쓰기 (${a})`],
     [/^Pick a clip for shot ([\d, ]+)$/, (m, a) => `${a}번 샷의 클립을 고르세요`],
     [/^Use the suggested clip for shot ([\d, ]+)\? Each is the one clean take of its shot\.$/, (m, a) => `${a}번 샷에 추천 클립을 쓸까요? 각 샷에서 문제없이 나온 유일한 클립이에요.`],

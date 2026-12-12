@@ -11,7 +11,7 @@ from . import store
 _lock = threading.Lock()
 _cache: dict = {"key": None, "index": {}}
 
-SOURCES = {"amazon_listing": "Listing", "amazon_aplus": "A+ page", "social_ads": "Social ad", "ad_batch": "Ad batch",
+SOURCES = {"review": "Sign-off", "amazon_listing": "Listing", "amazon_aplus": "A+ page", "social_ads": "Social ad", "ad_batch": "Ad batch",
            "storyboard_film": "Storyboard", "product_launch": "Product launch", "social_3cut": "Social 3-cut",
            "localise_talk": "Talking video", "youtube_edit": "YouTube edit", "presenter": "Presenter", "dance": "Dance"}
 
@@ -35,7 +35,7 @@ def _index() -> dict:
         key = tuple(c.execute("select count(*), max(updated_at) from runs").fetchone())
         if key == _cache["key"]:
             return _cache["index"]
-        rows = c.execute("select id, recipe, fields from runs order by created_at desc limit 80").fetchall()
+        rows = c.execute("select id, recipe, fields, outputs from runs order by created_at desc limit 80").fetchall()
     idx: dict = {}
     for r in rows:
         try:
@@ -57,6 +57,11 @@ def _index() -> dict:
             for v in sh.get("videos") or []:
                 if isinstance(v, dict) and v.get("job"):
                     idx.setdefault(v["job"], info(f"Shot {i + 1} clip"))
+        if r["recipe"] == "review":
+            for o in json.loads(r["outputs"] or "[]") if "outputs" in r.keys() else []:
+                for k in ("job", "asset"):
+                    if o.get(k):
+                        idx.setdefault(o[k], info(o.get("label") or "Sign-off"))
         for x in f.get("_ad_scenes") or []:
             for k in ("asset", "job"):
                 if x.get(k):
@@ -66,15 +71,38 @@ def _index() -> dict:
     return idx
 
 
-def titled(jobs: list[dict]) -> list[dict]:
-    """Each job with a "title" (and "run"/"recipe" when a template made it)."""
+def run_of(job: dict) -> dict | None:
+    """The run a job's result belongs to, if a template or a sign-off made it."""
     idx = _index()
+    return idx.get(job["id"]) or idx.get(((job.get("inputs") or {}).get("result_asset") or {}).get("id") or "")
+
+
+def signoff_of(rid: str | None, records: dict | None = None) -> dict | None:
+    """Where the run stands in sign-off, read-only: the stage and, once approved, who and when."""
+    from . import approvals
+    if not rid:
+        return None
+    a = (records if records is not None else approvals.records()).get(rid)
+    if not a:
+        return None
+    ap = a.get("approved") or {}
+    return {"stage": a.get("stage"), "label": approvals.LABELS.get(a.get("stage"), ""), "by": ap.get("by"), "t": ap.get("t")}
+
+
+def titled(jobs: list[dict]) -> list[dict]:
+    """Each job with a "title" (and "run"/"recipe" when a template made it, and its sign-off when it has one)."""
+    from . import approvals
+    idx = _index()
+    recs = approvals.records()
     for j in jobs:
         p, inp = j.get("params") or {}, j.get("inputs") or {}
         hit = idx.get(j["id"]) or idx.get((inp.get("result_asset") or {}).get("id") or "")
         if hit:
             j["title"] = " · ".join(x for x in (hit["product"], SOURCES.get(hit["recipe"], hit["recipe"]), hit["label"]) if x)
             j["run"], j["recipe"] = hit["run"], hit["recipe"]
+            so = signoff_of(hit["run"], recs)
+            if so:
+                j["signoff"] = so
         else:
             words = (p.get("user_prompt") or p.get("prompt") or p.get("instruction") or p.get("text") or "").strip()
             j["title"] = re.sub(r"\s+", " ", words)[:120]
