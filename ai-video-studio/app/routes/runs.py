@@ -424,12 +424,29 @@ def run_zip(rid: str):
         ap = approvals.view(run)
         z.writestr("sign-off.txt", approvals.record_text(run, ap))
     buf.seek(0)
-    name = (run.get("project_code") or "listing").replace(" ", "_")
-    if ap["stage"] != "approved":
-        name = "DRAFT_" + name
+    name, plain = zip_name(run, ap["stage"] == "approved")
     # a project code in Korean broke the download (the header takes Latin-1 only): ASCII name plus the real one
     from urllib.parse import quote
-    plain = re.sub(r"[^A-Za-z0-9._-]", "_", name) or "listing"
     return StreamingResponse(buf, media_type="application/zip",
-                             headers={"Content-Disposition": f'attachment; filename="{plain}_{rid}.zip"; '
-                                                             f"filename*=UTF-8''{quote(name)}_{rid}.zip"})
+                             headers={"Content-Disposition": f'attachment; filename="{plain}.zip"; '
+                                                             f"filename*=UTF-8''{quote(name)}.zip"})
+
+
+ZIP_KIND = {"amazon_listing": "listing", "amazon_aplus": "aplus", "social_ads": "social-ads", "ad_batch": "ad-batch",
+            "storyboard_film": "storyboard"}
+
+
+def zip_name(run: dict, approved: bool) -> tuple[str, str]:
+    """'<project>_<product>_<template>_<end of the run id>', DRAFT_ first until the client approves: every download was
+    'listing_run_ab12cd.zip', so a folder of them could not be told apart (2026-12-12). Returns the real name and
+    an ASCII one for old browsers (the product's English name when it is written in Korean)."""
+    f = run.get("fields") or {}
+    product = re.sub(r"^(a|an|the)\s+", "", (f.get("product_name") or "").strip(), flags=re.I)
+    kind = ZIP_KIND.get(run.get("recipe"), (run.get("recipe") or "set").replace("_", "-"))
+    tidy = lambda x: re.sub(r"[\s_/\\:*?\"<>|]+", "-", x).strip("-.")[:40]
+    parts = [tidy(run.get("project_code") or ""), tidy(product), kind, (run.get("id") or "")[-4:]]
+    name = ("" if approved else "DRAFT_") + "_".join(x for x in parts if x)
+    english = products.english_name(product) if re.search(r"[^\x00-\x7f]", product) else product
+    ascii_parts = [re.sub(r"[^A-Za-z0-9.-]", "-", tidy(x)).strip("-") for x in (run.get("project_code") or "", english)]
+    plain = ("" if approved else "DRAFT_") + "_".join(x for x in ascii_parts + [kind, parts[-1]] if x)
+    return name, plain

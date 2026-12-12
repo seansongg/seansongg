@@ -273,11 +273,20 @@ def fingerprint(run: dict) -> str:
 
 
 def comment(run: dict, who: str, role: str, text: str, slot: str | None = None, at: float | None = None,
-            pin: dict | None = None) -> dict:
-    """at: the second in a video the comment is about; pin: where on a picture (x, y as shares of its size)."""
+            pin: dict | None = None, reply_to: str | None = None, to_client: bool = False) -> dict:
+    """at: the second in a video the comment is about; pin: where on a picture (x, y as shares of its size).
+    reply_to: the comment this answers (it takes that comment's picture); to_client: a staff reply the client sees on
+    their page (the agency could not answer a client's comment where the client reads it, 2026-12-12)."""
     who, text = (who or "").strip()[:60], (text or "").strip()[:500]
     if not who or not text:
         raise ValueError("Give your name and a comment.")
+    if to_client and role == "client":
+        to_client = False
+    if reply_to:
+        parent = next((c for c in get(run["id"])["comments"] if c["id"] == reply_to), None)
+        if not parent:
+            raise ValueError("That comment is gone.")
+        slot, at, pin = parent.get("slot"), None, None
     if slot and slot not in deliverables(run):
         raise ValueError("No such picture.")
     if (at is not None or pin) and not slot:
@@ -293,9 +302,13 @@ def comment(run: dict, who: str, role: str, text: str, slot: str | None = None, 
             raise ValueError("This isn't waiting for your review right now.")
         if len(a["comments"]) >= MAX_COMMENTS:
             raise ValueError("This review has too many comments; resolve some or start a new version.")
-        a["comments"].append({"id": secrets.token_hex(4), "t": time.time(), "who": who, "role": role, "slot": slot,
-                              "text": text, "resolved": False, "at": at, "pin": pin,
-                              "asset": deliverables(run).get(slot) if slot else None})
+        c = {"id": secrets.token_hex(4), "t": time.time(), "who": who, "role": role, "slot": slot,
+             "text": text, "resolved": False, "at": at, "pin": pin, "asset": deliverables(run).get(slot) if slot else None}
+        if reply_to:
+            c["reply_to"] = reply_to
+        if to_client:
+            c["to_client"] = True
+        a["comments"].append(c)
         d[run["id"]] = a
         _save(d)
     return view(run)
@@ -359,14 +372,29 @@ def run_for_token(token: str) -> str | None:
     return None
 
 
-def client_view(v: dict) -> dict:
-    """What a client sees: the stage and their own comments. Staff notes, the history and people's names used to go
-    to anyone holding the link (2026-12-11)."""
-    comments = [c for c in v["comments"] if c.get("role") == "client"]
-    return {"stage": v["stage"], "label": v["label"], "changed_since_approval": v["changed_since_approval"],
+CLIENT_LABELS = {"client_review": "Waiting for your review", "approved": "Approved", "revising": "With the agency: revising",
+                 "preparing": "Being prepared by the agency"}
+
+
+def client_view(v: dict, history: list | None = None) -> dict:
+    """What a client sees: the stage in their words, their own comments and the agency's replies to them. Staff notes,
+    the history and people's names used to go to anyone holding the link (2026-12-11); internal stage names ("Art
+    director review") did too, and nothing said which round this was or what the client had decided (2026-12-12)."""
+    comments = [dict(c, who="Agency") if c.get("role") != "client" else c for c in v["comments"]
+                if c.get("role") == "client" or c.get("to_client")]
+    hist = history or []
+    rounds = sum(1 for e in hist if e.get("action") == "ad_approve")
+    mine = [e for e in hist if e.get("role") == "client" or e.get("action") == "client_recorded"]
+    last = mine[-1] if mine else None
+    stage = v["stage"]
+    key = stage if stage in ("client_review", "approved") else ("revising" if rounds else "preparing")
+    return {"stage": stage, "label": CLIENT_LABELS[key], "changed_since_approval": v["changed_since_approval"],
             "before": v["before"], "versions": v["versions"], "comments": comments, "history": [], "people": {},
             "approved": {"t": v["approved"]["t"], "by": v["approved"]["by"]} if v.get("approved") else None,   # the client's own name
-            "open_comments": sum(1 for c in comments if not c.get("resolved"))}
+            "open_comments": sum(1 for c in comments if not c.get("resolved") and c.get("role") == "client"),
+            "round": max(rounds, 1),
+            "decision": {"action": "approved" if last["action"] in ("client_approve", "client_recorded") else "changes",
+                         "t": last["t"]} if last and last["action"] != "reopen" else None}
 
 
 def ensure(rid: str) -> dict:

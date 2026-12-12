@@ -3855,3 +3855,73 @@ def test_library_titles_say_product_template_and_shot_and_search_finds_old_work(
     assert not client.get("/api/jobs", params={"q": "walnut 머그"}).json()          # every word must match
     assert all(j["project_code"] == "LIB-T" for j in client.get("/api/jobs", params={"q": "lib-t"}).json())
     assert client.get("/api/jobs", params={"q": "100%"}).json() == []               # % is a letter, not a wildcard
+
+
+def test_connection_and_form_errors_and_new_lines_read_in_korean():
+    """A stopped server showed the browser's own "Failed to fetch", and a form check showed pydantic's "String should
+    have at least 3 characters", in English on the Korean page (2026-12-12). Both are said in plain words the page
+    translates; the other lines added today (library titles, Quality notes, camera errors) have Korean too."""
+    import json, pathlib, re, shutil, subprocess
+    if not shutil.which("node"):
+        import pytest; pytest.skip("node not installed")
+    js = (pathlib.Path(__file__).resolve().parents[1] / "static" / "app.js").read_text()
+    fn = js[js.index("const OFFLINE"):js.index("const post = ")]
+    script = fn + """
+globalThis.fetch = async () => { throw new TypeError('Failed to fetch'); };
+(async () => { const out = [];
+  try { await api('/x'); } catch (e) { out.push(e.message); }
+  globalThis.fetch = async () => ({ ok: false, status: 422, json: async () => ({ detail: [{ msg: 'String should have at least 3 characters', loc: ['body', 'prompt'] }] }) });
+  try { await api('/x'); } catch (e) { out.push(e.message); }
+  globalThis.fetch = async () => ({ ok: false, status: 422, json: async () => ({ detail: [{ msg: 'Field required', loc: ['body', 'who'] }] }) });
+  try { await api('/x'); } catch (e) { out.push(e.message); }
+  console.log(JSON.stringify(out)); })();"""
+    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    msgs = json.loads(out.stdout)
+    assert msgs[0].startswith("Can't reach the studio server") and "fetch" not in msgs[0]
+    assert msgs[1] == "Too short: at least 3 characters." and msgs[2] == "Something required is missing."
+    lines = msgs + ["grey key box · Storyboard · Shot 2", "Listing · Step 3", "Storyboard · Shot 1 clip",
+                    "Not counted: 3 free demo pictures made offline.", "Too few to conclude: 2 and 2 pictures; 10 each way needed.",
+                    "Pictures of other products (4)", "Request failed (502)",
+                    'Unknown camera move "pull bak". Did you mean Pull back? Use one of: Static, Push in, Pull back. (in "x // pull bak")',
+                    'Orbit which way: Orbit left or Orbit right? (in "x // orbit")']
+    for en, ko in zip(lines, _korean(lines)):
+        assert ko != en and re.search("[가-힣]", ko), en
+    assert _korean(["grey key box · Storyboard · Shot 2"])[0].startswith("grey key box · 스토리보드 · 2번 샷")
+
+
+def test_client_page_speaks_to_the_client_shows_the_round_and_carries_agency_replies(client, photos):
+    """The client page showed internal stage names ("Art director review"), no round, no studio or client brand, and
+    the agency could not answer a client's comment where the client reads it (2026-12-12)."""
+    run = _social(client, photos, scene_photo=photos["scene"]["id"])
+    rid = run["id"]
+    tok = client.get(f"/api/runs/{rid}/approval").json()["approval"]["token"]
+    step = lambda a, r, note="": client.post(f"/api/runs/{rid}/approval", json={"action": a, "who": "Kim", "role": r, "note": note})
+    seen = lambda: client.get(f"/api/review/{tok}").json()
+    assert seen()["approval"]["label"] == "Being prepared by the agency"
+    step("submit", "maker"); step("ad_approve", "ad")
+    d = seen()
+    assert d["approval"]["label"] == "Waiting for your review" and d["approval"]["round"] == 1
+    assert d["studio"]["name"] and "client_brand" in d
+    slot = d["outputs"][0]["slot"]
+    assert client.post(f"/api/review/{tok}/comments", json={"who": "Client Park", "text": "Make the headline bigger.", "slot": slot}).status_code == 200
+    cid = seen()["approval"]["comments"][0]["id"]
+    staff = lambda **kw: client.post(f"/api/runs/{rid}/approval/comments", json={"who": "Kim", "role": "ad", **kw})
+    assert staff(text="Internal: check the font licence.", slot=slot).status_code == 200
+    assert staff(text="Will do, in the next round.", reply_to=cid, to_client=True).status_code == 200
+    cs = seen()["approval"]["comments"]
+    assert [c["text"] for c in cs] == ["Make the headline bigger.", "Will do, in the next round."]     # no staff notes
+    assert cs[1]["who"] == "Agency" and cs[1]["reply_to"] == cid and cs[1]["slot"] == slot
+    assert client.post(f"/api/review/{tok}", json={"action": "request_changes", "who": "Client Park", "note": "Bigger headline."}).status_code == 200
+    d = seen()["approval"]
+    assert d["label"] == "With the agency: revising" and d["decision"]["action"] == "changes"
+    for c in client.get(f"/api/runs/{rid}/approval").json()["approval"]["comments"]:      # answered: resolve them
+        client.post(f"/api/runs/{rid}/approval/comments/{c['id']}/resolve", json={"who": "Kim"})
+    r1 = step("submit", "maker")
+    r2 = client.post(f"/api/runs/{rid}/approval", json={"action": "ad_approve", "who": "Kim", "role": "ad", "confirm_open": True})
+    assert r1.status_code == 200 and r2.status_code == 200, (r1.text, r2.text)
+    d = seen()["approval"]
+    assert d["round"] == 2 and d["label"] == "Waiting for your review"
+    client.post(f"/api/review/{tok}", json={"action": "client_approve", "who": "Client Park"})
+    d = seen()["approval"]
+    assert d["label"] == "Approved" and d["decision"]["action"] == "approved" and d["approved"]["by"] == "Client Park"

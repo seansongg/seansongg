@@ -2088,3 +2088,17 @@ def test_quality_leaves_out_demo_pictures_and_counts_unjudged_apart(tmp_path, mo
     # pictures logged before the provider was recorded still count as real
     log("made", rid="old", key="step0", asset="o1", credits=7, source="run", used=True)
     assert metrics.summary()["pictures"] == 4
+
+
+def test_zip_names_say_project_product_and_template():
+    """Every download was named '<project>_<run id>.zip' ('listing_run_ab12cd.zip' without a project), so a folder
+    of them could not be told apart (2026-12-12). It is '<project>_<product>_<template>_<4 of the run id>', DRAFT_
+    first until the client approves, with an ASCII twin for old browsers (the product's English name when it is written in Korean)."""
+    from app.routes.runs import zip_name
+    run = {"id": "run_1a2b3c", "recipe": "amazon_listing", "project_code": "SPRING-26",
+           "fields": {"product_name": "a matte teal mug"}}
+    assert zip_name(run, True) == ("SPRING-26_matte-teal-mug_listing_2b3c", "SPRING-26_matte-teal-mug_listing_2b3c")
+    name, plain = zip_name({**run, "recipe": "ad_batch", "project_code": "봄 캠페인", "fields": {"product_name": "청록색 머그컵"}}, False)
+    assert name == "DRAFT_봄-캠페인_청록색-머그컵_ad-batch_2b3c"
+    assert plain.startswith("DRAFT_") and plain.endswith("_ad-batch_2b3c") and plain.isascii() and "mug" in plain.lower()
+    assert zip_name({"id": "run_9f8e7d", "recipe": "storyboard_film", "fields": {}}, True) == ("storyboard_8e7d", "storyboard_8e7d")

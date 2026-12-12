@@ -16,6 +16,13 @@ h1{font-size:24px;margin:0}
 .sub{color:var(--muted);font-size:13px;margin:4px 0}
 .stage{display:inline-block;padding:3px 10px;border-radius:999px;border:1px solid var(--line);font-size:12px;font-weight:600}
 .stage.approved{color:var(--ok);border-color:var(--ok)}
+.brandbar{display:flex;align-items:center;gap:10px;margin-bottom:14px;font-size:12px;color:var(--muted);letter-spacing:.02em}
+.brandbar img{height:28px;max-width:140px;object-fit:contain}
+.brandbar .studio{font-weight:600;color:var(--ink)}
+.cm li.reply{margin-left:18px;border-left:2px solid var(--accent)}
+.cm .agency{color:var(--accent)}
+.receipt{font-size:14px;line-height:1.5}
+.receipt b{font-weight:600}
 .lang button{background:none;border:1px solid var(--line);color:var(--muted);padding:4px 10px;border-radius:999px;cursor:pointer}
 .lang button[aria-pressed=true]{color:var(--ink);border-color:var(--ink)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px;margin-top:20px}
@@ -71,6 +78,7 @@ figure video{width:100%;border-radius:8px;background:#000}
 </head>
 <body>
 <main>
+  <div class="brandbar" id="brandbar" data-no-i18n hidden></div>
   <header>
     <div><h1 id="title">Review</h1><p class="sub" id="sub"></p><span class="stage" id="stage"></span></div>
     <div class="lang" role="group" aria-label="Language" data-no-i18n><button type="button" data-lang-set="ko" aria-pressed="false">한국어</button> <button type="button" data-lang-set="en" aria-pressed="false">English</button> <button type="button" data-lang-set="es" aria-pressed="false">Español</button></div>
@@ -96,7 +104,9 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const token = location.pathname.split('/').pop();
 const api = async (path, body) => {
-  const r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
+  let r;
+  try { r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}); }
+  catch { throw new Error("Can't reach the studio server. Check that it is running and this computer is online, then try again."); }
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.detail || r.statusText);
   return d;
@@ -106,13 +116,22 @@ let D;
 function render() {
   const a = D.approval;
   $('title').textContent = D.title; document.title = D.title;
-  $('sub').textContent = D.project_code ? D.project_code : '';
+  // the studio's own name and the client's logo: the page was a bare "Review" (2026-12-12)
+  const cb = D.client_brand || {}, st = D.studio || {};
+  $('brandbar').innerHTML = `${cb.logo ? `<img src="${esc(cb.logo)}" alt="${esc(cb.name || '')}">` : cb.name ? `<b>${esc(cb.name)}</b>` : ''}<span class="studio">${esc(st.name || '')}</span>`;
+  $('brandbar').hidden = !(cb.logo || cb.name || st.name);
+  $('sub').innerHTML = [D.project_code ? esc(D.project_code) : '', `<span>Round ${a.round || 1}</span>`].filter(Boolean).join(' · ');
   $('stage').textContent = a.label; $('stage').className = 'stage ' + a.stage;
+  const one = D.outputs.length === 1 && D.outputs[0].video;
+  $('how').textContent = one ? 'Watch the video. Pause where something should change and comment there, then approve it or ask for changes at the bottom.'
+    : 'Look at each picture. Leave a comment on any picture, then approve the set or ask for changes at the bottom.';
   const by = slot => a.comments.filter(c => c.slot === slot);
   const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   const where = c => c.at != null ? `<button type="button" class="at" data-at="${c.at}">${mmss(c.at)}</button>`
     : c.pin ? `<span class="pinno">${by(c.slot).filter(x => x.pin).indexOf(c) + 1}</span>` : '';
-  const li = c => `<li>${where(c)}<b>${esc(c.who)}</b> ${esc(c.text)}${c.resolved ? ' ✓' : ''}</li>`;
+  // the agency's replies sit under the comment they answer
+  const one_li = c => `<li class="${c.reply_to ? 'reply' : ''}">${where(c)}${c.role === 'client' ? `<b>${esc(c.who)}</b>` : '<b class="agency">Agency</b>'} ${esc(c.text)}${c.resolved ? ' ✓' : ''}</li>`;
+  const li = c => c.reply_to && a.comments.some(p => p.id === c.reply_to) ? '' : one_li(c) + a.comments.filter(r => r.reply_to === c.id).map(one_li).join('');
   const media = (o, url, cs) => o.video ? `<video src="${esc(url)}" controls playsinline preload="metadata"></video>`
     : `<span class="pic"${cs ? '' : ' style="cursor:default"'}><img src="${esc(url)}" alt="${esc(o.label)}">${(cs || []).filter(c => c.pin).map((c, i) => `<i class="pin" style="left:${c.pin.x * 100}%;top:${c.pin.y * 100}%">${i + 1}</i>`).join('')}</span>`;
   $('grid').innerHTML = D.outputs.map(o => `<figure data-slot="${esc(o.slot)}">${o.before ? `<div class="ba"><span>${media(o, o.before)}<small>Before</small></span><span>${media(o, o.url, by(o.slot))}<small>Now</small></span></div>` : media(o, o.url, by(o.slot))}
@@ -122,8 +141,16 @@ function render() {
   $('general').innerHTML = a.comments.filter(c => !c.slot).map(li).join('') || '<li class="sub">None yet.</li>';
   const open = a.stage === 'client_review';
   $('approve').disabled = $('changes').disabled = !open;
-  $('msg').innerHTML = a.stage === 'approved' ? '<span class="done">Approved. Thank you.</span>' : open ? '' : 'Not waiting for your review right now.';
+  // after a decision the page says what was decided and when, instead of leaving the inputs greyed out
+  for (const id of ['note', 'approve', 'changes']) $(id).hidden = !open;
+  const day = t => new Date(t * 1000).toLocaleDateString((window.studioLang?.get?.() || 'en') === 'ko' ? 'ko-KR' : (window.studioLang?.get?.() || 'en'), { year: 'numeric', month: 'long', day: 'numeric' });
+  const dec = a.decision;
+  $('msg').innerHTML = a.stage === 'approved' ? `<span class="receipt done"><span>Approved by</span> <b>${esc(a.approved?.by || '')}</b> · ${esc(day(a.approved?.t || Date.now() / 1000))}. <span>The agency has the record. Thank you.</span></span>`
+    : open ? '' : dec && dec.action === 'changes' ? `<span class="receipt"><span>You asked for changes on</span> ${esc(day(dec.t))}. <span>The agency is revising; this page shows the new version when it is ready.</span></span>`
+    : '<span class="receipt">Not waiting for your review right now.</span>';
+  $('approve').textContent = one ? 'Approve the video' : 'Approve';
 }
+for (const b of document.querySelectorAll('[data-lang-set]')) b.addEventListener('click', () => { if (D) setTimeout(render, 0); });
 async function load() { D = await api('/api/review/' + token); render(); }
 const name = () => { const v = $('who').value.trim(); if (!v) throw new Error('Write your name first.'); try { localStorage.setItem('review-name', v); } catch {} return v; };
 const err = x => { $('msg').innerHTML = `<span class="err">${esc(x.message)}</span>`; };
@@ -156,7 +183,7 @@ $('grid').addEventListener('click', async e => {
   }
 });
 $('approve').onclick = async () => {
-  try { const who = name(); if (!confirm('Approve this set as it is?')) return; D = await api('/api/review/' + token, { action: 'client_approve', who, note: $('note').value, seen: D.fingerprint }); render(); } catch (x) { err(x); }
+  try { const who = name(); if (!confirm(D.outputs.length === 1 && D.outputs[0].video ? 'Approve this video as it is?' : 'Approve this set as it is?')) return; D = await api('/api/review/' + token, { action: 'client_approve', who, note: $('note').value, seen: D.fingerprint }); render(); } catch (x) { err(x); }
 };
 $('changes').onclick = async () => {
   try { D = await api('/api/review/' + token, { action: 'request_changes', who: name(), note: $('note').value }); $('note').value = ''; render(); } catch (x) { err(x); }

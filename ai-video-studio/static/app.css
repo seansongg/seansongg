@@ -995,3 +995,6 @@ html:lang(ko) body{word-break:keep-all;overflow-wrap:anywhere}
   .lay-body img,#layImg{max-height:55vh}
   body{overflow-x:hidden}
 }
+
+/* replies under the comment they answer (sign-off) */
+#apDlg .cm li.reply{margin-left:18px;border-left:2px solid var(--accent);padding-left:8px}

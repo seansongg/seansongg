@@ -4,11 +4,20 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const fmt = s => `${Number(s || 0).toFixed(1)} s`;
 const S = { cfg: null, jobs: [], sel: null, char: null, charOrig: null, ref: null, crop: null, editJob: null, shown: '' };
 
+// a stopped server or a dropped connection showed the browser's own "Failed to fetch", in English only (2026-12-12)
+const OFFLINE = "Can't reach the studio server. Check that it is running and this computer is online, then try again.";
 async function api(path, opts) {
-  const r = await fetch(path, opts);
+  let r;
+  try { r = await fetch(path, opts); } catch { throw new Error(OFFLINE); }
   const body = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(typeof body.detail === 'string' ? body.detail : (body.detail?.[0]?.msg || `Request failed (${r.status})`));
+  if (!r.ok) throw new Error(typeof body.detail === 'string' ? body.detail : (body.detail?.[0]?.msg ? formMsg(body.detail[0]) : `Request failed (${r.status})`));
   return body;
+}
+// a form check from the server ("String should have at least 3 characters"), in words the page translates
+function formMsg(d) {
+  const m = String(d.msg || ''), n = m.match(/at (least|most) (\d+) (characters?|items?)/);
+  if (n) return `${n[1] === 'least' ? 'Too short: at least' : 'Too long: at most'} ${n[2]} ${n[3].startsWith('char') ? 'characters' : 'items'}.`;
+  return m === 'Field required' ? 'Something required is missing.' : 'A value in the form is not valid: please check it.';
 }
 const post = (path, data) => api(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
 
@@ -2439,7 +2448,9 @@ function renderApproval() {
     `<button type="button" class="btn ${act === 'request_changes' || act === 'reopen' ? 'ghost' : ''}" data-act="${act}" ${need && need !== role ? 'disabled title="' + esc(label) + '"' : ''}>${esc(label)}</button>`).join('')
     + ((AP_ACTIONS[a.stage] || []).some(([, , need]) => need && need !== role) ? `<span class="sub">Switch “I am” to act as that person.</span>` : '');
   const by = slot => a.comments.filter(c => c.slot === slot);
-  const li = c => `<li class="${c.resolved ? 'res' : ''}">${apWhere(c, by(c.slot))}<b>${esc(c.who)}</b> <span class="sub">${esc(ROLE_L[c.role] || c.role)}</span> ${esc(c.text)} ${c.resolved ? '<span class="sub">· resolved</span>' : `<button type="button" class="linkbtn ap-res" data-id="${esc(c.id)}">Resolve</button>`}</li>`;
+  // a client's comment can be answered where the client reads it; replies sit under what they answer
+  const one = c => `<li class="${c.resolved ? 'res' : ''}${c.reply_to ? ' reply' : ''}">${apWhere(c, by(c.slot))}<b>${esc(c.who)}</b> <span class="sub">${esc(ROLE_L[c.role] || c.role)}</span>${c.to_client ? ' <span class="badge">Seen by the client</span>' : ''} ${esc(c.text)} ${c.reply_to ? '' : c.resolved ? '<span class="sub">· resolved</span>' : `<button type="button" class="linkbtn ap-res" data-id="${esc(c.id)}">Resolve</button>`}${c.role === 'client' ? ` <button type="button" class="linkbtn ap-reply" data-id="${esc(c.id)}">Reply to the client</button>` : ''}</li>`;
+  const li = c => c.reply_to && a.comments.some(p => p.id === c.reply_to) ? '' : one(c) + a.comments.filter(r => r.reply_to === c.id).map(one).join('');
   $('apGrid').innerHTML = d.outputs.map(o => `<figure data-slot="${esc(o.slot)}" class="${o.video ? 'vid' : ''}">${o.before ? `<div class="ap-ba"><span>${apMedia(o, o.before)}<small>Before</small></span><span>${apMedia(o, o.url, by(o.slot))}<small>Now</small></span></div>` : apMedia(o, o.url, by(o.slot))}
     <figcaption><span>${esc(o.label)}</span>${o.before ? ' · <span class="sub">changed since the last review</span>' : ''}</figcaption><ul class="cm">${by(o.slot).map(li).join('')}</ul>
     <span class="ap-add"><input data-slot="${esc(o.slot)}" placeholder="${o.video ? 'Comment at the paused moment' : 'Comment, or click the picture first to pin a spot'}"><button type="button" class="btn ghost" data-c="${esc(o.slot)}">Add</button></span></figure>`).join('');
@@ -2484,6 +2495,16 @@ $('apDlg').addEventListener('click', async e => {
   if (at) { const v = at.closest('figure')?.querySelector('video'); if (v) { v.currentTime = Number(at.dataset.at); v.pause(); } return; }
   if (e.target.tagName === 'IMG' && e.target.closest('#apGrid')) return e.target.classList.toggle('big');
   const act = e.target.closest('[data-act]'), add = e.target.closest('[data-c]'), res = e.target.closest('.ap-res'), gen = e.target.id === 'apGenAdd';
+  const reply = e.target.closest('.ap-reply');
+  if (reply) {
+    $('apErr').hidden = true;
+    try {
+      const who = apWho(), text = (prompt('Your reply. The client sees it on their review page.') || '').trim(); if (!text) return;
+      S.ap = await post(`/api/runs/${S.ap.run}/approval/comments`, { who, role: $('apRole').value, text, reply_to: reply.dataset.id, to_client: true });
+      renderApproval();
+    } catch (x) { apErr(x); }
+    return;
+  }
   if (!act && !add && !res && !gen) return;
   $('apErr').hidden = true;
   try {

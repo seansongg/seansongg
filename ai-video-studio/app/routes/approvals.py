@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 
-from .. import approvals, recipes, store
+from .. import approvals, assets, recipes, store
 from .. import auth
 from ..config import ROOT
 from .runs import _run_or_404
@@ -18,7 +18,7 @@ def _approval_payload(run: dict, for_client: bool = False, request: Request | No
     run = recipes.refresh_guide(run)
     a = approvals.view(run)
     if for_client:
-        a = approvals.client_view(a)
+        a = approvals.client_view(a, approvals.get(run["id"]).get("history"))
     elif auth.mode() != "off":
         # the client link goes out from the art director: a maker holding it could sign off in the client's name from
         # a private window (2026-12-11)
@@ -31,8 +31,21 @@ def _approval_payload(run: dict, for_client: bool = False, request: Request | No
              "video": o["url"].lower().endswith(".mp4"), "before": a["before"].get(approvals._key(o))}
             for o in run["outputs"] if approvals._key(o) and (o.get("asset") or o.get("job"))]
     title = (run.get("fields") or {}).get("product_name") or run["recipe"]
-    return {"run": run["id"], "recipe": run["recipe"], "title": title, "project_code": run.get("project_code"),
-            "outputs": outs, "approval": a, "fingerprint": approvals.fingerprint(run)}
+    out = {"run": run["id"], "recipe": run["recipe"], "title": title, "project_code": run.get("project_code"),
+           "outputs": outs, "approval": a, "fingerprint": approvals.fingerprint(run)}
+    if for_client:
+        # the page carries the studio's own (white-label) name and the client's logo: it was a bare "Review" page
+        from ..config import BRAND
+        from .brand import _brand_and_logo
+        kit, _ = _brand_and_logo((run.get("fields") or {}).get("brand_kit"))
+        logo = None
+        try:
+            logo = assets.get(kit["logo"])["url"] if kit.get("logo") else None
+        except HTTPException:
+            pass
+        out["studio"] = {"name": BRAND["name"], "accent": BRAND["accent"]}
+        out["client_brand"] = {"name": kit.get("name") or "", "logo": logo}
+    return out
 
 
 class ApprovalReq(BaseModel):
@@ -59,6 +72,8 @@ class CommentReq(BaseModel):
     slot: str | None = None
     at: float | None = Field(None, ge=0, le=36000)      # the second in a video
     pin: Pin | None = None                              # the spot on a picture
+    reply_to: str | None = Field(None, max_length=16)   # the comment this answers
+    to_client: bool = False                             # a reply the client sees on their page
 
 
 @api.get("/api/runs/{rid}/approval")
@@ -97,7 +112,8 @@ def approval_comment(rid: str, req: CommentReq, request: Request):
         raise HTTPException(400, CLIENT_ONLY)
     who, role = auth.acting(request, req.who, req.role)
     try:
-        approvals.comment(run, who, role, req.text, req.slot, req.at, req.pin.model_dump() if req.pin else None)
+        approvals.comment(run, who, role, req.text, req.slot, req.at, req.pin.model_dump() if req.pin else None,
+                          reply_to=req.reply_to, to_client=req.to_client)
     except ValueError as e:
         raise HTTPException(400, str(e))
     return _approval_payload(run, request=request)
