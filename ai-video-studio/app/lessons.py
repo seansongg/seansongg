@@ -45,7 +45,8 @@ BUILTIN = [
      "from": "In a low-key black studio, two shots drew the chrome latch as dull dark grey with soft shading, like black "
              "plastic, while the suede beside it was brightly lit from the front (2026-12-09)."},
     {"id": "matte-finish", "needs": "matte", "title": "Matte surfaces drawn glossy",
-     "guard": "Matte surfaces stay matte: soft, even light on them, no gloss, sheen or wet-look reflections.",
+     # (said with as few shine words as it takes: "no gloss, sheen or wet-look reflections" named three)
+     "guard": "Matte surfaces stay matte: they scatter the light softly and evenly, with no shine.",
      "check": "Do surfaces the product facts call matte (or satin, unglazed) stay matte, with no glossy or enamel-like shine?",
      "from": "A matte teal mug came out as a glossy enamel camping mug in 4 of 12 pictures (paid experiments, 2026-12-11)."},
     {"id": "open-state", "needs": "fastens", "title": "Hardware drawn wrong when the product is open",
@@ -73,7 +74,7 @@ BUILTIN = [
      "guard": "True real-world sizes.",
      "check": "Are all objects a believable real size next to the product and the hands (a watch, a key, a passport)?",
      "from": "A child-sized watch; a passport wallet far too small for the box."},
-    {"id": "plain-face", "title": "A face of the product drawn plain",
+    {"id": "plain-face", "needs": "patterned", "title": "A face of the product drawn plain",
      "guard": "Every face of the product shows the material's own pattern and grain as in the reference photos, large "
               "evenly lit faces too.",
      "check": "Does every face of the product show the same surface pattern as the reference photos (the mottle of "
@@ -85,7 +86,8 @@ BUILTIN = [
      "check": "Do the surfaces and materials match the product facts (e.g. no stitching on seamless suede, right colours)?",
      "from": "Stitching drawn on a seamless suede lid."},
     {"id": "hands", "title": "Hands",
-     "guard": "One person: at most two hands, five fingers each.",
+     # ("One person: at most two hands" asked for a person in a room shot that has none, 2026-12-12)
+     "guard": "Any hands in view: at most two, five fingers each.",
      "check": "Do the hands look anatomically right: no more than two hands, all belonging to one person (each "
               "joined to an arm that makes sense), five fingers each, natural joints, nothing merged?",
      "from": "Hands that read as the wrong person for the brand; three hands on one box (plain-prompt experiment)."},
@@ -141,7 +143,15 @@ def remove(lid: str) -> None:
 NEEDS = {
     "hardware": r"latch|clasp|hinge|buckle|zip|zipper|screw|rivet|hardware|lock|button|snap|magnet|strap|hook|"
                 r"clip|ring|chain|knob|metal|chrome|steel|brass",
-    "metal": r"metal|chrome|steel|brass|silver|gold|aluminium|aluminum|copper|titanium|polished|mirror",
+    # a colour laid on as decoration (a mug's thin gold rim, silver lettering) is not a metal part: it switched on
+    # "polished metal parts are mirrors ... crisp highlights" for a matte ceramic mug (read before paying, 2026-12-12)
+    "metal": r"metal|chrome|steel|brass|aluminium|aluminum|titanium|polished|mirror|(?:silver|gold|copper)"
+             r"(?![- ](?:\w+[- ])?(?:rim|trim|lines?|edge|edging|band|stripes?|print|lettering|letters|foil|leaf|accents?|"
+             r"details?|logo|glaze|paint|ink|thread|stitching|colou?r|colou?red)\b)",
+    # a surface with a pattern of its own: "every face shows the material's pattern and grain", learned on suede, went
+    # to a smooth ceramic mug, where it asks for a texture the mug doesn't have (2026-12-12)
+    "patterned": r"suede|nubuck|leather|wood|wooden|oak|walnut|bamboo|cork|rattan|marble|granite|stone|terrazzo|linen|"
+                 r"tweed|wool|felt|velvet|canvas|denim|fabric|textile|woven|knit|knitted|grain|grained|speckled|mottled",
     "fastens": r"latch|clasp|lid|zip|zipper|buckle|snap|magnet|lock|closes|closed|opens|open",
     "matte": r"matte|matt|satin|unglazed|frosted|velvety|chalky",
 }

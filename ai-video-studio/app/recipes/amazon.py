@@ -171,7 +171,7 @@ def _scene_prompt(key: str, f: dict, brand: dict) -> str:
     people = listing.people_prompt(brand) if not f.get("people") else f["people"].strip().rstrip(".") + "."
     card = products.get(f.get("product_card"))
     look = (f.get("look") or brand.get("scene_look") or LISTING_LOOK).strip().rstrip(".") + "."
-    exact = "The product exactly as in the reference image: same shape, colour, materials and hardware. No text, no logos, no watermarks."
+    exact = "The product exactly as in the reference image: same shape, colour, materials and details. No text, no logos, no watermarks."
     person = ("Any hands or arms belong to the same person as in the person reference photo: same skin tone, build, "
               "wearing exactly what they wear there, the same sleeves or bare arms (no other clothes). Unless the step happens "
               "elsewhere, it is the same room, table and light as in that photo." if _person_for(key, f) else "")
@@ -656,7 +656,7 @@ def _ad_scene_prompt(key: str, f: dict, brand: dict) -> str:
             f"person, hands and sleeves, wearing what they wear there, the same room, table and light. Composed for words: the whole {name} sits in "
             "the upper half of the frame with space around it, and the lower third is a calm, empty stretch of the same table "
             "or floor with no objects, hands or text. A new photograph from a slightly higher, wider camera, not a stretched copy.")
-    exact = "The product exactly as in the product reference image: same shape, colour, materials and hardware. No text, no logos."
+    exact = "The product exactly as in the product reference image: same shape, colour, materials and details. No text, no logos."
     card = products.get(f.get("product_card"))
     facts = products.facts_for(card, f.get("product_name"), with_refs=products.refs(card) if card else None)
     return _fit_prompt([(0, head), (0, exact), (1, lessons.guards(f.get("product_card"), text=_about(f))), (0, facts)])
@@ -757,6 +757,10 @@ def _plain_prompt(key: str, f: dict, brand: dict) -> str:
     return _fit_prompt([(0, head), (0, look), (0, "The product as in the reference image.")])
 
 
+DRAWN = ("The product picture looks like a drawing, not a photo: the pictures will copy its drawn shape and shading "
+         "whatever the words say. Use a real photo of the product.")
+
+
 def experiment_preview(rid: str, keys: list[str]) -> list[dict]:
     """The exact prompts an experiment would send, each with the prompt checks' notes. Free: nothing is sent. A car
     appeared in 4 of 6 paid pictures from sentences that could have been read first (2026-12-11)."""
@@ -768,11 +772,13 @@ def experiment_preview(rid: str, keys: list[str]) -> list[dict]:
     keys = [k for k in keys if k in SCENE_SLOT and (k == "life" or int(k[-1]) < len(steps))]
     brand, _ = ACT["brand"](f.get("brand_kit"))
     own, product = _own_text(f), _product_text(f)
+    # the reference is read too, not only the words: every prompt says "exactly as in the reference image"
+    drawn = [DRAWN] if f.get("product_photo") and regions.looks_drawn(assets.get(f["product_photo"])["path"]) else []
     out = []
     for k in keys:
         for arm in ("studio", "plain"):
             prompt = _scene_prompt(k, f, brand) if arm == "studio" else _plain_prompt(k, f, brand)
-            out.append({"key": k, "arm": arm, "prompt": prompt, "notes": promptlint.check(prompt, own, product=product)})
+            out.append({"key": k, "arm": arm, "prompt": prompt, "notes": promptlint.check(prompt, own, product=product) + drawn})
     return out
 
 

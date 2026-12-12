@@ -114,3 +114,28 @@ def near_copy(a, b, limit: float = 15.0) -> bool:
     x = np.asarray(Image.open(a).convert("L").resize((256, 256)), float)
     y = np.asarray(Image.open(b).convert("L").resize((256, 256)), float)
     return float(np.abs(x - y).mean()) < limit
+
+
+def looks_drawn(path) -> bool:
+    """True when a product picture is a drawing or flat render, not a photo: inside the product nothing has the fine
+    grain every photo has. A model asked for "the product exactly as in the reference" copies a drawing's look: a mug
+    drawn with a flared lip and a band of highlight came back as a glossy enamel camping mug in two paid experiments,
+    whatever the prompt said about matte (found 2026-12-12)."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+    im = Image.open(path).convert("RGB")
+    im.thumbnail((640, 640))
+    a = np.asarray(im).astype(float)
+    edge = np.concatenate([a[:4].reshape(-1, 3), a[-4:].reshape(-1, 3), a[:, :4].reshape(-1, 3), a[:, -4:].reshape(-1, 3)])
+    thing = np.abs(a - np.median(edge, 0)).max(2) > 14               # not the backdrop
+    if thing.mean() < 0.02:
+        return False
+    from .logo import _blur
+    g = a.mean(2)
+    fine = np.abs(g - _blur(g, 1.5))
+    inner = np.asarray(Image.fromarray((thing * 255).astype("uint8")).filter(ImageFilter.MinFilter(9))) > 0
+    if inner.sum() < 200:
+        return False
+    # measured: three drawn demo products 0.12-0.40 / 0.72-1.28 (median / 90th percentile); photos and generated
+    # pictures 0.6-2.0 / 3.4-23; a tight crop of smooth chrome 0.30 / 1.88, the nearest real thing
+    return float(np.median(fine[inner])) < 0.45 and float(np.percentile(fine[inner], 90)) < 1.5

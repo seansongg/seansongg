@@ -1230,6 +1230,7 @@
     'This face already shows the material\'s pattern: nothing was changed.': '이 면에는 이미 소재 무늬가 있습니다. 아무것도 바꾸지 않았습니다.',
     'Add the product\'s three sizes to its card (for example 19 x 12 x 7 cm): a face\'s real size sets how large the pattern is on it.': '제품 카드에 세 치수를 넣어 주세요 (예: 19 x 12 x 7 cm). 면의 실제 크기에 따라 무늬 크기가 정해집니다.',
     'Set the logo on the product card again: its close-up also gives the material\'s pattern.': '제품 카드에서 로고를 다시 설정해 주세요. 그 클로즈업에서 소재 무늬도 가져옵니다.',
+    'The product picture looks like a drawing, not a photo: the pictures will copy its drawn shape and shading whatever the words say. Use a real photo of the product.': '제품 사진이 실제 사진이 아니라 그림처럼 보입니다. 문장으로 뭐라고 쓰든 결과물이 그 그림의 모양과 음영을 따라갑니다. 제품의 실제 사진을 쓰세요.',
     '+7 if it fails the check': '검수에서 떨어지면 +7',
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',

@@ -66,6 +66,9 @@ change the user did not ask for):
   showed up in 4 of 6 paid mug pictures from shared sentences ("polished car paint", "(a car door, a phone)") that
   could have been read first, and the second run still had a "never turns matte" sentence on a matte mug (2026-12-11).
   Shared prompt text (default looks, guards, step and shot templates) names no objects: a word invites the thing.
+  Look at the reference pictures it will send as well as the words: a drawn product picture gives drawn-looking
+  results whatever the prompt says (two mug experiments, 84 credits, 2026-12-12). And read each sentence asking "does
+  this product have that?": a lesson learned on one product is switched on only by what another product really has.
 - Check a rendered video's duration before sending it.
 
 ## Data

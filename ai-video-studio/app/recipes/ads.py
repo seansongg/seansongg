@@ -33,7 +33,7 @@ def _social_prompt(f: dict, brand: dict) -> str:
             "centred, entirely within the upper 45% of the frame and about a third of the frame wide; the lower half "
             "is calm, uncluttered surface or background (it will carry text). "
             f"{(f.get('look') or brand.get('scene_look') or LISTING_LOOK).strip().rstrip('.')}. {people} "
-            "The product exactly as in the reference image: same shape, colour, materials and hardware. "
+            "The product exactly as in the reference image: same shape, colour, materials and details. "
             "No text, no logos, no watermarks.")
     guards = lessons.guards(f.get("product_card"), text=_about(f))
     if guards:

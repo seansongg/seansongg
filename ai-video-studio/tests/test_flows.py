@@ -226,8 +226,9 @@ def test_set_check_marks_the_odd_picture_and_goes_stale_when_it_changes(client, 
     assert not any("Step 2 doesn't match" in c["text"] for c in r["set_checks"])
 
 
-def test_blind_experiment_hides_the_way_until_judged_and_changes_nothing_in_use(client, photos):
+def test_blind_experiment_hides_the_way_until_judged_and_changes_nothing_in_use(client, photos, monkeypatch):
     """Studio vs plain must be judged blind, and test pictures must never slip into the listing."""
+    from app import regions as _rg; monkeypatch.setattr(_rg, "looks_drawn", lambda p: False)   # (the test photo is a drawing)
     run = _listing(client, photos)
     rid, before = run["id"], dict(run["fields"]["_scenes"])
     r = client.post("/api/experiments", json={"rid": rid, "keys": ["step0"], "per_arm": 2})
@@ -255,6 +256,7 @@ def test_blind_experiment_hides_the_way_until_judged_and_changes_nothing_in_use(
 
 def test_a_batch_the_account_cannot_pay_for_is_refused_before_anything_is_sent(client, photos, monkeypatch):
     """An experiment ran out of Runway credits halfway: one picture failed, the rest were paid for (2026-12-08)."""
+    from app import regions as _rg; monkeypatch.setattr(_rg, "looks_drawn", lambda p: False)   # (the test photo is a drawing)
     run = _listing(client, photos)
     sent = []
     real = recipes.ACT["images"]
@@ -3166,7 +3168,12 @@ def test_a_matte_product_is_told_to_stay_matte_and_step_scenes_name_no_examples(
     import re
     from app import lessons, recipes
     g = lessons.guards(None, text="a matte teal ceramic coffee mug with a thin gold rim")
-    assert "Matte surfaces stay matte" in g and "never turns matte" not in g and "metal parts" in g
+    assert "Matte surfaces stay matte" in g and "never turns matte" not in g
+    # read before a third paid run (2026-12-12): the thin gold rim still switched on "polished metal parts are mirrors
+    # ... crisp highlights" beside the matte sentence. A colour laid on as decoration is not a metal part
+    assert "mirror" not in g and "highlights" not in g and "Polished" not in g, g
+    assert "metal parts" in lessons.guards(None, text="a matte black box with a polished brass clasp")
+    assert "metal parts" in lessons.guards(None, text="a leather wallet with a gold clasp")
     assert "Matte surfaces stay matte" not in lessons.guards(None, text="a glossy red lacquer box")
     f = {"product_name": "a matte teal ceramic coffee mug", "product_photo": None, "steps": "Pour in your coffee."}
     p = recipes._scene_prompt("step0", f, {})
@@ -3216,6 +3223,7 @@ def test_every_prompt_the_studio_builds_is_clean_for_any_product():
 def test_an_experiment_shows_its_prompts_free_and_wont_send_one_with_a_problem(client, photos, monkeypatch):
     """The paid experiment could be read first and wasn't (2026-12-11): now it can be previewed for nothing, and it
     refuses to send while a prompt has a problem."""
+    from app import regions as _rg; monkeypatch.setattr(_rg, "looks_drawn", lambda p: False)   # (the test photo is a drawing)
     from app import recipes, listing
     run = client.post("/api/templates/amazon_listing/run", json={"fields": {
         "product_photo": photos["product"]["id"], "product_name": "a matte teal ceramic mug",
@@ -4747,3 +4755,14 @@ def test_a_plain_face_without_the_logo_gets_the_real_materials_pattern_too(clien
     out4 = np.asarray(Image.open(assets.get(j4["inputs"]["result_asset"]["id"])["path"]).convert("L")).astype(float)
     had, got4 = logo.mottle(np.asarray(faint.convert("L")).astype(float), area, 250), logo.mottle(out4, area, 250)
     assert real * 0.15 < had < real * 0.5 and real * 0.85 < got4 < real * 1.3, (had, got4, real)
+
+
+def test_an_experiment_with_a_drawn_product_picture_is_not_sent(client, photos):
+    """Two paid experiments used a drawing of a mug as the product photo and blamed the glossy result on the words
+    (2026-12-12). The preview reads the reference too: a drawn one is said, and nothing is sent unless forced."""
+    run = _listing(client, photos)                                    # the test product picture is a drawing
+    pv = client.post("/api/experiments/preview", json={"rid": run["id"], "keys": ["life"]}).json()["prompts"]
+    assert all(any("drawing" in n for n in p["notes"]) for p in pv), pv
+    r = client.post("/api/experiments", json={"rid": run["id"], "keys": ["life"], "per_arm": 1})
+    assert r.status_code == 400 and "drawing" in r.json()["detail"]
+    assert client.post("/api/experiments", json={"rid": run["id"], "keys": ["life"], "per_arm": 1, "force": True}).status_code == 200

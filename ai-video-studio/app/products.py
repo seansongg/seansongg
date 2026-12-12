@@ -322,7 +322,7 @@ def colour_warnings(card: dict | None) -> list[str]:
 # ---------------------------------------------------------------- facts read from the product's own name
 
 FINISHES = [
-    (r"\b(matte|matt|unglazed|chalky|velvety)\b", "Its surface is matte: soft, even light on it, no gloss, sheen or wet look."),
+    (r"\b(matte|matt|unglazed|chalky|velvety)\b", "Its surface is matte: it scatters the light softly and evenly, with no shine."),
     (r"\bsatin\b", "Its surface has a soft satin sheen: neither mirror-glossy nor flat."),
     (r"\b(glossy|high-gloss|lacquered|lacquer|enamel(?:led)?)\b", "Its surface is glossy: crisp highlights from the light."),
     (r"\bbrushed\b", "Its metal is brushed: fine parallel lines and a soft sheen, not a mirror."),

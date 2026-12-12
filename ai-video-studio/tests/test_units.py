@@ -183,7 +183,7 @@ def test_near_copy_tells_an_echoed_reference_from_a_new_take(tmp_path):
 
 def test_hands_lesson_counts_hands():
     """Three hands on one box in an experiment picture (2026-12-08)."""
-    assert "at most two hands" in lessons.guards(None)
+    assert "at most two, five fingers" in lessons.guards(None)
     q = next(c["question"] for c in lessons.checks(None) if c["id"] == "hands")
     assert "no more than two hands" in q
 
@@ -1344,7 +1344,8 @@ def test_lessons_about_hardware_reach_only_products_with_hardware():
     from app import lessons
     mug = lessons.guards(None, text=lessons.about("matte teal ceramic coffee mug with a handle"))
     assert "latch" not in mug.lower() and "screws" not in mug.lower() and "Hardware" not in mug and "Nothing floats" in mug
-    assert "Polished metal" in lessons.guards(None, text=lessons.about("mug with a thin gold rim"))
+    assert "Polished metal" in lessons.guards(None, text=lessons.about("mug with a polished steel base"))
+    assert "Polished metal" not in lessons.guards(None, text=lessons.about("mug with a thin gold rim"))   # decoration, not a part
     box = lessons.guards(None, text=lessons.about("grey key box", {"facts": ["Latch: two flat chrome halves"]}))
     assert all(w in box for w in ("Fastened latch", "Screws, rivets", "Polished metal", "Hardware exactly"))
     assert lessons.guards(None) == lessons.guards(None, text=None) and "Fastened latch" in lessons.guards(None)   # unknown: all
@@ -2185,7 +2186,8 @@ def test_every_face_keeps_the_materials_pattern_in_prompts_and_the_check():
     assert "large evenly lit faces too" in lessons.guards(None, text=about)
     s = next(x["guard"] for x in lessons.BUILTIN if x["id"] == "plain-face")
     assert promptlint.check(s, about, product=about) == [] and not promptlint.strays(s, "")
-    assert any(x["id"] == "plain-face" for x in lessons.checks(None, {"name": "grey key box"}))
+    assert any(x["id"] == "plain-face" for x in lessons.checks(None, {"name": "grey key box", "facts": ["Seamless grey suede."]}))
+    assert not any(x["id"] == "plain-face" for x in lessons.checks(None, {"name": "matte ceramic mug"}))    # no pattern to keep
 
 
 def test_a_logo_from_a_close_up_taken_turned_comes_out_level(tmp_path, monkeypatch):
@@ -2218,3 +2220,41 @@ def test_a_logo_from_a_close_up_taken_turned_comes_out_level(tmp_path, monkeypat
         assert abs(tilt(m)) < 0.2, (deg, tilt(m), got["levelled"])
         assert abs(got["levelled"] + deg) < 0.3 or (deg == 0 and got["levelled"] == 0)
         assert got["aspect"] > 6                                   # still one line of letters, tightly cropped
+
+
+def test_sentences_learned_on_one_product_stay_off_products_they_dont_fit():
+    """Read before paying for a third mug experiment (2026-12-12): the mug's prompts still carried "every face shows
+    the material's own pattern and grain" (learned on suede that same day), "same ... materials and hardware" (a mug
+    has none), "One person: at most two hands" in a room shot with no one in it, and three shine words in the sentence
+    that asks for matte."""
+    from app import lessons, products, recipes
+    mug = "a matte teal ceramic coffee mug with a thin gold rim"
+    g = lessons.guards(None, text=mug)
+    assert "pattern and grain" not in g and "One person" not in g
+    assert "pattern and grain" in lessons.guards(None, text="a grey suede key box") and "pattern and grain" in lessons.guards(None, text="a walnut tray")
+    f = {"product_name": mug, "product_photo": None, "steps": "Pour in your coffee."}
+    for key in ("life", "step0"):
+        p = recipes._scene_prompt(key, f, {})
+        assert "hardware" not in p and "pattern and grain" not in p and "mirror" not in p, p
+        shine = [w for w in ("gloss", "sheen", "wet", "shine", "highlight", "reflection") if w in p.lower()]
+        assert shine == ["shine"], shine                    # said once, in "with no shine"
+        assert p.lower().count("matte") >= 3
+
+
+def test_a_drawn_product_picture_is_told_from_a_photo(tmp_path):
+    """Two paid experiments (84 credits) used a drawing of a mug as the product photo: a flared lip and a band of
+    highlight, which every prompt asked to copy "exactly". The glossy enamel mug that came back was blamed on the
+    words alone. A drawn reference is now found before anything is sent."""
+    from PIL import ImageDraw, ImageFilter
+    from app import regions
+    rng = np.random.default_rng(3)
+    W = 600
+    ramp = np.tile(np.linspace(60, 150, 240), (300, 1))                     # a smooth shaded body
+    drawn = np.full((W, W, 3), 226.0); drawn[150:450, 180:420] = ramp[..., None] * np.array([0.3, 1.0, 0.95])
+    Image.fromarray(drawn.astype("uint8")).save(tmp_path / "drawn.png")
+    photo = drawn + rng.normal(0, 3.5, drawn.shape)                         # the grain any camera leaves
+    photo = np.asarray(Image.fromarray(np.clip(photo, 0, 255).astype("uint8")).filter(ImageFilter.GaussianBlur(0.6))).astype(float)
+    Image.fromarray(np.clip(photo, 0, 255).astype("uint8")).save(tmp_path / "photo.png")
+    assert regions.looks_drawn(tmp_path / "drawn.png") and not regions.looks_drawn(tmp_path / "photo.png")
+    Image.new("RGB", (W, W), (240, 240, 240)).save(tmp_path / "empty.png")
+    assert not regions.looks_drawn(tmp_path / "empty.png")                   # nothing to judge is not a drawing
