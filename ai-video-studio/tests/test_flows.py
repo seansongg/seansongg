@@ -4134,3 +4134,24 @@ def test_timeline_captions_move_clear_of_the_product(client, tmp_path):
     spans = voice.product_spans([(0.2, 1.5, "First"), (3.5, 4.5, "Second")], path)
     assert spans[0] and spans[0][0] > top and spans[1] is None
     vid.unlink(missing_ok=True)
+
+
+def test_every_line_on_the_page_has_korean():
+    """Thirty lines of the page (labels such as "Status", "Angles", "Backgrounds", hints and example prompts) stayed
+    English in Korean mode (2026-12-12). Every text and placeholder in index.html translates, except names and codes."""
+    import html as H, pathlib, re
+    src = (pathlib.Path(__file__).resolve().parents[1] / "static" / "index.html").read_text()
+    keep = {"Ctrl/⌘ Z", "SPRING-26 = 500", "outside glaze = #2a7a7c", "Maison Lumé = May-zon Loo-may"}
+    texts = set()
+    for m in re.finditer(r">([^<>{}]{3,300})<", src):
+        s = re.sub(r"\s+", " ", m.group(1)).strip()
+        if re.search(r"[a-z]{3}", s, re.I):
+            texts.add(H.unescape(s))
+    for m in re.finditer(r'(?:placeholder|title|aria-label)="([^"]{3,300})"', src):
+        s = H.unescape(m.group(1))
+        if re.search(r"[a-z]{3}", s, re.I) and "\n" not in s:
+            texts.add(s)
+    texts = sorted(t for t in texts if t not in keep and "<" not in t)
+    ko = _korean(texts)
+    missing = [en for en, k in zip(texts, ko) if k == en]
+    assert not missing, missing
