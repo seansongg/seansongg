@@ -79,6 +79,24 @@ async def sb_find(rid: str, i: int):
         raise HTTPException(400, str(e))
 
 
+class ShotListReq(BaseModel):
+    op: str = Field(pattern="^(add|duplicate|remove|undo_remove|move)$")
+    i: int | None = Field(None, ge=0, le=20)
+    to: int | None = Field(None, ge=0, le=20)
+    text: str | None = Field(None, max_length=400)
+    camera: str | None = Field(None, max_length=40)
+
+
+@api.post("/api/runs/{rid}/shot-list")
+def sb_shot_list(rid: str, req: ShotListReq):
+    """Add, duplicate, move or remove a shot; free (a new shot's still is made and priced separately)."""
+    _run_or_404(rid)
+    try:
+        return recipes.edit_shots(rid, req.op, req.i, req.to, req.text, req.camera)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 @api.post("/api/runs/{rid}/shots/{i}")
 def sb_shot(rid: str, i: int, req: ShotReq):
     _run_or_404(rid)

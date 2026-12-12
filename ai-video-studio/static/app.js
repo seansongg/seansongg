@@ -2666,19 +2666,22 @@ async function renderStoryboard() {
     return front.map(v => sbClip(v, sh, i)).join('')
       + (rest.length ? `<details class="sb-older"><summary>Earlier clips (${rest.length})</summary><div class="sb-vids">${rest.map(v => sbClip(v, sh, i)).join('')}</div></details>` : '');
   }
+  // shots can be added, duplicated, moved and removed (free); not while stills or clips are being made for them
+  const edBusy = Object.keys(kb).length > 0 || shots.some(s => (s.videos || []).some(v => v.status === 'running'));
   $('sbShots').innerHTML = shots.map((sh, i) => {
     const vids = sh.videos || [];
     return `<li class="sb-shot ${sh.approved ? 'ok' : ''}">
       <div class="sb-head"><b>Shot ${i + 1}</b> <input class="sb-text" data-i="${i}" value="${esc(sh.text)}" aria-label="What happens in this shot">
-        <select class="sb-cam" data-i="${i}" aria-label="Camera move">${CAMERAS.map(c => `<option value="${esc(c)}" ${c === sh.camera ? 'selected' : ''}>${esc(c)}${(r.camera_advice || {})[c] ? ' ⚠' : ''}</option>`).join('')}</select></div>
+        <select class="sb-cam" data-i="${i}" aria-label="Camera move">${CAMERAS.map(c => `<option value="${esc(c)}" ${c === sh.camera ? 'selected' : ''}>${esc(c)}${(r.camera_advice || {})[c] ? ' ⚠' : ''}</option>`).join('')}</select>
+        <span class="sb-order" ${edBusy ? 'title="' + esc(SB_BUSY) + '"' : ''}><button type="button" class="iconbtn sb-up" data-i="${i}" ${i === 0 || edBusy ? 'disabled' : ''} aria-label="Move shot ${i + 1} earlier">↑</button><button type="button" class="iconbtn sb-down" data-i="${i}" ${i === shots.length - 1 || edBusy ? 'disabled' : ''} aria-label="Move shot ${i + 1} later">↓</button><button type="button" class="linkbtn sb-dup" data-i="${i}" ${edBusy || shots.length >= 8 ? 'disabled' : ''}>Duplicate</button><button type="button" class="linkbtn sb-rm" data-i="${i}" ${edBusy || shots.length <= 1 ? 'disabled' : ''}>Remove</button></span></div>
       ${(sh.warnings || []).map(w => `<p class="sb-warn">✎ ${esc(w)}</p>`).join('')}
       ${(r.camera_advice || {})[sh.camera] ? `<p class="sb-warn">⚠ ${esc(r.camera_advice[sh.camera].text)}${r.camera_advice[sh.camera].instead ? ` <button type="button" class="linkbtn sb-swap" data-i="${i}" data-c="${esc(PRESET_OF[r.camera_advice[sh.camera].instead] || r.camera_advice[sh.camera].instead)}">Use ${esc(PRESET_OF[r.camera_advice[sh.camera].instead] || r.camera_advice[sh.camera].instead)}</button>` : ''}</p>` : ''}
       <div class="sb-row">
         <div class="sb-keys">${(sh.take_urls || []).map(t => `<figure class="${t.asset === sh.key ? 'on' : ''}"><img src="${esc(t.url)}" alt="" data-pick="${esc(t.asset)}" data-i="${i}">${t.review?.verdict === 'fail' ? '<span class="rv fail">Failed check</span>' : ''}</figure>`).join('')}
           ${kb[String(i)] ? '<em>Making…</em>' : ''}</div>
         <div class="sb-acts">
-          <button type="button" class="btn ${sh.approved ? 'ghost' : ''} sb-approve" data-i="${i}" data-v="${sh.approved ? 0 : 1}">${sh.approved ? 'Approved · undo' : 'Approve this still'}</button>
-          <button type="button" class="btn ghost sb-more" data-i="${i}" ${kb[String(i)] ? 'disabled' : ''}>Another still · ~7 cr${retryNote()}</button>
+          ${sh.key ? `<button type="button" class="btn ${sh.approved ? 'ghost' : ''} sb-approve" data-i="${i}" data-v="${sh.approved ? 0 : 1}">${sh.approved ? 'Approved · undo' : 'Approve this still'}</button>` : '<span class="sub">No still yet.</span>'}
+          <button type="button" class="btn ${sh.key ? 'ghost' : ''} sb-more" data-i="${i}" ${kb[String(i)] ? 'disabled' : ''}>${sh.key ? 'Another still' : 'Make the still'} · ~7 cr${retryNote()}</button>
           <button type="button" class="linkbtn sb-mark" data-i="${i}">${!sh.box ? 'Mark the product' : sh.box_by === 'person' ? 'Product marked' : 'Found automatically · check'}</button>
           ${!sh.box && S.cfg?.review_available ? `<button type="button" class="linkbtn sb-find" data-i="${i}">Find with Claude · ~$0.02</button>` : ''}
           ${sh.approved && vids.length && !vids.some(v => v.status === 'running') ? `<button type="button" class="btn ghost sb-again" data-i="${i}">Another clip</button>` : ''}
@@ -2686,6 +2689,8 @@ async function renderStoryboard() {
         <div class="sb-vids">${sbClips(vids, sh, i)}</div>
       </div></li>`;
   }).join('');
+  const removed = (f._removed || []).length;
+  $('sbShots').insertAdjacentHTML('beforeend', `<li class="sb-addrow">${shots.length < 8 ? `<button type="button" class="btn ghost sb-add" ${edBusy ? 'disabled title="' + esc(SB_BUSY) + '"' : ''}>+ Add shot</button>` : '<span class="sub">A storyboard holds up to 8 shots.</span>'}${removed ? ` <button type="button" class="linkbtn sb-undo-rm" ${edBusy ? 'disabled' : ''}>Bring back the removed shot</button>` : ''}</li>`);
   try {
     if (S.sbPrioSet !== r.id) { $('sbPriority').value = r.fields.video_priority || 'balanced'; S.sbPrioSet = r.id; }
     const q = await api(`/api/runs/${r.id}/animate/quote?takes=${$('sbTakes').value}&compare=${$('sbCompare').checked}&priority=${$('sbPriority').value}`); S.sbQ = q;
@@ -2701,9 +2706,22 @@ async function renderStoryboard() {
   if (busy && $('sbDlg').open !== false) sbTimer = setTimeout(async () => { try { S.sb = await api('/api/runs/' + S.sb.id); renderStoryboard(); } catch {} }, 3000);
 }
 const sbPost = async (path, body) => { $('sbErr').hidden = true; try { S.sb = await post(`/api/runs/${S.sb.id}${path}`, body); await renderStoryboard(); } catch (x) { $('sbErr').textContent = x.message; $('sbErr').hidden = false; } };
+const SB_BUSY = 'Wait until the stills and clips being made are done; then shots can be added, moved or removed.';
 $('sbShots').addEventListener('click', e => {
   const t = e.target;
   if (t.dataset.pick) return sbPost(`/shots/${t.dataset.i}`, { pick: t.dataset.pick });
+  const ed = t.closest('.sb-up, .sb-down, .sb-dup, .sb-rm, .sb-add, .sb-undo-rm');
+  if (ed) {
+    const i = Number(ed.dataset.i);
+    if (ed.classList.contains('sb-up')) return sbPost('/shot-list', { op: 'move', i, to: i - 1 });
+    if (ed.classList.contains('sb-down')) return sbPost('/shot-list', { op: 'move', i, to: i + 1 });
+    if (ed.classList.contains('sb-dup')) return sbPost('/shot-list', { op: 'duplicate', i });
+    if (ed.classList.contains('sb-rm')) return sbPost('/shot-list', { op: 'remove', i });
+    if (ed.classList.contains('sb-undo-rm')) return sbPost('/shot-list', { op: 'undo_remove' });
+    const text = (prompt('What happens in the new shot? Add "// camera move" at the end if you like (for example: // 줌인).') || '').trim(); if (!text) return;
+    const [what, cam] = text.split('//');
+    return sbPost('/shot-list', { op: 'add', text: what.trim(), camera: (cam || '').trim() || null });
+  }
   const ap = t.closest('.sb-approve'); if (ap) return sbPost(`/shots/${ap.dataset.i}`, { approve: ap.dataset.v === '1' });
   const mo = t.closest('.sb-more'); if (mo) { if (confirm('Make another still for this shot for about 7 credits?')) sbPost(`/shots/${mo.dataset.i}/keyframes`, { count: 1 }); return; }
   const vd = t.closest('.sb-vid'); if (vd) return sbPost(`/shots/${vd.dataset.i}`, { video: vd.dataset.j });

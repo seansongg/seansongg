@@ -1,6 +1,7 @@
 """Storyboard film: shots, keyframes first, then clips, and assembling the film."""
 import asyncio
 import re
+import time
 from pathlib import Path
 
 from .. import (
@@ -624,6 +625,96 @@ async def _collect_shot_fix(rid: str, i: int, job_id: str) -> None:
         _save(run)
 
 
+SHOT_MAX = 8
+SHOTS_BUSY = "Wait until the stills and clips being made are done; then shots can be added, moved or removed."
+
+
+def _shots_idle(f: dict) -> None:
+    """Stills and clips being made are filed under their shot's place: moving shots meanwhile would file them under
+    the wrong one."""
+    if any((f.get("_kbusy") or {}).values()) or f.get("_video_busy") or any(
+            v.get("status") == "running" for sh in f.get("_shots") or [] for v in sh.get("videos") or []):
+        raise ValueError(SHOTS_BUSY)
+
+
+def edit_shots(rid: str, op: str, i: int | None = None, to: int | None = None, text: str | None = None,
+               camera: str | None = None) -> dict:
+    """Add, duplicate, move or remove a shot (and bring the last removed one back), free. A client asking for a fourth
+    shot meant a new run and paying for every still again (2026-12-12). Stills and clips stay with their shot; a new
+    shot has no still until one is made for it (priced then). The shot list, lengths and fades follow the new order."""
+    import copy
+    with _run_lock(rid):
+        run = get_run(rid)
+        if run["recipe"] != "storyboard_film":
+            raise ValueError("No such shot.")
+        f = run["fields"]
+        _shots_idle(f)
+        shots = f.setdefault("_shots", [])
+        n = len(shots)
+        order: list = list(range(n))           # for each new place, the shot's old place (None: new)
+        length_of_new = None
+        if op in ("add", "undo_remove") and n >= SHOT_MAX:
+            raise ValueError(f"A storyboard holds up to {SHOT_MAX} shots.")
+        if op == "add":
+            words = (text or "").strip()
+            if not words:
+                raise ValueError("Say what happens in the new shot.")
+            cam, speed = read_camera(camera or "")
+            sh = {"text": words[:400], "camera": cam, "warnings": shot_warnings(words), "key": None, "takes": [],
+                  "approved": False, "videos": [], "video": None}
+            if speed:
+                sh["speed"] = speed
+            at = n if to is None else max(0, min(n, int(to)))
+            shots.insert(at, sh)
+            order.insert(at, None)
+        elif op == "duplicate":
+            if n >= SHOT_MAX:
+                raise ValueError(f"A storyboard holds up to {SHOT_MAX} shots.")
+            src = _shot(run, i)
+            twin = copy.deepcopy(src)                          # the same still, to try another move or length
+            twin.update(videos=[], video=None, approved=False)
+            shots.insert(i + 1, twin)
+            order.insert(i + 1, i)
+        elif op == "remove":
+            _shot(run, i)
+            if n <= 1:
+                raise ValueError("A storyboard keeps at least one shot.")
+            lens = f.get("shot_lengths") if isinstance(f.get("shot_lengths"), list) else []
+            fades = f.get("shot_fades") if isinstance(f.get("shot_fades"), list) else []
+            f.setdefault("_removed", []).append({"shot": shots[i], "at": i, "t": time.time(),
+                                                 "length": lens[i] if i < len(lens) else None,
+                                                 "fade": fades[i] if i < len(fades) else None})
+            f["_removed"] = f["_removed"][-10:]
+            del shots[i]
+            del order[i]
+        elif op == "undo_remove":
+            if not f.get("_removed"):
+                raise ValueError("Nothing to bring back.")
+            r = f["_removed"].pop()
+            at = min(r["at"], n)
+            shots.insert(at, r["shot"])
+            order.insert(at, None)
+            length_of_new = (at, r.get("length"), r.get("fade"))
+        elif op == "move":
+            _shot(run, i)
+            to = max(0, min(n - 1, int(to if to is not None else i)))
+            shots.insert(to, shots.pop(i))
+            order.insert(to, order.pop(i))
+        else:
+            raise ValueError("Unknown change.")
+        default = float(f.get("shot_seconds") or 4)
+        for k, blank in (("shot_lengths", default), ("shot_fades", "")):
+            old = f.get(k)
+            if isinstance(old, list) and old:
+                f[k] = [old[o] if o is not None and o < len(old) else blank for o in order]
+                if length_of_new and length_of_new[1 if k == "shot_lengths" else 2] is not None:
+                    f[k][length_of_new[0]] = length_of_new[1 if k == "shot_lengths" else 2]
+        f["shots"] = "\n".join(f"{sh['text']} // {sh['camera']}" for sh in shots)
+        f["_film"] = None                                  # the joined film no longer matches the shots
+        _save(run)
+    return get_run(rid)
+
+
 def shot_update(rid: str, i: int, pick: str | None = None, approve: bool | None = None, camera: str | None = None,
                 video: str | None = None, text: str | None = None) -> dict:
     """Pick a keyframe, approve it, change the camera move or pick a video take. Free."""
@@ -645,6 +736,8 @@ def shot_update(rid: str, i: int, pick: str | None = None, approve: bool | None 
             if camera != sh["camera"]:
                 sh["camera"], sh["video"] = camera, None
         if approve is not None:
+            if approve and not sh.get("key"):
+                raise ValueError("Make a still for this shot first.")
             if approve and (review.get(sh["key"]) or {}).get("verdict") == "fail":
                 raise ValueError("This keyframe failed its check; pick or make another one first.")
             sh["approved"] = bool(approve)

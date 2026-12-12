@@ -998,3 +998,9 @@ html:lang(ko) body{word-break:keep-all;overflow-wrap:anywhere}
 
 /* replies under the comment they answer (sign-off) */
 #apDlg .cm li.reply{margin-left:18px;border-left:2px solid var(--accent);padding-left:8px}
+
+/* storyboard: reorder, duplicate, remove, add */
+.sb-order{display:inline-flex;gap:4px;align-items:center;margin-left:auto;flex-wrap:wrap}
+.sb-order .iconbtn{width:28px;height:28px;border-radius:8px;border:1px solid var(--line);background:none;color:inherit;cursor:pointer}
+.sb-order .iconbtn:disabled,.sb-order .linkbtn:disabled{opacity:.35;cursor:default}
+.sb-addrow{list-style:none;display:flex;gap:12px;align-items:center;padding:8px 0}

@@ -939,6 +939,19 @@
     'Seen by the client': '클라이언트에게 보임',
     'Your reply. The client sees it on their review page.': '답글을 쓰세요. 클라이언트 검토 페이지에 보여요.',
     'That comment is gone.': '그 댓글은 없어졌어요.',
+    'Duplicate': '복제',
+    '+ Add shot': '+ 샷 추가',
+    'Bring back the removed shot': '지운 샷 되살리기',
+    'No still yet.': '아직 이미지가 없어요.',
+    'Make the still · ~7 cr': '이미지 만들기 · 약 7크레딧',
+    'A storyboard holds up to 8 shots.': '스토리보드는 샷 8개까지예요.',
+    'Wait until the stills and clips being made are done; then shots can be added, moved or removed.': '만들고 있는 이미지와 영상이 끝난 뒤에 샷을 추가·이동·삭제할 수 있어요.',
+    'What happens in the new shot? Add "// camera move" at the end if you like (for example: // 줌인).': '새 샷에서 무슨 일이 일어나나요? 원하면 끝에 "// 카메라 무빙"을 붙이세요 (예: // 줌인).',
+    'Say what happens in the new shot.': '새 샷에서 무슨 일이 일어나는지 써 주세요.',
+    'A storyboard keeps at least one shot.': '스토리보드에는 샷이 하나 이상 있어야 해요.',
+    'Nothing to bring back.': '되살릴 샷이 없어요.',
+    'Make a still for this shot first.': '먼저 이 샷의 이미지를 만드세요.',
+    'Unknown change.': '알 수 없는 변경이에요.',
     '+7 if it fails the check': '검수에서 떨어지면 +7',
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',
@@ -954,6 +967,8 @@
     return x;
   }).join('; ');
   const PATTERNS = [
+    [/^Move shot (\d+) (earlier|later)$/, (m, a, b) => `${a}번 샷을 ${b === 'earlier' ? '앞으로' : '뒤로'}`],
+    [/^A storyboard holds up to (\d+) shots\.$/, (m, a) => `스토리보드는 샷 ${a}개까지예요.`],
     [/^Round (\d+)$/, (m, a) => `${a}차`],
     [/^Too (short|long): at (least|most) (\d+) (characters|items)\.$/, (m, a, b, c, d) => `${a === 'short' ? '너무 짧아요' : '너무 길어요'}: ${c}${d === 'characters' ? '자' : '개'} ${b === 'least' ? '이상' : '이하'}로 입력하세요.`],
     [/^Request failed \((\d+)\)$/, (m, a) => `요청이 실패했어요 (${a})`],

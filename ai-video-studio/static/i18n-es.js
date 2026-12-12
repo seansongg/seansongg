@@ -167,6 +167,19 @@
   'Your reply. The client sees it on their review page.': 'Tu respuesta. El cliente la ve en su página de revisión.',
   'That comment is gone.': 'Ese comentario ya no existe.',
   'Not waiting for your review right now.': 'Ahora mismo no está esperando tu revisión.',
+  'Duplicate': 'Duplicar',
+  '+ Add shot': '+ Añadir plano',
+  'Bring back the removed shot': 'Recuperar el plano quitado',
+  'No still yet.': 'Todavía no hay imagen.',
+  'Make the still · ~7 cr': 'Crear la imagen · ~7 cr',
+  'A storyboard holds up to 8 shots.': 'Un storyboard admite hasta 8 planos.',
+  'Wait until the stills and clips being made are done; then shots can be added, moved or removed.': 'Espera a que terminen las imágenes y clips en curso; después podrás añadir, mover o quitar planos.',
+  'What happens in the new shot? Add "// camera move" at the end if you like (for example: // 줌인).': '¿Qué pasa en el nuevo plano? Si quieres, añade "// movimiento de cámara" al final (por ejemplo: // zoom in).',
+  'Say what happens in the new shot.': 'Di qué pasa en el nuevo plano.',
+  'A storyboard keeps at least one shot.': 'Un storyboard necesita al menos un plano.',
+  'Nothing to bring back.': 'No hay nada que recuperar.',
+  'Make a still for this shot first.': 'Primero crea la imagen de este plano.',
+  'Unknown change.': 'Cambio desconocido.',
   '+7 if it fails the check': '+7 si no pasa la revisión',
   'When a new scene picture fails that check, make it once more (one more picture: about 7 credits)': 'Si una imagen de escena nueva no pasa la revisión, crearla una vez más (una imagen más: unos 7 créditos)',
   'Three steps from a product photo to a client sign-off. Nothing costs money until you press a button that shows a price.': 'Tres pasos de una foto de producto a la aprobación del cliente. Nada cuesta dinero hasta que pulsas un botón que muestra un precio.',
@@ -1647,6 +1660,8 @@
   const why = { 'lively voice': 'voz con energía', 'a lot said': 'mucho texto', 'a question or exclamation': 'una pregunta o exclamación', 'the strongest stretch left': 'el mejor tramo restante' };
   const kinds = { 'Shorts, TikTok, Reels 9:16': 'Shorts, TikTok, Reels 9:16', 'Instagram feed 4:5': 'feed de Instagram 4:5', 'Reels cover': 'portada de Reels' };
   const PATTERNS = [
+    [/^Move shot (\d+) (earlier|later)$/, (m, a, b) => `Mover el plano ${a} ${b === 'earlier' ? 'antes' : 'después'}`],
+    [/^A storyboard holds up to (\d+) shots\.$/, (m, a) => `Un storyboard admite hasta ${a} planos.`],
     [/^Round (\d+)$/, (m, a) => `Ronda ${a}`],
     [/^Too (short|long): at (least|most) (\d+) (characters|items)\.$/, (m, a, b, c, d) => `${a === 'short' ? 'Demasiado corto' : 'Demasiado largo'}: ${b === 'least' ? 'al menos' : 'como máximo'} ${c} ${d === 'characters' ? 'caracteres' : 'elementos'}.`],
     [/^Request failed \((\d+)\)$/, (m, a) => `La solicitud falló (${a})`],

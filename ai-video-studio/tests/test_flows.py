@@ -3925,3 +3925,36 @@ def test_client_page_speaks_to_the_client_shows_the_round_and_carries_agency_rep
     client.post(f"/api/review/{tok}", json={"action": "client_approve", "who": "Client Park"})
     d = seen()["approval"]
     assert d["label"] == "Approved" and d["decision"]["action"] == "approved" and d["approved"]["by"] == "Client Park"
+
+
+def test_storyboard_shots_can_be_added_moved_duplicated_and_removed_keeping_their_stills(client, photos, monkeypatch):
+    """A client asking for a fourth shot meant a new run and paying for every still again; shots could not be moved
+    or removed (2026-12-12). Shots are edited in place, free: stills, lengths and fades move with their shot, a new
+    shot waits for its own (priced) still, a removed shot can come back, and nothing moves while stills are made."""
+    monkeypatch.setattr(recipes.regions, "near_copy", lambda a, b, limit=15.0: False)
+    f = {"product_photo": photos["product"]["id"], "product_name": "grey key box", "project_code": "TEST",
+         "shots": "Close-up: the closed box // Push in\nHero shot: the closed box // Pull back", "shot_seconds": "4",
+         "shot_lengths": [1.2, 2.5], "shot_fades": ["both", ""]}
+    rid = wait_run(client, client.post("/api/templates/storyboard_film/run", json={"fields": f}).json()["id"])["id"]
+    keys = [sh["key"] for sh in recipes.get_run(rid)["fields"]["_shots"]]
+    edit = lambda **kw: client.post(f"/api/runs/{rid}/shot-list", json=kw)
+    r = edit(op="move", i=1, to=0).json()["fields"]
+    assert [sh["key"] for sh in r["_shots"]] == keys[::-1] and r["shot_lengths"] == [2.5, 1.2] and r["shot_fades"] == ["", "both"]
+    assert r["shots"].splitlines()[0] == "Hero shot: the closed box // Pull back"
+    r = edit(op="duplicate", i=0).json()["fields"]
+    assert len(r["_shots"]) == 3 and r["_shots"][1]["key"] == keys[1] and not r["_shots"][1]["videos"] and r["shot_lengths"][1] == 2.5
+    r = edit(op="add", text="A hand lifts the lid", camera="줌인").json()["fields"]
+    new = r["_shots"][-1]
+    assert new["key"] is None and new["camera"] == "Push in" and r["shot_lengths"][-1] == 4.0
+    no = client.post(f"/api/runs/{rid}/shots/3", json={"approve": True})
+    assert no.status_code == 400 and "still" in no.json()["detail"]
+    r = edit(op="remove", i=0).json()["fields"]
+    assert [sh["key"] for sh in r["_shots"]][:2] == [keys[1], keys[0]] and len(r["_shots"]) == 3
+    r = edit(op="undo_remove").json()["fields"]
+    assert r["_shots"][0]["key"] == keys[1] and r["shot_lengths"][0] == 2.5 and len(r["_shots"]) == 4
+    run = recipes.get_run(rid)
+    run["fields"]["_kbusy"] = {"1": ["job_x"]}
+    recipes._save(run)
+    busy = edit(op="move", i=0, to=2)
+    assert busy.status_code == 400 and "being made" in busy.json()["detail"]
+    assert edit(op="remove", i=9).status_code == 400
