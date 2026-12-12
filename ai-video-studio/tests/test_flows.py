@@ -4033,3 +4033,41 @@ def test_an_ad_batch_makes_naver_and_google_wide_banners(client, photos):
         assert Image.open(assets.get(o["asset"])["path"]).size == (1200, 628)
     z = zipfile.ZipFile(io.BytesIO(client.get(f"/api/runs/{run['id']}/zip").content))
     assert "ads.csv" in z.namelist()
+
+
+def test_roles_guard_brand_rules_the_ai_label_and_lessons_and_every_change_is_recorded(client, photos, monkeypatch):
+    """With sign-in on, any maker could delete lessons, change the brand kit and the AI label, read everyone's spend
+    and resolve a client comment under any name; nothing recorded who changed what; the setup check said Ready with
+    sign-in off (2026-12-12)."""
+    from app import audit, lessons
+    monkeypatch.setattr(audit, "PATH", audit.PATH.with_name("audit_test.jsonl"))
+    audit.PATH.unlink(missing_ok=True)
+    # sign-in off: the setup check says it is a demo set-up, and the AI label can't be blanked
+    sc = client.get("/api/setup-check").json()
+    assert sc["team_ready"] is False and any(i["key"] == "signin" and not i["ok"] for i in sc["items"])
+    assert client.put("/api/brand", json={"disclosure_text": "  "}).status_code == 400
+    monkeypatch.setenv("STUDIO_AUTH", "header")
+    monkeypatch.setenv("STUDIO_ADS", "ad@co.test")
+    monkeypatch.setenv("STUDIO_ADMINS", "boss@co.test")
+    H = lambda e, n="": {"X-Forwarded-Email": e, "X-Forwarded-User": n}
+    maker, ad, boss = H("min@co.test", "Min"), H("ad@co.test", "Kim"), H("boss@co.test", "Lee")
+    try:
+        assert client.put("/api/brand", json={"disclosure_text": "Made with AI"}, headers=maker).status_code == 403
+        assert client.put("/api/brand", json={"disclosure_text": "Made with AI"}, headers=ad).status_code == 200
+        assert client.post("/api/brands", json={"name": "Other client"}, headers=maker).status_code == 403
+        lid = lessons.add("Latch stands up like a handle", "Is the latch flat?", "The latch lies flat.")["id"]
+        assert client.delete(f"/api/lessons/{lid}", headers=maker).status_code == 403
+        assert client.delete(f"/api/lessons/{lid}", headers=ad).status_code == 200
+        assert client.get("/api/spend", headers=maker).json()["by_person"] == []
+        assert "by_person" in client.get("/api/spend", headers=boss).json()
+        assert client.put("/api/budget", json={"monthly_usd": 500}, headers=boss).status_code == 200
+        assert client.get("/api/audit", headers=maker).status_code == 403
+        log = client.get("/api/audit", headers=boss).json()["entries"]
+        kinds = {e["kind"] for e in log}
+        assert {"AI label", "budget", "lesson"} <= kinds
+        label = next(e for e in log if e["kind"] == "AI label")
+        assert "Made with AI" in label["what"] and label["who"] == "Kim"
+        assert all(e["kind"] == "budget" for e in client.get("/api/audit", params={"kind": "budget"}, headers=boss).json()["entries"])
+    finally:
+        client.put("/api/brand", json={"disclosure_text": "AI-generated"}, headers=boss)
+        client.put("/api/budget", json={"monthly_usd": 0}, headers=boss)

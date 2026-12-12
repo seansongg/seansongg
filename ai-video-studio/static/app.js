@@ -2340,9 +2340,19 @@ async function openEgress() {
       <td>${r.files.map(f => `${esc(f.name)} <small>${Math.round(f.bytes / 1024)} KB${f.face ? ' · ' + esc(tr('face')) : ''}</small>`).join('<br>') || (r.chars ? `<small>${r.chars} ${esc(tr('characters of text'))}</small>` : '')}</td>
       <td>${esc(r.who || '')}${r.project ? ' · ' + esc(r.project) : ''}</td></tr>`).join('') || `<tr><td colspan="5" class="sub">${esc(tr('Nothing has been sent yet.'))}</td></tr>`;
   } catch (x) { $('egErr').textContent = x.message; $('egErr').hidden = false; }
+  renderAudit();
   if (!$('egDlg').open) $('egDlg').showModal();
 }
 $('egBtn').onclick = openEgress;
+// the studio's change record (admins): who changed the brand rules, the AI label, budgets, sign-offs (2026-12-12)
+async function renderAudit() {
+  let d; try { d = await api('/api/audit' + ($('auKind').value ? '?kind=' + encodeURIComponent($('auKind').value) : '')); } catch { $('auSec').hidden = true; return; }
+  $('auSec').hidden = false;
+  if ($('auKind').options.length === 1) $('auKind').insertAdjacentHTML('beforeend', d.kinds.map(k => `<option value="${esc(k)}">${esc(tr(k))}</option>`).join(''));
+  $('auLog').innerHTML = d.entries.map(e => `<tr><td>${when(e.t * 1000)}</td><td>${esc(tr(e.kind))}</td><td>${esc(e.what)}</td><td>${esc(e.who)}</td></tr>`).join('')
+    || `<tr><td colspan="4" class="sub">${esc(tr('Nothing recorded yet.'))}</td></tr>`;
+}
+$('auKind').onchange = renderAudit;
 $('egSave').onclick = async () => {
   try {
     await api('/api/policy', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
@@ -3076,8 +3086,8 @@ $('setupBtn').onclick = async () => {
   if (!$('setupDlg').open) $('setupDlg').showModal();
   try {
     const r = await api('/api/setup-check');
-    $('setupList').innerHTML = r.items.map(i => `<li class="${i.ok ? 'ok' : i.need === 'needed' ? 'bad' : 'opt'}"><b>${i.ok ? '✓' : i.need === 'needed' ? '!' : '–'}</b><div><span>${esc(tr(i.label))}</span> <small>${esc(tr(i.need === 'needed' ? 'needed' : 'optional'))}</small><br><small>${esc(tr(i.what))}</small>${i.ok ? '' : `<br><code>${esc(i.fix)}</code>`}</div></li>`).join('');
-    $('setupSum').textContent = tr(r.ready ? 'Ready: everything needed is here.' : 'Something needed is missing: see the lines marked !.');
+    $('setupList').innerHTML = r.items.map(i => `<li class="${i.ok ? 'ok' : i.need === 'needed' ? 'bad' : 'opt'}"><b>${i.ok ? '✓' : i.need === 'needed' ? '!' : '–'}</b><div><span>${esc(tr(i.label))}</span> <small>${esc(tr(i.need === 'needed' ? 'needed' : i.need === 'team' ? 'for a team' : 'optional'))}</small><br><small>${esc(tr(i.what))}</small>${i.ok ? '' : `<br><code>${esc(i.fix)}</code>`}</div></li>`).join('');
+    $('setupSum').textContent = tr(!r.ready ? 'Something needed is missing: see the lines marked !.' : r.team_ready === false ? 'Ready for a demo on this computer. For a team, turn sign-in on.' : 'Ready: everything needed is here.');
   } catch (x) { $('setupList').innerHTML = `<li class="bad">${esc(x.message)}</li>`; }
 };
 }

@@ -8,7 +8,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from .. import recipes, store
-from .. import auth, budget, egress
+from .. import audit, auth, budget, egress
 
 api = APIRouter()
 
@@ -32,7 +32,7 @@ def usage():
 
 
 @api.get("/api/spend")
-def spend():
+def spend(request: Request):
     """Totals for the cost panel: overall, by month, model, task and project, plus money lost
     on rejected jobs (vendors charge for moderation failures)."""
     rows = store.usage_rows()
@@ -59,7 +59,8 @@ def spend():
                   "wasted_usd": round(sum(r["cost_usd"] or 0 for r in mrows if r["status"] != "succeeded"), 2)},
         "per_result_usd": round(total / paid_ok, 2) if paid_ok else None,
         "free": {"jobs": len(local), "seconds": round(sum(j.get("est_seconds") or 0 for j in local), 1)},
-        "by_person": group(lambda r: r["user_name"]),
+        # each person's spending is for admins: everyone signed in could read everyone's (2026-12-12)
+        "by_person": group(lambda r: r["user_name"]) if _sees_people(request) else [],
         "total_usd": round(total, 2),
         "total_credits": sum(r["credits"] or 0 for r in rows),
         "jobs": len(rows),
@@ -94,7 +95,24 @@ class PolicyReq(BaseModel):
 def put_policy(req: PolicyReq, request: Request):
     auth.require(request, "admin")
     u = getattr(request.state, "user", None)
-    return egress.set_policy(req.model_dump(exclude_none=True), (u or {}).get("email", ""))
+    ch = req.model_dump(exclude_none=True)
+    out = egress.set_policy(ch, (u or {}).get("email", ""))
+    audit.log("rules", "Outside-AI rules: " + ", ".join(f"{k} = {'on' if v else 'off'}" for k, v in ch.items()), audit.who_of(request))
+    return out
+
+
+def _sees_people(request: Request) -> bool:
+    if auth.mode() == "off":
+        return True
+    u = getattr(request.state, "user", None)
+    return bool(u and "admin" in u["roles"])
+
+
+@api.get("/api/audit")
+def audit_log(request: Request, kind: str | None = None, limit: int = 300):
+    """Who changed what: sign-offs, client links, budgets, rules, brand kits, the AI label, lessons. Admins."""
+    auth.require(request, "admin")
+    return {"kinds": list(audit.KINDS), "entries": audit.entries(kind, max(1, min(1000, limit)))}
 
 
 @api.get("/api/budget")
@@ -115,5 +133,7 @@ class BudgetReq(BaseModel):
 def put_budget(req: BudgetReq, request: Request):
     auth.require(request, "admin")
     u = getattr(request.state, "user", None)
-    budget.save(req.model_dump(exclude_none=True), (u or {}).get("email", ""))
+    ch = req.model_dump(exclude_none=True)
+    budget.save(ch, (u or {}).get("email", ""))
+    audit.log("budget", "Budgets: " + ", ".join(f"{k} = {v}" for k, v in ch.items())[:250], audit.who_of(request))
     return budget.status()

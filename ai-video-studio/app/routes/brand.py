@@ -4,10 +4,10 @@ import threading
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import assets, listing, products
+from .. import assets, audit, auth, listing, products
 from .. import review as picreview
 from ..config import BRAND, DATA
 
@@ -138,9 +138,16 @@ def get_brand(kit: str | None = None):
 
 
 @api.put("/api/brand")
-def put_brand(req: BrandReq):
+def put_brand(req: BrandReq, request: Request):
+    # brand rules and the AI label are an art director's: any maker could change them (2026-12-12)
+    auth.require(request, "ad")
     cur = json.loads(BRAND_FILE.read_text()) if BRAND_FILE.exists() else {}
     upd = req.model_dump(exclude_none=True)
+    if "disclosure_text" in upd:
+        if not upd["disclosure_text"].strip():
+            raise HTTPException(400, "The AI label can be changed but not left empty: Korea's AI Basic Act expects it on realistic AI pictures.")
+        if upd["disclosure_text"].strip() != (cur.get("disclosure_text") or "AI-generated"):
+            audit.log("AI label", f"AI label: “{cur.get('disclosure_text') or 'AI-generated'}” → “{upd['disclosure_text'].strip()}”", audit.who_of(request))
     if upd.get("logo"):
         if assets.get(upd["logo"])["kind"] != "image":
             raise HTTPException(400, "The logo must be an image (PNG with transparency works best).")
@@ -150,6 +157,9 @@ def put_brand(req: BrandReq):
         if upd.get(k) and assets.get(upd[k])["kind"] != "font":
             raise HTTPException(400, "Fonts must be .ttf or .otf files.")
     BRAND_FILE.write_text(json.dumps({**cur, **upd}))
+    changed = sorted(k for k in upd if k != "disclosure_text" and upd[k] != cur.get(k))
+    if changed:
+        audit.log("brand kit", f"Brand kit “{cur.get('name') or 'in use'}” changed: {', '.join(changed)[:200]}", audit.who_of(request))
     return get_brand()
 
 
@@ -200,8 +210,10 @@ def _use_kit(kit: str) -> None:
 
 
 @api.post("/api/brands")
-def new_kit(req: KitReq):
+def new_kit(req: KitReq, request: Request):
     """A new client brand kit, in use from now on. People and look start from the kit in use."""
+    auth.require(request, "ad")
+    audit.log("brand kit", f"New brand kit “{req.name.strip()}”", audit.who_of(request))
     cur = _kit_data()
     keep = {k: v for k, v in cur.items() if k.startswith("people_") or k in ("scene_look", "auto_review", "auto_retry")}
     kid = "bk_" + uuid.uuid4().hex[:10]
@@ -214,14 +226,17 @@ def new_kit(req: KitReq):
 
 
 @api.post("/api/brands/{kit}/use")
-def use_kit(kit: str):
+def use_kit(kit: str, request: Request):
+    auth.require(request, "ad")
     _use_kit(kit)
+    audit.log("brand kit", f"Brand kit in use: {kit}", audit.who_of(request))
     return _kit_list()
 
 
 @api.delete("/api/brands/{kit}")
-def delete_kit(kit: str):
+def delete_kit(kit: str, request: Request):
     """Remove a kit that isn't in use (runs made with it keep their outputs; later steps use the kit in use)."""
+    auth.require(request, "ad")
     with _kits_lock:
         d = _kits()
         if kit == d["active"]:
@@ -229,6 +244,7 @@ def delete_kit(kit: str):
         if d["kits"].pop(kit, None) is None:
             raise HTTPException(404, "No such brand kit.")
         KITS_FILE.write_text(json.dumps(d))
+    audit.log("brand kit", f"Brand kit removed: {kit}", audit.who_of(request))
     return _kit_list()
 
 
@@ -253,14 +269,18 @@ async def list_products():
 
 
 @api.post("/api/products")
-async def save_product(req: ProductReq):
+async def save_product(req: ProductReq, request: Request):
     try:
-        return products.save(req.model_dump())
+        out = products.save(req.model_dump())
     except ValueError as e:
         raise HTTPException(400, str(e))
+    audit.log("product card", f"Product card saved: {req.name}", audit.who_of(request))
+    return out
 
 
 @api.delete("/api/products/{pid}")
-async def delete_product(pid: str):
+async def delete_product(pid: str, request: Request):
+    auth.require(request, "ad")
     products.delete(pid)
+    audit.log("product card", f"Product card removed: {pid}", audit.who_of(request))
     return {"ok": True}

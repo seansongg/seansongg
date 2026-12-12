@@ -2,10 +2,10 @@
 import asyncio
 import json
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import motion_stats, lessons, metrics, recipes, store, worker
+from .. import audit, auth, motion_stats, lessons, metrics, recipes, store, worker
 from .. import review as picreview
 from ..config import OUTPUTS
 from .runs import runway_balance, _run_or_404
@@ -103,6 +103,9 @@ async def list_lessons():
 
 
 @api.delete("/api/lessons/{lid}")
-async def delete_lesson(lid: str):
+async def delete_lesson(lid: str, request: Request):
+    # a lesson guards every later picture: removing one is an art director's call, and written down (2026-12-12)
+    auth.require(request, "ad")
     lessons.remove(lid)
+    audit.log("lesson", f"Lesson removed: {lid}", audit.who_of(request))
     return {"ok": True}

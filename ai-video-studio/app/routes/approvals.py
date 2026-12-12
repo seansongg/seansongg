@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 
-from .. import approvals, assets, recipes, store
+from .. import approvals, assets, audit, recipes, store
 from .. import auth
 from ..config import ROOT
 from .runs import _run_or_404
@@ -89,6 +89,7 @@ def approval_new_link(rid: str, request: Request):
     run = _run_or_404(rid)
     auth.require(request, "ad")
     approvals.rotate(rid)
+    audit.log("client link", f"New client link for {rid}; the old one stopped working", audit.who_of(request), run=rid)
     return _approval_payload(run, request=request)
 
 
@@ -102,6 +103,7 @@ def approval_act(rid: str, req: ApprovalReq, request: Request):
         approvals.act(run, req.action, who, role, req.note, confirm_open=req.confirm_open)
     except ValueError as e:
         raise HTTPException(400, str(e))
+    audit.log("sign-off", f"{req.action.replace('_', ' ')} on {rid}" + (f": “{req.note[:120]}”" if req.note else ""), who, run=rid, role=role)
     return _approval_payload(run, request=request)
 
 
@@ -126,8 +128,10 @@ class ResolveReq(BaseModel):
 @api.post("/api/runs/{rid}/approval/comments/{cid}/resolve")
 def approval_resolve(rid: str, cid: str, req: ResolveReq, request: Request):
     run = _run_or_404(rid)
+    # with sign-in on, resolved under the signed-in name, not whatever name was typed (2026-12-12)
+    who = req.who if auth.mode() == "off" else audit.who_of(request)
     try:
-        approvals.resolve(run, cid, req.who)
+        approvals.resolve(run, cid, who)
     except ValueError as e:
         raise HTTPException(400, str(e))
     return _approval_payload(run, request=request)
@@ -200,6 +204,7 @@ def client_act(token: str, req: ClientActReq, request: Request):
         approvals.act(run, req.action, req.who, "client", req.note, via=via)
     except ValueError as e:
         raise HTTPException(400, str(e))
+    audit.log("sign-off", f"Client: {req.action.replace('_', ' ')} on {run['id']}", f"{req.who} (client link)", run=run["id"], via=via)
     return _approval_payload(run, for_client=True)
 
 

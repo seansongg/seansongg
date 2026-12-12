@@ -30,6 +30,7 @@ FIX = {
     "faces": {"any": "The face model ships with the code (app/models); get a fresh copy of the code"},
     "runway": {"any": "Set RUNWAYML_API_SECRET, or press Enter at the start for the offline demo (no cost)"},
     "claude": {"any": "Optional: set ANTHROPIC_API_KEY to turn on picture checks and translation"},
+    "signin": {"any": "For a team: put the studio behind the company sign-in and set STUDIO_AUTH=header (see deploy/)"},
 }
 
 
@@ -72,12 +73,18 @@ def items() -> list[dict]:
         "Making new pictures, video and voice. Without it, the offline demo runs at no cost.")
     add("claude", "Claude (picture checks, translation)", review.available(), "optional",
         "Checking generated pictures against the product, translating ad lines.")
+    # "Ready" with sign-in off read as ready for a team, while anyone could change the brand rules (2026-12-12)
+    from . import auth
+    add("signin", "Sign-in for a team", auth.mode() != "off", "team",
+        "With sign-in off, anyone who can open the studio can change the brand rules, the AI label and the budgets. "
+        "Fine for a demo on one computer.")
     return out
 
 
 def summary() -> dict:
     it = items()
-    return {"os": _os(), "ready": all(i["ok"] for i in it if i["need"] == "needed"), "items": it}
+    ready = all(i["ok"] for i in it if i["need"] == "needed")
+    return {"os": _os(), "ready": ready, "team_ready": ready and all(i["ok"] for i in it if i["need"] == "team"), "items": it}
 
 
 if __name__ == "__main__":                              # check-mac.command prints this
@@ -85,4 +92,5 @@ if __name__ == "__main__":                              # check-mac.command prin
     for i in s["items"]:
         mark = "OK " if i["ok"] else ("!! " if i["need"] == "needed" else "-- ")
         print(f"{mark}{i['label']}" + ("" if i["ok"] else f"\n     → {i['fix']}"))
-    print("\nReady." if s["ready"] else "\nSomething needed is missing (marked !!).")
+    print(("\nReady." if s["team_ready"] else "\nReady for a demo on this computer. For a team, turn sign-in on.")
+          if s["ready"] else "\nSomething needed is missing (marked !!).")
