@@ -28,6 +28,10 @@ change the user did not ask for):
   against, half-hidden behind or growing out of another object? An empty coat hook jammed against a mirror's rim
   passed a check that looked only at the product (2026-12-12). A wrong background object on a plain wall can be
   removed on this computer, free, before paying for a new picture.
+- When removing something that touches another object's edge (a mirror's rim, a frame, a shelf), fill along that
+  edge (from the clean parts above and below it at the same distance from the edge), never across it, and before
+  showing it compare the edge before and after at full resolution: it must run as smoothly as elsewhere. A hook
+  filled from the wall around it left the mirror's rim broken and stepped, and was shown as fixed (2026-12-12).
 - A product box you estimate by eye is not a person's mark: snap it to the product (`depth.refine_box`) and save
   it as automatic. Eye-estimated boxes marked "person" missed a lid corner and took in a strip of table (2026-12-09).
 - Before showing a clip, watch its frames for physics: a held or dropped object (stays in the fingers until set
