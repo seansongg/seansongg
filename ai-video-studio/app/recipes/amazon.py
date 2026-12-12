@@ -757,11 +757,13 @@ def _plain_prompt(key: str, f: dict, brand: dict) -> str:
     return _fit_prompt([(0, head), (0, look), (0, "The product as in the reference image.")])
 
 
+# the studio way against the plain way; one alone to check a fix without paying for the comparison (2026-12-12)
+ARMS = ("studio", "plain")
 DRAWN = ("The product picture looks like a drawing, not a photo: the pictures will copy its drawn shape and shading "
          "whatever the words say. Use a real photo of the product.")
 
 
-def experiment_preview(rid: str, keys: list[str]) -> list[dict]:
+def experiment_preview(rid: str, keys: list[str], arms: tuple = ARMS) -> list[dict]:
     """The exact prompts an experiment would send, each with the prompt checks' notes. Free: nothing is sent. A car
     appeared in 4 of 6 paid pictures from sentences that could have been read first (2026-12-11)."""
     run = get_run(rid)
@@ -776,17 +778,17 @@ def experiment_preview(rid: str, keys: list[str]) -> list[dict]:
     drawn = [DRAWN] if f.get("product_photo") and regions.looks_drawn(assets.get(f["product_photo"])["path"]) else []
     out = []
     for k in keys:
-        for arm in ("studio", "plain"):
+        for arm in [a for a in ARMS if a in arms]:
             prompt = _scene_prompt(k, f, brand) if arm == "studio" else _plain_prompt(k, f, brand)
             out.append({"key": k, "arm": arm, "prompt": prompt, "notes": promptlint.check(prompt, own, product=product) + drawn})
     return out
 
 
-async def start_experiment(rid: str, keys: list[str], per_arm: int, force: bool = False) -> dict:
+async def start_experiment(rid: str, keys: list[str], per_arm: int, force: bool = False, arms: tuple = ARMS) -> dict:
     """Make each scene the studio way and the plain way, per_arm pictures each. They never replace pictures in use.
     Refused while a prompt has a problem the checks find, unless force: the money goes only on prompts read first."""
     if not force:
-        bad = [p for p in experiment_preview(rid, keys) if p["notes"]]
+        bad = [p for p in experiment_preview(rid, keys, arms) if p["notes"]]
         if bad:
             raise ValueError("Nothing was sent: a prompt has a problem. " + "; ".join(
                 f"{p['key']} ({p['arm']}): {p['notes'][0]}" for p in bad[:3]))
@@ -799,11 +801,14 @@ async def start_experiment(rid: str, keys: list[str], per_arm: int, force: bool 
     if not keys:
         raise ValueError("Pick at least one picture to test.")
     per_arm = max(1, min(4, int(per_arm)))
-    _check_credits(len(keys) * 2 * per_arm * SCENE_CREDITS)
+    n_arms = len([a for a in ARMS if a in arms])
+    if not n_arms:
+        raise ValueError("Pick the studio way, the plain way or both.")
+    _check_credits(len(keys) * n_arms * per_arm * SCENE_CREDITS)
     brand, _ = ACT["brand"](f.get("brand_kit"))
     jobs = []
     for k in keys:
-        for arm in ("studio", "plain"):
+        for arm in [a for a in ARMS if a in arms]:
             prompt = _scene_prompt(k, f, brand) if arm == "studio" else _plain_prompt(k, f, brand)
             refs = _scene_refs(f, k) if arm == "studio" else [{"asset": f["product_photo"], "tag": "product", "person": False}]
             for _ in range(per_arm):

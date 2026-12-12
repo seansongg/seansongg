@@ -4766,3 +4766,18 @@ def test_an_experiment_with_a_drawn_product_picture_is_not_sent(client, photos):
     r = client.post("/api/experiments", json={"rid": run["id"], "keys": ["life"], "per_arm": 1})
     assert r.status_code == 400 and "drawing" in r.json()["detail"]
     assert client.post("/api/experiments", json={"rid": run["id"], "keys": ["life"], "per_arm": 1, "force": True}).status_code == 200
+
+
+def test_an_experiment_can_send_the_studio_way_alone_for_half_the_credits(client, photos, monkeypatch):
+    """Checking a fix needs the studio's pictures, not the comparison: a third mug experiment would have paid 21 of its
+    42 credits for plain-way pictures nobody needed (2026-12-12)."""
+    from app import regions as _rg; monkeypatch.setattr(_rg, "looks_drawn", lambda p: False)   # (the test photo is a drawing)
+    run = _listing(client, photos)
+    pv = client.post("/api/experiments/preview", json={"rid": run["id"], "keys": ["life", "step0"], "arms": ["studio"]}).json()["prompts"]
+    assert [p["arm"] for p in pv] == ["studio", "studio"]
+    r = client.post("/api/experiments", json={"rid": run["id"], "keys": ["life", "step0"], "per_arm": 1, "arms": ["studio"]})
+    assert r.status_code == 200, r.text
+    assert len(r.json()["items"]) == 2
+    both = client.post("/api/experiments", json={"rid": run["id"], "keys": ["life"], "per_arm": 1}).json()
+    assert len(both["items"]) == 2                                        # both ways, as before
+    assert client.post("/api/experiments", json={"rid": run["id"], "keys": ["life"], "per_arm": 1, "arms": []}).status_code == 400
