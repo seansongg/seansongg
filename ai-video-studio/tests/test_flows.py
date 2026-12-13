@@ -1551,6 +1551,9 @@ const { chromium } = require('playwright');
   out.sent = await p.evaluate(() => sent); out.fitted = await pts(); out.msg = await p.evaluate(() => $('lgFitMsg').textContent);
   out.held = await p.evaluate(() => { const s = $('lgStage').getBoundingClientRect(), d = $('lgDlg').getBoundingClientRect(); return s.right <= d.right + 1 && [...document.querySelectorAll('#lgMarks circle')].every(c => { const r = c.getBoundingClientRect(); return r.left >= s.left - 1 && r.right <= s.right + 1 && r.top >= s.top - 1 && r.bottom <= s.bottom + 1; }); });
   await p.evaluate(() => $('lgWide').click()); out.back = await pts();
+  await p.evaluate(() => { LG.pts = [[-0.6, 0.8], [1.4, 0.9], [1.4, 0.3], [-0.2, 0.1]]; $('lgWide').click(); $('lgFit').textContent = 'Calcular las esquinas ocultas con el tamaño del producto'; });
+  await p.setViewportSize({ width: 390, height: 844 }); await p.evaluate(() => lgDraw());
+  out.narrow = await p.evaluate(() => { const d = $('lgDlg').getBoundingClientRect(); return [$('lgFit').scrollWidth <= $('lgFit').clientWidth + 1, $('lgStage').getBoundingClientRect().right <= d.right]; });
   console.log(JSON.stringify(out)); await b.close(); })();
 """
     res = subprocess.run(["node", "-e", run], input=json.dumps([css, code, dlg]), capture_output=True, text=True, timeout=120)
@@ -1567,6 +1570,7 @@ const { chromium } = require('playwright');
     assert len(r["sent"][0][1]["quad"]) == 4 and near(r["sent"][0][1]["below"][0], (0.3, 0.95)) and near(r["sent"][0][1]["below"][1], (0.7, 0.95))
     assert near(r["fitted"][0], (-0.6, 0.8)) and len(r["fitted"]) == 4 and "19 x 12 x 7 cm" in r["msg"] and "nearest fit" in r["msg"], r
     assert r["held"], "a corner worked out far outside must still be on the screen, inside the dialog, to be moved"
+    assert r["narrow"] == [True, True], "on a phone the longest button label (Spanish) and the marking area stay inside the dialog"
     assert all(0 <= v <= 1 for pt in r["back"] for v in pt), r["back"]             # room switched off: back inside the picture
     assert _korean(["The surface runs off the picture: give me room around it"])[0] != "The surface runs off the picture: give me room around it"
     import re

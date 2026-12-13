@@ -1045,6 +1045,8 @@ html:lang(ko) body{word-break:keep-all;overflow-wrap:anywhere}
 .lg-marks{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #lgStage.lg-wide{background:rgba(127,127,127,.16);border-radius:8px}
 #lgStage.lg-wide img{border-radius:0}
+#lgFitRow{flex-wrap:wrap}
+#lgFitRow .btn{white-space:normal;text-align:left;max-width:100%}
 .lg-low{fill:#ffb020;stroke:#fff;stroke-width:1.5}
 .lg-frame{fill:none;stroke:rgba(255,255,255,.7);stroke-width:1;stroke-dasharray:4 3}
 .lg-poly{fill:rgba(143,123,255,.18);stroke:#8f7bff;stroke-width:2}
