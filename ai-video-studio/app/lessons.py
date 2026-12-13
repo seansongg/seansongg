@@ -74,6 +74,13 @@ BUILTIN = [
      "guard": "True real-world sizes.",
      "check": "Are all objects a believable real size next to the product and the hands (a watch, a key, a passport)?",
      "from": "A child-sized watch; a passport wallet far too small for the box."},
+    {"id": "proportions", "title": "The product too tall, too flat or too deep",
+     "guard": "The product keeps the proportions of the reference photo that shows it whole: the same width to depth "
+              "to height.",
+     "check": "Does the product have the proportions of the reference photo that shows it whole (its width against "
+              "its height and its depth), neither taller nor flatter?",
+     "from": "A box came out 11% too tall in every wide picture and in a film; sizes in centimetres in the prompt did "
+             "not hold it (2026-12-12)."},
     {"id": "plain-face", "needs": "patterned", "title": "A face of the product drawn plain",
      "guard": "Every face of the product shows the material's own pattern and grain as in the reference photos, large "
               "evenly lit faces too.",

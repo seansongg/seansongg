@@ -467,6 +467,7 @@
   'Set the logo on the product card again: its close-up also gives the material\'s pattern.': 'Vuelve a poner el logo en la ficha del producto: su primer plano también da el dibujo del material.',
   'The product picture looks like a drawing, not a photo: the pictures will copy its drawn shape and shading whatever the words say. Use a real photo of the product.': 'La imagen del producto parece un dibujo, no una foto: las imágenes copiarán su forma y sombreado dibujados, digan lo que digan las palabras. Usa una foto real del producto.',
   'Real material laid': 'Material real puesto',
+  'The letters were softened to the picture\'s own focus where they sit.': 'Las letras se suavizaron al enfoque de la imagen donde están.',
   '+7 if it fails the check': '+7 si no pasa la revisión',
   'When a new scene picture fails that check, make it once more (one more picture: about 7 credits)': 'Si una imagen de escena nueva no pasa la revisión, crearla una vez más (una imagen más: unos 7 créditos)',
   'Three steps from a product photo to a client sign-off. Nothing costs money until you press a button that shows a price.': 'Tres pasos de una foto de producto a la aprobación del cliente. Nada cuesta dinero hasta que pulsas un botón que muestra un precio.',
@@ -1947,6 +1948,8 @@
   const why = { 'lively voice': 'voz con energía', 'a lot said': 'mucho texto', 'a question or exclamation': 'una pregunta o exclamación', 'the strongest stretch left': 'el mejor tramo restante' };
   const kinds = { 'Shorts, TikTok, Reels 9:16': 'Shorts, TikTok, Reels 9:16', 'Instagram feed 4:5': 'feed de Instagram 4:5', 'Reels cover': 'portada de Reels' };
   const PATTERNS = [
+    [/^The fact "(.+)" says something is not there\. A photo from the front can't show a part's sides: check the fact against a photo taken at an angle before a picture is marked wrong by it\.$/, (m, a) => `El dato "${a}" dice que algo no está. Una foto de frente no muestra los lados de una pieza: comprueba el dato con una foto tomada en ángulo antes de dar por mala una imagen.`],
+    [/^This (surface|face) reads about (\d+)% too (shallow|deep|short|tall) for its width against the card's size: the product may be drawn out of proportion in this picture\.$/, (m, a, n, w) => `Esta cara se ve un ${n}% demasiado ${({shallow:'poco profunda',deep:'profunda',short:'baja',tall:'alta'})[w]} para su ancho frente al tamaño de la ficha: el producto puede estar desproporcionado en esta imagen.`],
     [/^The photo "(.+)" cuts the product off at its edges: pictures copying it can't tell its width against its height and draw it too tall or too short\. Add a photo of that view with the whole product inside the frame\.$/, (m, a) => `La foto "${a}" corta el producto en los bordes: las imágenes que la copian no pueden saber su ancho frente a su alto y lo dibujan demasiado alto o bajo. Añade una foto de esa vista con el producto entero dentro del encuadre.`],
     [/^Real material laid on a face of: (.+)$/, (m, a) => `Material real puesto en una cara de: ${a}`],
     [/^Shot (\d+) clip$/, (m, a) => `Clip del plano ${a}`],

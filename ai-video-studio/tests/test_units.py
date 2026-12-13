@@ -2304,3 +2304,114 @@ def test_a_card_photo_that_cuts_the_product_off_is_pointed_out(tmp_path, monkeyp
     said = next(g for g in products.gaps({**card, "photos": [{"asset": "a_cut", "part": "box closed, front"}]}) if "cuts the product off" in g)
     import re, test_flows
     assert re.search("[가-힣]", test_flows._korean([said])[0])
+
+
+def _project(points, f, cam, look, W, H):
+    """Pixels of 3-D points for a pinhole camera at cam looking at look (z up)."""
+    cam, look = np.array(cam, float), np.array(look, float)
+    fwd = (look - cam) / np.linalg.norm(look - cam)
+    right = np.cross(fwd, [0, 0, 1.0]); right /= np.linalg.norm(right)
+    up = np.cross(right, fwd)
+    out = []
+    for p in points:
+        d = np.array(p, float) - cam
+        out.append((W / 2 + f * (d @ right) / (d @ fwd), H / 2 - f * (d @ up) / (d @ fwd)))
+    return out
+
+
+def test_the_corners_marked_for_the_logo_say_when_the_product_is_out_of_proportion():
+    """A box came out 11% too tall in every wide picture and a film (2026-12-12/13) and nothing in the studio measured
+    it: the proportions were read off by eye, once 10% wrong. The four corners a person marks for the logo hold the
+    answer: a rectangle's own right angle gives the camera, and with it the rectangle's real proportions."""
+    from app import logo
+    W, H = 1600, 1200
+    lid = lambda w, d: [(-w / 2, -d / 2, 7), (w / 2, -d / 2, 7), (w / 2, d / 2, 7), (-w / 2, d / 2, 7)]   # front-left first
+    for cam in ((30, -45, 30), (-25, -50, 22), (10, -60, 45)):
+        q = _project(lid(19, 12), 1400, cam, (0, 0, 5), W, H)
+        got = logo.proportion(q, W, H)
+        assert got and abs(got / (19 / 12) - 1) < 0.02, (cam, got)
+        assert logo.out_of_proportion(q, W, H, 19 / 12) == 0
+        # corners marked a few pixels off stay within what is said
+        rng = np.random.default_rng(1)
+        wob = [(x + rng.normal(0, 3), y + rng.normal(0, 3)) for x, y in q]
+        assert logo.out_of_proportion(wob, W, H, 19 / 12) == 0, logo.proportion(wob, W, H)
+    near = (16, -24, 16)                                                         # a lid filling the frame
+    assert logo.out_of_proportion(_project(lid(19, 12), 1400, near, (0, 0, 6), W, H), W, H, 19 / 12) == 0
+    deep = _project(lid(19, 14.4), 1400, near, (0, 0, 6), W, H)                  # drawn 20% too deep
+    off = logo.out_of_proportion(deep, W, H, 19 / 12)
+    assert -24 <= off <= -14, off
+    front = [(-9.5, 0, 0), (9.5, 0, 0), (9.5, 0, 8.4), (-9.5, 0, 8.4)]            # a front face 20% too tall
+    off = logo.out_of_proportion(_project(front, 1400, (14, -22, 12), (0, 0, 4), W, H), W, H, 19 / 7)
+    assert -24 <= off <= -14, off
+    small = _project(lid(19, 14.4), 1400, (60, -90, 60), (0, 0, 5), W, H)        # the same lid small in the frame:
+    assert logo.out_of_proportion(small, W, H, 19 / 12) == 0                     # too little to go on, so nothing is said
+    # a view too flat to tell (a very long lens) says nothing rather than something wrong
+    flat = _project(lid(19, 14.4), 60000, (1200, -1800, 1200), (0, 0, 5), W, H)
+    assert logo.out_of_proportion(flat, W, H, 19 / 12) == 0
+
+
+def test_letters_laid_on_a_surface_out_of_focus_are_as_soft_as_it_is(tmp_path):
+    """A close-up of a lid falling out of focus got its logo laid as sharp as a sticker (2026-12-13). The letters now
+    take the picture's own softness where they sit, read from the surface's grain; on a sharp picture nothing changes."""
+    from PIL import ImageDraw, ImageFilter, ImageFont
+    from app import logo
+    import pathlib
+    font = ImageFont.truetype(str(pathlib.Path(__file__).resolve().parents[1] / "app" / "fonts" / "CormorantGaramond-Medium.ttf"), 120)
+    mask = Image.new("L", (900, 160), 0)
+    ImageDraw.Draw(mask).text((10, 5), "THORNE & VALE", font=font, fill=255)
+    mask.save(tmp_path / "mask.png")
+    rng = np.random.default_rng(5)
+    W, H = 1600, 1200
+    grain = np.clip(150 + rng.normal(0, 14, (H, W)), 0, 255)
+
+    def lay(blur_right):
+        g = grain.copy()
+        if blur_right == "uneven":                                   # sharp all over, but the grain 2.5 times stronger on the left
+            g = 150 + (g - 150) * (1 - 0.6 * np.clip((np.arange(W) - 500) / 400, 0, 1))[None, :]
+        elif blur_right:                                             # the right half of the picture is out of focus
+            soft = np.asarray(Image.fromarray(g.astype("uint8")).filter(ImageFilter.GaussianBlur(5))).astype(float)
+            ramp = np.clip((np.arange(W) - 700) / 200, 0, 1)[None, :]
+            g = g * (1 - ramp) + soft * ramp
+        pic = Image.fromarray(np.stack([g] * 3, -1).astype("uint8")); pic.save(tmp_path / "p.png")
+        notes = []
+        out = logo.lay(tmp_path / "p.png", [[0.1, 0.8], [0.9, 0.8], [0.9, 0.3], [0.1, 0.3]], {"style": "dark", "ratio": 0.45},
+                       tmp_path / "mask.png", "19 x 12 x 7 cm", out=tmp_path / "o.png", notes=notes)
+        ink = 1 - np.asarray(Image.open(out).convert("L").resize((W, H), Image.BOX)).astype(float) / np.maximum(g, 1)
+        ink = np.asarray(Image.fromarray(np.clip(ink * 255, 0, 255).astype("uint8")).filter(ImageFilter.GaussianBlur(1.5))).astype(float) / 255
+        edge = lambda a: float(np.abs(np.diff(a, axis=1)).max())
+        return notes, edge(ink[450:750, 420:650]), edge(ink[450:750, 950:1180])
+    notes, left, right = lay(True)
+    assert any("softened" in n for n in notes), notes
+    assert right < left * 0.6, (left, right)                           # soft where the picture is soft
+    notes2, l2, r2 = lay(False)
+    assert not any("softened" in n for n in notes2) and r2 > l2 * 0.8, (notes2, l2, r2)   # a sharp picture: as before
+    assert left > l2 * 0.8                                              # and the in-focus end keeps its edge
+    # on real pictures the first version softened letters on sharp lids: grain is uneven on any lit, mottled surface
+    notes3, l3, r3 = lay("uneven")
+    assert not any("softened" in n for n in notes3) and r3 > l3 * 0.8, (notes3, l3, r3)
+
+
+def test_what_the_studio_learned_from_a_latch_painted_out_wrongly():
+    """A latch's back plate and pin heads were painted out of a picture because a card fact, written off a front-on
+    photo, said no fixing shows; the owner's photo of the real box showed the picture had been right (2026-12-13). The
+    card now questions a fact that rules a fixing out, the picture check asks about proportions, and the new notes
+    read in Korean."""
+    import re, test_flows
+    from app import lessons, products, promptlint
+    card = {"name": "Grey box", "size": "19 x 12 x 7 cm", "photos": [],
+            "facts": ["Inside: grey lining", "Fastened, the latch is thin and flat; its two small screws are hidden, so no screw shows"]}
+    said = [g for g in products.gaps(card) if "says something is not there" in g]
+    assert len(said) == 1 and "photo taken at an angle" in said[0]
+    card["facts"][1] = "Latch: two flat halves of polished chrome"
+    assert not any("says something is not there" in g for g in products.gaps(card))
+    g = lessons.guards(None, text="a ceramic mug")
+    assert "keeps the proportions of the reference photo" in g
+    s = next(x["guard"] for x in lessons.BUILTIN if x["id"] == "proportions")
+    assert promptlint.check(s, "a ceramic mug", product="a ceramic mug") == [] and not promptlint.strays(s, "")
+    assert any(x["id"] == "proportions" for x in lessons.checks(None, {"name": "a ceramic mug"}))
+    texts = [said[0], "This surface reads about 14% too deep for its width against the card's size: the product may be drawn out of proportion in this picture.",
+             "This face reads about 20% too tall for its width against the card's size: the product may be drawn out of proportion in this picture.",
+             "The letters were softened to the picture's own focus where they sit."]
+    ko = test_flows._korean(texts)
+    assert all(re.search("[가-힣]", k) and k != e for k, e in zip(ko, texts)), ko
+    assert "높게" in ko[2] and "깊게" in ko[1]

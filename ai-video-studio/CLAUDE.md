@@ -54,6 +54,11 @@ change the user did not ask for):
   too tall in every wide picture from a "front" photo cut off at both sides (2026-12-12).
 - A product box you estimate by eye is not a person's mark: snap it to the product (`depth.refine_box`) and save
   it as automatic. Eye-estimated boxes marked "person" missed a lid corner and took in a strip of table (2026-12-09).
+- Before correcting a picture to a product fact, check the fact against a real photo of that view: a fact read off a
+  front-on photo says nothing about a part's sides. A latch's back plate and pin heads, which are real, were painted
+  out to match "no screw shows" (2026-12-13). Ask the user for a photo of the real product, whole and at an angle.
+- Change only what was pointed at. A difference in how a part is built is settled by a real photo and, if the picture
+  is wrong, by a new picture; it is never repainted. Removing "the screws" became removing a plate (2026-12-13).
 - Before an earlier deliverable is passed on (another session, the client), check its frames against today's product
   facts: two films from before the latch facts and the real logo were nearly handed over as they were (2026-12-13).
 - A still put into a film by hand gets its product marked before a camera move, and the first and last frames are

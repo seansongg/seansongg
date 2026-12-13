@@ -4526,7 +4526,7 @@ def test_a_plain_generated_surface_gets_the_real_materials_pattern_before_the_lo
     assert logo.mottle(src, area, 1000) < 0.002 and got > real * 0.5, (got, real)
     assert any("pattern" in n for n in j["inputs"]["notes"])
     j2, out2, src2 = lay(True)                                                    # already has its pattern
-    assert not j2["inputs"]["notes"]
+    assert not any("pattern" in n or "softened" in n for n in j2["inputs"]["notes"])    # (a drawn lid's proportions may be noted)
     assert np.abs(out2[area] - src2[area]).max() <= 2
 
 

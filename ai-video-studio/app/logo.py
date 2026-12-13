@@ -190,6 +190,16 @@ def lay(picture: Path, quad: list, logo: dict, mask: Path, size: str = "", out: 
     big = m.transform((W * s, H * s), Image.PERSPECTIVE, tuple(c), Image.BICUBIC)
     a = np.asarray(big.resize((W, H), Image.BOX).filter(ImageFilter.GaussianBlur(0.5))).astype(float)[..., None] / 255
     px = np.asarray(im).astype(float)
+    if dims and notes is not None:
+        off = out_of_proportion(q, W, H, long_mm / depth_mm)
+        if off:
+            notes.append(f"This surface reads about {abs(off)}% too {'shallow' if off > 0 else 'deep'} for its width against "
+                         "the card's size: the product may be drawn out of proportion in this picture.")
+    soft = _focus(px, q, corners, a[..., 0])
+    if soft is not None:
+        a = soft[..., None]
+        if notes is not None:
+            notes.append("The letters were softened to the picture's own focus where they sit.")
     if pattern and Path(pattern).exists():
         px = _material(px, q, Hm, pattern, lw * float(logo.get("pattern_per_logo") or 1.6), long_mm / depth_mm, a[..., 0], notes)
     ratio = float(logo.get("ratio") or (0.45 if logo.get("style") != "light" else 1.4))
@@ -313,9 +323,146 @@ def material(picture: Path, quad: list, logo: dict, mask: Path, pattern: Path, s
     lw = min(0.9, float(logo.get("width_mm") or 0) / (nums[0] * k)) if logo.get("width_mm") else 0.4
     sample = lw * float(logo.get("pattern_per_logo") or 1.6) * nums[0]         # the pattern sample's real width
     px = np.asarray(im).astype(float)
+    if notes is not None:
+        off = out_of_proportion(q, W, H, nums[i] / nums[j])          # the first edge runs along the face's length
+        if off:
+            notes.append(f"This face reads about {abs(off)}% too {'short' if off > 0 else 'tall'} for its width against the "
+                         "card's size: the product may be drawn out of proportion in this picture.")
     res = _material(px, q, None, pattern, sample / nums[i], nums[i] / nums[j], np.zeros((H, W)), notes, soft=True)
     if res is px:
         raise ValueError(BARE)
     out = out or OUTPUTS / f"logo_lay_{uuid.uuid4().hex[:12]}.png"
     Image.fromarray(np.clip(res, 0, 255).astype("uint8")).save(out)
+    return out
+
+
+def proportion(q: list, W: int, H: int) -> float | None:
+    """The real length-to-depth ratio of a flat rectangle seen in perspective: q = its four corners in pixels, the first
+    edge along its length. The camera's focal length comes from the rectangle's own right angle (its two sets of
+    parallel edges), so no size has to be known. None when the view is too flat to tell (edges nearly parallel: a
+    long lens) or the corners don't make a rectangle a camera could see."""
+    cx, cy = W / 2, H / 2
+    pts = [(x - cx, y - cy) for x, y in q]
+    h = _homography([(0, 0), (1, 0), (1, 1), (0, 1)], pts)
+    h1, h2 = (h[0], h[3], h[6]), (h[1], h[4], h[7])
+    zz = h1[2] * h2[2]
+    if abs(zz) < 1e-9:
+        return None
+    f2 = -(h1[0] * h2[0] + h1[1] * h2[1]) / zz
+    if not np.isfinite(f2) or f2 <= 0:
+        return None
+    f = float(np.sqrt(f2))
+    if not 0.3 * max(W, H) <= f <= 8 * max(W, H):          # outside what cameras do: the corners are off, or too flat a view
+        return None
+    n = lambda v: float(np.sqrt((v[0] ** 2 + v[1] ** 2) / f2 + v[2] ** 2))
+    return n(h1) / n(h2)
+
+
+OFF = 12             # per cent: less than this is not said
+
+
+def out_of_proportion(q: list, W: int, H: int, expected: float) -> int:
+    """How far (per cent, signed) a marked surface's length-to-depth ratio is from the card's; 0 when within OFF or
+    when it can't be told. A box was 11% too tall in every wide picture and nothing measured it: the corners marked
+    for the logo already hold the answer (2026-12-13). Corners are marked by hand, and on a small or flat-on surface
+    a few pixels move the answer by 20%: it is said only when corners nudged the way a hand would still all agree."""
+    if not expected or proportion(q, W, H) is None:
+        return 0
+    rng = np.random.default_rng(7)
+    sd = 0.002 * max(W, H)
+    offs = []
+    for _ in range(40):
+        got = proportion([(x + rng.normal(0, sd), y + rng.normal(0, sd)) for x, y in q], W, H)
+        if got is None:
+            return 0
+        offs.append((got / expected - 1) * 100)
+    lo, mid, hi = np.percentile(offs, [10, 50, 90])
+    if abs(mid) < OFF or (lo < OFF / 2 and hi > -OFF / 2):
+        return 0
+    return int(round(mid))
+
+
+def _focus(px: np.ndarray, q: list, corners: list, alpha: np.ndarray) -> np.ndarray | None:
+    """The letters as soft as the picture is where they sit, or None when nothing needs to change. A close-up with the
+    lid falling out of focus got letters as sharp as a sticker (2026-12-13). The picture's own sharpest patch of this
+    surface is blurred step by step until it is as soft as the surface under each end of the letters: that step is the
+    blur the letters get there."""
+    from PIL import ImageDraw
+    Hh, Ww = alpha.shape
+    L = (px * [0.299, 0.587, 0.114]).sum(2)
+    m = Image.new("L", (Ww, Hh), 0)
+    ImageDraw.Draw(m).polygon([tuple(p) for p in q], fill=255)
+    inside = np.asarray(m) > 0
+    ys, xs = np.nonzero(inside)
+    if len(xs) < 4000:
+        return None
+    x0, x1, y0, y1 = max(0, xs.min()), min(Ww, xs.max() + 1), max(0, ys.min()), min(Hh, ys.max() + 1)
+    Lc = L[y0:y1, x0:x1]
+    # well inside the surface: a tile on its border reads the border as grain, and the plain surface beside it as
+    # out of focus (letters on a flat lid came out blurred in the tests, 2026-12-13)
+    edge = int(max(9, min(x1 - x0, y1 - y0) / 20)) | 1
+    ins = np.asarray(m.filter(ImageFilter.MinFilter(edge)))[y0:y1, x0:x1] > 0
+    # two grains: the finest (lost first) and a coarser one (still there when the finest is gone), so a heavy blur
+    # isn't read as a light one once the finest grain is down in the picture's own rounding noise
+    bands = lambda a: (np.abs(a - _blur(a, 1.5)), np.abs(_blur(a, 2) - _blur(a, 6)))
+    f1, f2 = bands(Lc)
+    t = int(max(20, min(x1 - x0, y1 - y0) / 14))
+    tiles = []
+    for ty in range(0, Lc.shape[0] - t + 1, t):
+        for tx in range(0, Lc.shape[1] - t + 1, t):
+            if ins[ty:ty + t, tx:tx + t].all():
+                tiles.append((float(f1[ty:ty + t, tx:tx + t].mean()), tx + t / 2 + x0, ty + t / 2 + y0, tx, ty,
+                              float(f2[ty:ty + t, tx:tx + t].mean())))
+    if len(tiles) < 8:
+        return None
+    best = max(tiles)
+    if best[0] < 0.8:                                   # a surface with no grain to read the focus from
+        return None
+    if sum(e[0] >= 0.6 * best[0] for e in tiles) < 2:
+        return None                                     # one odd sharp spot is not a zone in focus
+    patch = Lc[best[4]:best[4] + t, best[3]:best[3] + t]
+    pad = np.pad(patch, 2 * t, mode="reflect")
+    steps = [0, 0.7, 1, 1.5, 2, 3, 4, 6, 8, 11]
+    curve = []
+    for sg in steps:
+        b = np.round(pad if sg == 0 else _blur(pad, sg))             # rounded as the picture's own pixels are
+        c1, c2 = bands(b)
+        curve.append((float(c1[2 * t:-2 * t, 2 * t:-2 * t].mean()), float(c2[2 * t:-2 * t, 2 * t:-2 * t].mean())))
+    n0 = 0.15
+
+    def sigma_at(x, y):
+        near = sorted(tiles, key=lambda e: (e[1] - x) ** 2 + (e[2] - y) ** 2)[:4]
+        e1, e2 = float(np.median([n[0] for n in near])), float(np.median([n[5] for n in near]))
+        if e1 > best[0] / 4:
+            # grain varies two- or threefold across any lit, mottled surface in sharp focus; only a fall to under a
+            # quarter of the sharpest part is read as focus (letters on sharp pictures were softened, 2026-12-13)
+            return 0.0
+        err = [np.log((e1 + n0) / (c1 + n0)) ** 2 + np.log((e2 + n0) / (c2 + n0)) ** 2 for c1, c2 in curve]
+        return float(steps[int(np.argmin(err))])
+    (ax, ay), (bx, by) = [((corners[0][0] + corners[3][0]) / 2, (corners[0][1] + corners[3][1]) / 2),
+                          ((corners[1][0] + corners[2][0]) / 2, (corners[1][1] + corners[2][1]) / 2)]
+    sig = [sigma_at(ax + (bx - ax) * u, ay + (by - ay) * u) for u in (0.0, 0.5, 1.0)]
+    if max(sig) < 0.6:
+        return None
+    yy, xx = np.mgrid[0:Hh, 0:Ww]
+    u = np.clip(((xx - ax) * (bx - ax) + (yy - ay) * (by - ay)) / max((bx - ax) ** 2 + (by - ay) ** 2, 1e-6), 0, 1)
+    field = np.where(u < 0.5, sig[0] + (sig[1] - sig[0]) * u * 2, sig[1] + (sig[2] - sig[1]) * (u - 0.5) * 2)
+    levels = [sg for sg in steps if sg <= max(sig) + 1e-6] or [0]
+    if levels[-1] < max(sig):
+        levels.append(steps[min(len(steps) - 1, steps.index(levels[-1]) + 1)])
+    stack = [alpha if sg == 0 else _blur(alpha, sg) for sg in levels]
+    out = np.zeros_like(alpha)
+    for i, sg in enumerate(levels):                      # each pixel: between the two blur steps around its own
+        lo = levels[i - 1] if i else None
+        hi = levels[i + 1] if i + 1 < len(levels) else None
+        w = np.zeros_like(alpha)
+        if lo is not None:
+            w = np.where((field >= lo) & (field <= sg), (field - lo) / max(sg - lo, 1e-6), w)
+        if hi is not None:
+            w = np.where((field > sg) & (field <= hi), (hi - field) / max(hi - sg, 1e-6), w)
+        if lo is None:
+            w = np.where(field <= sg, 1.0, w)
+        if hi is None:
+            w = np.where(field >= sg, 1.0, w)
+        out += w * stack[i]
     return out

@@ -263,6 +263,14 @@ def gaps(card: dict | None, steps: list[str] | None = None) -> list[str]:
             continue
         if ("left" in sides and "right" in sides) or ("top" in sides and "bottom" in sides):
             cut.append(p["part"])
+    # a fact that says a fixing isn't there, written off a photo from the front: a latch's back plate and pin heads
+    # show only from the side, and a right picture was "corrected" to the fact (2026-12-13)
+    for f in card.get("facts", []):
+        if re.search(r"\b(latch\w*|clasp\w*|hinge\w*|buckle\w*|screw\w*|rivet\w*|plate\w*)\b", f, re.I) and \
+                re.search(r"\b(no|never|hidden|hides|nothing|without)\b", f, re.I):
+            out.append(f"The fact \"{f[:50]}\" says something is not there. A photo from the front can't show a part's "
+                       "sides: check the fact against a photo taken at an angle before a picture is marked wrong by it.")
+            break
     if cut:       # (said even when another photo shows it whole in another state: the open box didn't keep the closed one true)
         out.append(f"The photo \"{cut[0][:40]}\" cuts the product off at its edges: pictures copying it can't tell its "
                    "width against its height and draw it too tall or too short. Add a photo of that view with the whole "

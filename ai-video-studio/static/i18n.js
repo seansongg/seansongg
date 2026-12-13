@@ -1232,6 +1232,7 @@
     'Set the logo on the product card again: its close-up also gives the material\'s pattern.': '제품 카드에서 로고를 다시 설정해 주세요. 그 클로즈업에서 소재 무늬도 가져옵니다.',
     'The product picture looks like a drawing, not a photo: the pictures will copy its drawn shape and shading whatever the words say. Use a real photo of the product.': '제품 사진이 실제 사진이 아니라 그림처럼 보입니다. 문장으로 뭐라고 쓰든 결과물이 그 그림의 모양과 음영을 따라갑니다. 제품의 실제 사진을 쓰세요.',
     'Real material laid': '실제 소재 무늬 입힘',
+    'The letters were softened to the picture\'s own focus where they sit.': '글자가 놓인 자리의 초점 흐림에 맞춰 글자도 부드럽게 했어요.',
     '+7 if it fails the check': '검수에서 떨어지면 +7',
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',
@@ -1247,6 +1248,8 @@
     return x;
   }).join('; ');
   const PATTERNS = [
+    [/^The fact "(.+)" says something is not there\. A photo from the front can't show a part's sides: check the fact against a photo taken at an angle before a picture is marked wrong by it\.$/, (m, a) => `사실 "${a}"은(는) 무언가가 없다고 말합니다. 정면 사진으로는 부품의 옆면을 알 수 없어요. 이 사실로 그림을 틀렸다고 판단하기 전에, 비스듬히 찍은 사진으로 확인하세요.`],
+    [/^This (surface|face) reads about (\d+)% too (shallow|deep|short|tall) for its width against the card's size: the product may be drawn out of proportion in this picture\.$/, (m, a, n, w) => `이 면은 카드의 치수에 비해 너비 대비 약 ${n}% ${({shallow:'얕게',deep:'깊게',short:'낮게',tall:'높게'})[w]} 보입니다. 이 그림에서 제품 비율이 맞지 않을 수 있어요.`],
     [/^The photo "(.+)" cuts the product off at its edges: pictures copying it can't tell its width against its height and draw it too tall or too short\. Add a photo of that view with the whole product inside the frame\.$/, (m, a) => `사진 "${a}"에서 제품이 가장자리에 잘려 있어요. 이 사진을 따라 그린 그림은 너비 대비 높이를 알 수 없어 제품을 너무 높거나 낮게 그립니다. 같은 각도에서 제품 전체가 화면 안에 들어온 사진을 추가하세요.`],
     [/^Real material laid on a face of: (.+)$/, (m, a) => `실제 소재 무늬를 입힌 면: ${a}`],
     [/^Shot (\d+) clip$/, (m, a) => `${a}번 샷 클립`],
