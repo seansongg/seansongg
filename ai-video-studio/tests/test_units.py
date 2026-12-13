@@ -2350,6 +2350,20 @@ def test_the_corners_marked_for_the_logo_say_when_the_product_is_out_of_proporti
     assert logo.out_of_proportion(flat, W, H, 19 / 12) == 0
 
 
+def test_a_camera_move_never_looks_past_the_edge_of_the_still():
+    """A close-up whose product ran to the bottom of the still got a pale band along the bottom of its clip
+    (2026-12-13): the product's margin and the still's edge could not both be kept, and the window was put halfway
+    between, 41 px outside the picture, where only the filled-in background was drawn."""
+    from app.providers import still
+    W, H, ow, oh = 768, 1376, 720, 1280
+    for box in ([0, 0.14, 1, 1], [0, 0, 1, 0.86], [0.1, 0, 1, 1], [0, 0.3, 0.9, 1], [0, 0, 1, 1], [0.3, 0.4, 0.7, 0.6], None):
+        for camera in still.MOVES:
+            frames, _ = still.plan(W, H, ow, oh, camera, 40, box)
+            for cx, cy, ww in frames:
+                wh = ww / ow * oh
+                assert cx - ww / 2 >= -1.5 and cx + ww / 2 <= W + 1.5 and cy - wh / 2 >= -1.5 and cy + wh / 2 <= H + 1.5, (box, camera, cx, cy, ww)
+
+
 def test_hidden_corners_of_a_cut_off_surface_follow_from_the_products_size():
     """A lid cut off by a close-up was worked out by hand from the box's size (2026-12-13). The studio now does it: the
     edges that show are kept, the product's height is the ruler, and the corners nobody can see follow. Proportions

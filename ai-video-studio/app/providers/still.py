@@ -50,10 +50,16 @@ def _size(ratio: str) -> tuple[int, int]:
 
 def _range(c_img: float, win: float, b0: float | None, b1: float | None, margin: float) -> tuple[float, float]:
     """Where a window's centre may go on one axis: inside the still and, if known, keeping the product whole."""
-    lo, hi = win / 2, c_img - win / 2
+    in_lo, in_hi = win / 2, max(win / 2, c_img - win / 2)
+    lo, hi = in_lo, in_hi
     if b0 is not None and b1 - b0 + 2 * margin <= win:
         lo, hi = max(lo, b1 + margin - win / 2), min(hi, b0 - margin + win / 2)
-    return (lo, hi) if lo <= hi else ((lo + hi) / 2, (lo + hi) / 2)
+    if lo <= hi:
+        return lo, hi
+    # a product that runs to the still's edge can't have its margin there: staying inside the still comes first. The
+    # middle of the two limits looked 41 px past the bottom of a close-up and drew a pale band there (2026-12-13)
+    mid = min(max((lo + hi) / 2, in_lo), in_hi)
+    return mid, mid
 
 
 def plan(img_w: int, img_h: int, out_w: int, out_h: int, camera: str, n: int, box=None) -> tuple[list, str]:
