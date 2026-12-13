@@ -2350,6 +2350,55 @@ def test_the_corners_marked_for_the_logo_say_when_the_product_is_out_of_proporti
     assert logo.out_of_proportion(flat, W, H, 19 / 12) == 0
 
 
+def test_a_logo_on_a_surface_the_picture_cuts_off_goes_where_the_whole_surface_puts_it(tmp_path):
+    """A close-up showed a strip of a lid running off both sides of the picture; the logo was laid twice in the middle of
+    the strip that showed, where the real lid's middle lay far to the right and the letters, seen edge-on, would not
+    read at all (2026-12-13). Corners may now be marked outside the picture, and the laying says when the marked part
+    stops at the picture's edge and when the surface is too edge-on for letters."""
+    from PIL import ImageDraw, ImageFont
+    from app import logo
+    import pathlib
+    font = ImageFont.truetype(str(pathlib.Path(__file__).resolve().parents[1] / "app" / "fonts" / "CormorantGaramond-Medium.ttf"), 120)
+    mask = Image.new("L", (900, 160), 0)
+    ImageDraw.Draw(mask).text((10, 5), "THORNE & VALE", font=font, fill=255)
+    mask.save(tmp_path / "mask.png")
+    W, H = 800, 1200
+    Image.new("RGB", (W, H), (150, 150, 150)).save(tmp_path / "p.png")
+    lid = [(-9.5, -6, 7), (9.5, -6, 7), (9.5, 6, 7), (-9.5, 6, 7)]
+    EDGE, CUT = "This surface is seen almost edge-on here", "The marked surface touches the picture's edge"
+
+    def lay(cam, f, clip=False):
+        px = _project(lid + [(0, 0, 7), (-3.75, 0, 7)], f, cam, (0, -6, 5), W, H)
+        quad = [[x / W, y / H] for x, y in px[:4]]
+        if clip:                                                     # only the part that shows is marked
+            quad = [[min(1, max(0, x)), min(1, max(0, y))] for x, y in quad]
+        notes = []
+        out = logo.lay(tmp_path / "p.png", quad, {"style": "dark", "ratio": 0.45, "width_mm": 75}, tmp_path / "mask.png",
+                       "19 x 12 x 7 cm", out=tmp_path / "o.png", notes=notes)
+        ink = 150 - np.asarray(Image.open(out).convert("L").resize((W, H), Image.BOX)).astype(float)
+        ys, xs = np.where(ink > 12)
+        return px[4], px[5], (xs.min() if len(xs) else None), quad, notes
+
+    # looking down on a lid cut off at both sides: the letters lie around the real lid's middle, not the strip's
+    mid, left, ink_left, quad, notes = lay((22, -40, 32), 4500)
+    assert min(q[0] for q in quad) < -0.1 and max(q[0] for q in quad) > 1.1, quad      # the lid does run off the picture
+    assert abs(mid[0] - W / 2) > 60, mid                                                # and its middle is not the frame's
+    assert ink_left is not None and abs(ink_left - left[0]) < 25, (ink_left, left)   # the first letter, where the real lid puts it
+    assert not any(n.startswith((EDGE, CUT)) for n in notes), notes
+    # the same lid marked only as far as the picture goes: said, since the logo then sits in the wrong place
+    *_, notes = lay((22, -40, 32), 4500, clip=True)
+    assert any(n.startswith(CUT) for n in notes) and not any("out of proportion" in n for n in notes), notes
+    # a camera barely above the lid: the letters would be a smear, and that is said
+    *_, notes = lay((30, -45, 10), 5000)
+    assert any(n.startswith(EDGE) for n in notes), notes
+    # a whole lid well inside the picture, seen from above: nothing to say
+    *_, notes = lay((30, -60, 60), 1500)
+    assert not any(n.startswith((EDGE, CUT)) for n in notes), notes
+    for said in (next(n for n in lay((30, -45, 10), 5000)[-1] if n.startswith(EDGE)), next(n for n in lay((22, -40, 32), 4500, True)[-1] if n.startswith(CUT))):
+        import re, test_flows
+        assert re.search("[가-힣]", test_flows._korean([said])[0])
+
+
 def test_letters_laid_on_a_surface_out_of_focus_are_as_soft_as_it_is(tmp_path):
     """A close-up of a lid falling out of focus got its logo laid as sharp as a sticker (2026-12-13). The letters now
     take the picture's own softness where they sit, read from the surface's grain; on a sharp picture nothing changes."""

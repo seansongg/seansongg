@@ -398,7 +398,8 @@ def lay_logo(req: LayReq):
     a = assets.get(req.asset)
     if a["kind"] != "image":
         raise HTTPException(400, "The logo goes on a picture.")
-    if any(len(p) != 2 or not all(-0.2 <= v <= 1.2 for v in p) for p in req.quad):
+    # corners may lie outside the picture: a surface cut off by the frame is marked where its corners would be
+    if any(len(p) != 2 or not all(-3 <= v <= 4 for v in p) for p in req.quad):
         raise HTTPException(400, "Mark the four corners of the surface the logo sits on.")
     bare = req.face != "top"
     pat = _material_of(card)

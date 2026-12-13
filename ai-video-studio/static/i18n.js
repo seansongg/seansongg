@@ -1233,6 +1233,7 @@
     'The product picture looks like a drawing, not a photo: the pictures will copy its drawn shape and shading whatever the words say. Use a real photo of the product.': '제품 사진이 실제 사진이 아니라 그림처럼 보입니다. 문장으로 뭐라고 쓰든 결과물이 그 그림의 모양과 음영을 따라갑니다. 제품의 실제 사진을 쓰세요.',
     'Real material laid': '실제 소재 무늬 입힘',
     'The letters were softened to the picture\'s own focus where they sit.': '글자가 놓인 자리의 초점 흐림에 맞춰 글자도 부드럽게 했어요.',
+    'The marked surface touches the picture\'s edge. If the real surface runs on outside the picture, the logo now sits in the middle of the part that shows, not of the surface: use a picture that shows the whole surface, or leave the logo off this one.': '표시한 면이 그림 가장자리에 닿아 있어요. 실제 면이 그림 밖으로 이어진다면 로고는 지금 면의 중앙이 아니라 보이는 부분의 중앙에 놓인 거예요. 면 전체가 보이는 그림을 쓰거나, 이 그림에는 로고를 빼세요.',
     '+7 if it fails the check': '검수에서 떨어지면 +7',
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',
@@ -1248,6 +1249,7 @@
     return x;
   }).join('; ');
   const PATTERNS = [
+    [/^This surface is seen almost edge-on here: the letters come out about (\d+) px tall and will not read as a name\. A picture that looks down on the surface shows the logo better\.$/, (m, n) => `이 그림에서는 이 면이 거의 옆에서 보여요. 글자 높이가 약 ${n}px밖에 안 돼 이름으로 읽히지 않아요. 면을 위에서 내려다보는 그림에서 로고가 더 잘 보여요.`],
     [/^The fact "(.+)" says something is not there\. A photo from the front can't show a part's sides: check the fact against a photo taken at an angle before a picture is marked wrong by it\.$/, (m, a) => `사실 "${a}"은(는) 무언가가 없다고 말합니다. 정면 사진으로는 부품의 옆면을 알 수 없어요. 이 사실로 그림을 틀렸다고 판단하기 전에, 비스듬히 찍은 사진으로 확인하세요.`],
     [/^This (surface|face) reads about (\d+)% too (shallow|deep|short|tall) for its width against the card's size: the product may be drawn out of proportion in this picture\.$/, (m, a, n, w) => `이 면은 카드의 치수에 비해 너비 대비 약 ${n}% ${({shallow:'얕게',deep:'깊게',short:'낮게',tall:'높게'})[w]} 보입니다. 이 그림에서 제품 비율이 맞지 않을 수 있어요.`],
     [/^The photo "(.+)" cuts the product off at its edges: pictures copying it can't tell its width against its height and draw it too tall or too short\. Add a photo of that view with the whole product inside the frame\.$/, (m, a) => `사진 "${a}"에서 제품이 가장자리에 잘려 있어요. 이 사진을 따라 그린 그림은 너비 대비 높이를 알 수 없어 제품을 너무 높거나 낮게 그립니다. 같은 각도에서 제품 전체가 화면 안에 들어온 사진을 추가하세요.`],

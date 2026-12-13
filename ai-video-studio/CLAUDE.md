@@ -68,6 +68,12 @@ change the user did not ask for):
   checked for the product running off the edge: a pull-back began with the box cut at both sides (2026-12-13).
 - To measure a product's proportions in a picture, use a real part as the ruler (a latch's width and height against
   the box's, read off a real front-on photo): angles estimated from edges were 10% off under a close camera.
+- A product the picture cuts off is rebuilt whole before anything is placed on it: its real size, a camera fitted to
+  parts that show (a latch, an edge, a seam), the whole outline drawn around the frame and checked against the picture.
+  Every edge that shows is fitted, the far ones too: a back edge left out of the fit sat 58 px off and was passed as
+  "about right" until the owner drew it. An edge between two surfaces of the same brightness is found by colour.
+  Then ask what the real thing would show from there: a logo was laid twice in the middle of a visible strip of lid
+  whose real middle lay off to one side, seen so edge-on that the letters could not be read at all (2026-12-13).
 - Before showing a clip, watch its frames for physics: a held or dropped object (stays in the fingers until set
   down, never floats or sticks), hands (enter and leave from the edge, never appear or vanish), hardware moving
   the way the product facts say. The motion check only finds glitches; never call a clip passed from it alone.

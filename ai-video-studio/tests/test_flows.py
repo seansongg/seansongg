@@ -4207,6 +4207,10 @@ def test_the_real_logo_is_taken_from_a_close_up_and_laid_at_full_size(client, tm
     lid = out[int(250 * k):int(290 * k), int(380 * k):int(520 * k)]
     assert lid.min() < 110                                              # the letters darken the lid like the deboss
     assert client.post("/api/logo-lay", json={"asset": pid, "product": "pc_nope", "quad": quad}).status_code == 400
+    # a surface the picture cuts off is marked where its corners would be, outside the picture (2026-12-13)
+    wide = [[-0.4, 0.8], [1.5, 0.8], [1.3, 0.3], [-0.2, 0.3]]
+    assert client.post("/api/logo-lay", json={"asset": pid, "product": card["id"], "quad": wide}).status_code == 200
+    assert client.post("/api/logo-lay", json={"asset": pid, "product": card["id"], "quad": [[-9, 0.8]] + wide[1:]}).status_code == 400
 
 
 def test_an_ad_batch_makes_each_look_as_its_own_named_version(client, photos):

@@ -154,6 +154,10 @@ def size_mm(size: str) -> tuple[float, float] | None:
     return a * k, b * k
 
 
+EDGE_ON = 0.2       # letters squashed to under a fifth of their height: the surface is seen edge-on, they will not read
+AT_EDGE = 0.005     # a marked corner this near the picture's border: the surface probably runs on outside it
+
+
 def _homography(src, dst):
     A = []
     for (x, y), (u, v) in zip(src, dst):
@@ -190,11 +194,24 @@ def lay(picture: Path, quad: list, logo: dict, mask: Path, size: str = "", out: 
     big = m.transform((W * s, H * s), Image.PERSPECTIVE, tuple(c), Image.BICUBIC)
     a = np.asarray(big.resize((W, H), Image.BOX).filter(ImageFilter.GaussianBlur(0.5))).astype(float)[..., None] / 255
     px = np.asarray(im).astype(float)
-    if dims and notes is not None:
+    cut = sum(1 for x, y in quad if min(float(x), float(y)) <= AT_EDGE or max(float(x), float(y)) >= 1 - AT_EDGE) >= 2 \
+        and all(-AT_EDGE <= float(v) <= 1 + AT_EDGE for pt in quad for v in pt)
+    if dims and notes is not None and not cut:             # a part of a surface says nothing about its proportions
         off = out_of_proportion(q, W, H, long_mm / depth_mm)
         if off:
             notes.append(f"This surface reads about {abs(off)}% too {'shallow' if off > 0 else 'deep'} for its width against "
                          "the card's size: the product may be drawn out of proportion in this picture.")
+    if notes is not None:
+        (bx, by), (ux, uy) = np.subtract(corners[1], corners[0]), np.subtract(corners[3], corners[0])
+        wide = float(np.hypot(bx, by)) or 1.0
+        tall = abs(bx * uy - by * ux) / wide                 # how high the letters stand across their own line
+        if tall / wide < EDGE_ON * m.height / m.width:
+            notes.append(f"This surface is seen almost edge-on here: the letters come out about {max(1, round(tall / k))} px tall "
+                         "and will not read as a name. A picture that looks down on the surface shows the logo better.")
+        if cut:
+            notes.append("The marked surface touches the picture's edge. If the real surface runs on outside the picture, the logo "
+                         "now sits in the middle of the part that shows, not of the surface: use a picture that shows the whole "
+                         "surface, or leave the logo off this one.")
     soft = _focus(px, q, corners, a[..., 0])
     if soft is not None:
         a = soft[..., None]
