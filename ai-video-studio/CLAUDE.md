@@ -72,6 +72,8 @@ change the user did not ask for):
   parts that show (a latch, an edge, a seam), the whole outline drawn around the frame and checked against the picture.
   Every edge that shows is fitted, the far ones too: a back edge left out of the fit sat 58 px off and was passed as
   "about right" until the owner drew it. An edge between two surfaces of the same brightness is found by colour.
+  A generated picture's edges may not agree with any one real box: fit the edges of the face you will work on, and when
+  showing the outline name each edge left out and how far off it is, before the owner finds it.
   Then ask what the real thing would show from there: a logo was laid twice in the middle of a visible strip of lid
   whose real middle lay off to one side, seen so edge-on that the letters could not be read at all (2026-12-13).
 - Before showing a clip, watch its frames for physics: a held or dropped object (stays in the fingers until set
