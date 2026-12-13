@@ -689,6 +689,37 @@ def _clip_job(model, prompt, verdict, morph=False):
     return j
 
 
+def test_the_whole_video_check_is_asked_for_from_a_finished_video_and_kept_with_it(client, monkeypatch):
+    """The route for the whole-video check: refused until it is set up, a quote that says the price is not known
+    beforehand, and the result kept on the video with what it cost (2026-12-13)."""
+    import json as _j
+    from app import filmreview
+    j = store.create_job(task_type="sequence", provider="local", model="ffmpeg", params={"prompt": "Edit of 2 clips", "lengths": [1.0, 2.0]}, inputs={})
+    store.update_job(j["id"], status="succeeded", output_path="film_x.mp4", inputs=_j.dumps({}))
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    assert client.get("/api/config").json()["film_review"]["available"] is False
+    r = client.post(f"/api/jobs/{j['id']}/film-review", json={})
+    assert r.status_code == 400 and "OpenAI key" in r.json()["detail"]
+    q = client.post(f"/api/jobs/{j['id']}/film-review", json={"quote": True}).json()
+    assert q["usd"] is None and "isn't known beforehand" in q["note"] and q["available"] is False
+    pic = store.create_job(task_type="image_gen", provider="mock", model="m", params={}, inputs={})
+    store.update_job(pic["id"], status="succeeded", output_path="p.png")
+    assert client.post(f"/api/jobs/{pic['id']}/film-review", json={}).status_code == 400          # a picture is not a video
+    seen = {}
+    monkeypatch.setattr(filmreview, "available", lambda: (True, ""))
+    def fake(video, card, pid, lengths, lang):
+        seen.update(video=str(video), card=card, lengths=lengths, lang=lang)
+        return {"verdict": "fail", "by": "gpt-6.3-astra", "findings": [{"check": "same", "title": "The product changes between shots", "at": 1.2, "shot": 2, "what": "x"}],
+                "summary": "s", "tokens": {"in": 10, "out": 1}, "usd": 0.31}
+    monkeypatch.setattr(filmreview, "review", fake)
+    card = client.post("/api/products", json={"name": "Watched box", "size": "19 x 12 x 7 cm"}).json()
+    out = client.post(f"/api/jobs/{j['id']}/film-review", json={"product": card["id"], "lang": "ko"}).json()
+    fr = out["inputs"]["freview"]
+    assert fr["verdict"] == "fail" and fr["usd"] == 0.31 and fr["product"] == "Watched box" and fr["at"]
+    assert seen["video"].endswith("film_x.mp4") and seen["card"]["name"] == "Watched box" and seen["lengths"] == [1.0, 2.0] and seen["lang"] == "ko"
+    assert any(u["provider"] == "openai" and u["cost_usd"] == 0.31 for u in store.usage_rows())      # it shows in Spend
+
+
 def test_a_film_says_which_clips_were_made_before_the_product_card_changed(client):
     """Four shots of a film were made four days before the product card's facts were corrected and went back into the
     film as they were, under a caption that said every shot was up to date (2026-12-13). A card now keeps when what it

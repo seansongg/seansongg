@@ -2215,6 +2215,7 @@ function showMonitor() {
   if (aud && j.status === 'succeeded') links.push(`<a href="${esc(outUrl(j))}" download>Download audio</a>`, 'Use it on a clip: open the clip, then Sound → Mix.');
   $('monLinks').innerHTML = links.join(' · ');
   renderMotion(j);
+  renderFilm(j);
   // review + actions
   $('review').hidden = j.status !== 'succeeded';
   $('rejectBtn').setAttribute('aria-pressed', j.review_status === 'rejected');
@@ -2496,13 +2497,13 @@ async function openEgress() {
   $('egErr').hidden = true;
   try {
     const d = await api('/api/egress'), p = d.policy;
-    $('egGen').checked = p.external_generation; $('egClaude').checked = p.claude; $('egFaces').checked = p.faces_external;
+    $('egGen').checked = p.external_generation; $('egClaude').checked = p.claude; $('egFaces').checked = p.faces_external; $('egOpenai').checked = !!p.openai;
     const admin = S.me?.mode !== 'header' || (S.me?.user?.roles || []).includes('admin');
     for (const id of ['egGen', 'egClaude', 'egFaces', 'egSave']) $(id).disabled = !admin;
     $('egWho').textContent = admin ? (p.updated ? `${tr('Last changed')} ${when(p.updated * 1000)}${p.by ? ' · ' + p.by : ''}` : '') : tr('Only an admin can change the rules.');
-    const svc = { runway: 'Runway', claude: 'Claude', policy: tr('Rules') };
+    const svc = { runway: 'Runway', claude: 'Claude', openai: 'OpenAI', policy: tr('Rules') };
     const ruleText = note => { try { const n = JSON.parse(note);
-      return [[tr('Outside AI generation'), n.external_generation], ['Claude', n.claude], [tr('Faces may be sent'), n.faces_external]]
+      return [[tr('Outside AI generation'), n.external_generation], ['Claude', n.claude], [tr('Faces may be sent'), n.faces_external], ['OpenAI', n.openai]]
         .map(([k, v]) => `${k} ${tr(v ? 'on' : 'off')}`).join(' · '); } catch { return note; } };
     $('egLog').innerHTML = d.log.map(r => `<tr class="${r.blocked ? 'blocked' : ''}"><td>${when(r.t * 1000)}</td><td>${esc(svc[r.service] || r.service)}</td>
       <td>${esc(r.service === 'policy' ? tr('Rules changed') : r.purpose)}${r.blocked ? ` <b class="eg-stop">${esc(tr('Stopped'))}</b>` : ''}${r.note ? `<br><small>${esc(r.service === 'policy' ? ruleText(r.note) : tr(r.note))}</small>` : ''}</td>
@@ -2544,7 +2545,7 @@ $('ntTest').onclick = async () => {
 $('egSave').onclick = async () => {
   try {
     await api('/api/policy', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
-      external_generation: $('egGen').checked, claude: $('egClaude').checked, faces_external: $('egFaces').checked }) });
+      external_generation: $('egGen').checked, claude: $('egClaude').checked, faces_external: $('egFaces').checked, openai: $('egOpenai').checked }) });
     S.cfg = await api('/api/config'); openEgress();
   } catch (x) { $('egErr').textContent = x.message; $('egErr').hidden = false; }
 };
@@ -2824,6 +2825,34 @@ $('apDlg').addEventListener('click', async e => {
     renderApproval(); refreshRuns();
   } catch (x) { apErr(x); }
 });
+
+/* ---------- a whole video watched by an outside model (two films went out with flaws only a viewer saw, 2026-12-13) ---------- */
+function renderFilm(j) {
+  const fr = S.cfg?.film_review, video = j.status === 'succeeded' && /\.(mp4|mov|webm)$/i.test(j.output_path || '');
+  $('monFilm').hidden = !(video && fr && (fr.available || j.inputs?.freview));
+  if ($('monFilm').hidden) return;
+  $('frGo').hidden = !fr.available;
+  if (!$('frProd').options.length) loadProducts();
+  const r = j.inputs?.freview;
+  $('frVerdict').textContent = r ? '· ' + (r.findings.length ? tr(`${r.findings.length} to look at`) : tr('nothing found')) + (r.usd != null ? ` · $${Number(r.usd).toFixed(2)}` : '') : '';
+  $('frList').innerHTML = r ? `<li class="n-${r.findings.length ? 'warn' : 'ok'}"><b>${esc(r.by)}</b>${esc(r.summary || '')}</li>`
+    + r.findings.map(f => `<li class="n-warn"><b>${esc(tr(f.title))}</b>${f.at != null ? `<button type="button" class="linkbtn fr-seek" data-t="${f.at}">${Number(f.at).toFixed(1)} s</button> ` : ''}${esc(f.what)}</li>`).join('') : '';
+  $('frErr').hidden = true;
+}
+$('frList').addEventListener('click', e => {
+  const b = e.target.closest('.fr-seek'); if (!b) return;
+  const vid = $('scrOut').querySelector('video'); if (vid) { vid.currentTime = Number(b.dataset.t); vid.pause(); }
+});
+$('frGo').onclick = async () => {
+  const j = allJobs().find(x => x.id === S.sel); if (!j) return;
+  let q; try { q = await post(`/api/jobs/${j.id}/film-review`, { quote: true }); } catch (x) { $('frErr').textContent = x.message; $('frErr').hidden = false; return; }
+  if (!confirm(tr('Send this video to OpenAI to be watched?') + ' ' + tr(q.note))) return;
+  const label = $('frGo').textContent;
+  $('frGo').disabled = true; $('frGo').textContent = tr('Watching… a minute or two');
+  try { const nj = await post(`/api/jobs/${j.id}/film-review`, { product: $('frProd').value || null, lang: document.documentElement.lang?.slice(0, 2) === 'ko' ? 'ko' : document.documentElement.lang?.slice(0, 2) === 'es' ? 'es' : 'en' }); Object.assign(j, nj); S.shown = ''; showMonitor(); }
+  catch (x) { $('frErr').textContent = x.message; $('frErr').hidden = false; }
+  finally { $('frGo').disabled = false; $('frGo').textContent = label; }
+};
 
 /* ---------- motion check on generated clips ---------- */
 const MM_LEVEL = { ok: 'OK', warn: 'Check', check: 'Look', info: 'Note' };

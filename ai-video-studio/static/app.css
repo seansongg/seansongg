@@ -1060,3 +1060,4 @@ html:lang(ko) body{word-break:keep-all;overflow-wrap:anywhere}
 .tl-it.super{background:#5a2f3a}.tl-it.clip.still{background:#30503a}
 .tl-it.clip.cut{box-shadow:inset 3px 0 0 #e9e9ef}.tl-it.clip.fx{box-shadow:inset 3px 0 0 var(--accent)}
 #boxWholeL{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:10px;text-align:left;margin:8px 0}#boxWholeL input{width:auto;margin:0}
+.fr-seek,.mm-seek{white-space:nowrap}

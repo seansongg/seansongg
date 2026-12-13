@@ -8,6 +8,7 @@ The rules (set by an admin, kept in <data>/policy.json):
 - external_generation: Runway at all (images, video, voice, music). Off: those jobs fail with the reason.
 - claude: Claude checks, product finding and translation. Off: they are skipped, as when Claude isn't set up.
 - faces_external: pictures or videos with a person's face may be sent. Off: such a file is stopped before upload.
+- openai: a finished video may be sent to OpenAI to be watched (the whole-video check). Off unless an admin turns it on.
 """
 import contextvars
 import hashlib
@@ -20,7 +21,7 @@ from pathlib import Path
 from .config import DATA
 
 POLICY_PATH = DATA / "policy.json"
-DEFAULTS = {"external_generation": True, "claude": True, "faces_external": True}
+DEFAULTS = {"external_generation": True, "claude": True, "faces_external": True, "openai": False}
 _lock = threading.Lock()
 _ctx: contextvars.ContextVar[dict | None] = contextvars.ContextVar("egress_ctx", default=None)
 _user: contextvars.ContextVar[str] = contextvars.ContextVar("egress_user", default="")

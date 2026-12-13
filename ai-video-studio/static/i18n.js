@@ -1243,6 +1243,22 @@
     'Too little of the surface shows to work out the rest: line the outline up with at least two of its edges in the picture first.': '면이 너무 조금만 보여서 나머지를 계산할 수 없어요. 먼저 윤곽선을 그림에 보이는 모서리 두 개 이상에 맞춰 주세요.',
     'Choose the product first.': '먼저 제품을 고르세요.',
     'Laying it… up to 20 seconds on a large picture': '얹는 중… 큰 그림은 20초까지 걸려요',
+    'Whole-video check': '영상 전체 검수',
+    'Check against': '대조할 제품',
+    'Have the whole video watched · price shown after': '영상 전체를 보게 하기 · 비용은 끝난 뒤 표시',
+    'nothing found': '문제 없음',
+    'Send this video to OpenAI to be watched?': '이 영상을 OpenAI로 보내 검수할까요?',
+    'Watching… a minute or two': '보는 중… 1~2분 걸려요',
+    'OpenAI (a finished video watched from start to end by GPT-6.3 Astra)': 'OpenAI (완성된 영상을 GPT-6.3 Astra가 처음부터 끝까지 봄)',
+    'The product changes between shots': '컷마다 제품이 달라 보임',
+    'Lettering that doesn\'t read': '읽히지 않는 글자',
+    'A seam, stitch or line the product doesn\'t have': '제품에 없는 이음새·박음질·선',
+    'Something at the edge of the frame': '화면 가장자리의 이상한 것',
+    'Something to look at': '확인할 점',
+    'Needs an OpenAI key on this computer (OPENAI_API_KEY).': '이 컴퓨터에 OpenAI 키(OPENAI_API_KEY)가 필요해요.',
+    'OpenAI is turned off in the studio\'s rules. An admin can turn it on under Data sent out.': '스튜디오 규칙에서 OpenAI가 꺼져 있어요. 관리자가 \'외부로 보낸 데이터\'에서 켤 수 있어요.',
+    'This video is too large to send (512 MB at most).': '영상이 너무 커서 보낼 수 없어요(최대 512MB).',
+    'Pick a finished video.': '완성된 영상을 고르세요.',
     '+7 if it fails the check': '검수에서 떨어지면 +7',
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',
@@ -1258,6 +1274,8 @@
     return x;
   }).join('; ');
   const PATTERNS = [
+    [/^(\d+) to look at$/, (m, n) => `확인할 점 ${n}개`],
+    [/^The price isn't known beforehand: OpenAI bills what the model reads of the video at \$([\d.]+) per million tokens in and \$([\d.]+) out, and publishes no figure per second of video\. The result shows what the check cost\.$/, (m, a, b) => `비용은 미리 알 수 없어요. OpenAI는 모델이 영상에서 읽은 만큼을 입력 100만 토큰당 $${a}, 출력 $${b}로 청구하고, 영상 1초당 얼마인지는 공개하지 않아요. 실제 비용은 검수가 끝난 뒤 표시돼요.`],
     [/^(\d+) of these (\d+) clips \(clip ([\d, ]+)\) come from pictures made before the product card "(.+)" last changed on ([\d-]+): check those shots against the card\.$/, (m, k, n, which, name, day) => `이 클립 ${n}개 중 ${k}개(${which}번)는 제품 카드 "${name}"가 마지막으로 바뀐 ${day} 이전에 만든 그림에서 나왔어요. 그 컷들을 카드와 대조해 보세요.`],
     [/^Fitted to the card's size \((.+)\)\.$/, (m, a) => `카드 치수(${a})에 맞췄어요.`],
     [/^This surface is seen almost edge-on here: the letters come out about (\d+) px tall and will not read as a name\. A picture that looks down on the surface shows the logo better\.$/, (m, n) => `이 그림에서는 이 면이 거의 옆에서 보여요. 글자 높이가 약 ${n}px밖에 안 돼 이름으로 읽히지 않아요. 면을 위에서 내려다보는 그림에서 로고가 더 잘 보여요.`],

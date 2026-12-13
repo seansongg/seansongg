@@ -89,6 +89,7 @@ class PolicyReq(BaseModel):
     external_generation: bool | None = None
     claude: bool | None = None
     faces_external: bool | None = None
+    openai: bool | None = None
 
 
 @api.put("/api/policy")

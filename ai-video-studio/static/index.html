@@ -408,6 +408,13 @@
       <p class="err" id="mmErr" hidden></p>
     </section>
 
+    <section class="motion" id="monFilm" hidden>
+      <h3>Whole-video check <span class="sub" id="frVerdict"></span></h3>
+      <p class="inline gap"><label>Check against <select id="frProd" class="prod-sel"></select></label><button type="button" class="btn ghost" id="frGo">Have the whole video watched · price shown after</button></p>
+      <ul class="notes" id="frList"></ul>
+      <p class="err" id="frErr" hidden></p>
+    </section>
+
     <div class="review" id="review" hidden>
       <button type="button" class="star" id="starBtn" aria-pressed="false" title="Shortlist">★ <span>Shortlist</span></button>
       <button type="button" class="btn ghost" id="rejectBtn" aria-pressed="false">Reject</button>
@@ -962,6 +969,7 @@
       <label class="inline"><input type="checkbox" id="egGen"> Outside AI generation (Runway: images, video, voice, music)</label>
       <label class="inline"><input type="checkbox" id="egClaude"> Claude (picture checks, finding the product, translation)</label>
       <label class="inline"><input type="checkbox" id="egFaces"> Pictures and videos with a person's face may be sent</label>
+      <label class="inline"><input type="checkbox" id="egOpenai"> OpenAI (a finished video watched from start to end by GPT-6.3 Astra)</label>
       <span class="inline gap"><button type="button" class="btn" id="egSave">Save the rules</button><span class="sub" id="egWho"></span></span>
       <p class="err" id="egErr" hidden></p>
     </section>

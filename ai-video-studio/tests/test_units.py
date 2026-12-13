@@ -2364,6 +2364,80 @@ def test_the_corners_marked_for_the_logo_say_when_the_product_is_out_of_proporti
     assert logo.out_of_proportion(flat, W, H, 19 / 12) == 0
 
 
+def test_a_whole_video_is_watched_by_an_outside_model_only_when_allowed_and_leaves_nothing_behind(tmp_path, monkeypatch):
+    """Two films went out with flaws only a viewer saw: a latch near black in one shot and bright in the next, a stitch
+    line on a seamless box, a logo that read as a smudge (2026-12-13). A finished video can now be sent to a model that
+    watches the whole file. It leaves this computer, so: off until an admin allows it, logged, and deleted again."""
+    import json as _j
+    import httpx
+    import pytest
+    from app import egress, filmreview
+    video = tmp_path / "film.mp4"
+    video.write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"0" * 2000)
+    card = {"id": "pc_x", "name": "Grey key box", "size": "19 x 12 x 7 cm", "facts": ["Seamless grey suede, no stitching"],
+            "avoid": ["Visible stitching"]}
+    monkeypatch.setattr(egress, "has_face", lambda p: False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    assert filmreview.available()[0] is False
+    with pytest.raises(RuntimeError):
+        filmreview.review(video, card)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    egress.set_policy({"openai": False})
+    calls = []
+
+    def answer(body):
+        def handler(req: httpx.Request) -> httpx.Response:
+            calls.append((req.method, req.url.path, req.content))
+            if req.url.path.endswith("/files") and req.method == "POST":
+                return httpx.Response(200, json={"id": "file-abc"})
+            if req.method == "DELETE":
+                return httpx.Response(200, json={"deleted": True})
+            return body if isinstance(body, httpx.Response) else httpx.Response(200, json=body)
+        monkeypatch.setattr(filmreview, "_client", lambda: httpx.Client(base_url="https://api.openai.test/v1", transport=httpx.MockTransport(handler)))
+
+    answer({})
+    with pytest.raises(egress.Blocked):                              # the rule is off: nothing is sent, and it is written down
+        filmreview.review(video, card)
+    assert not calls and any(r["service"] == "openai" and r["blocked"] for r in egress.log(20))
+    try:
+        egress.set_policy({"openai": True})
+        assert filmreview.available() == (True, "")
+        found = {"findings": [{"check": "same", "at": 1.4, "shot": 2, "what": "The latch is near black here and bright chrome in shot 4."},
+                              {"check": "seams", "at": 6.0, "shot": None, "what": "A stitch line runs along the lid's front edge."},
+                              {"check": "x", "at": "soon", "what": ""}],
+                 "summary": "The latch changes colour between shots."}
+        answer({"output": [{"type": "video_read_call", "call_id": "c1"},
+                           {"type": "message", "content": [{"type": "output_text", "text": "```json\n" + _j.dumps(found) + "\n```"}]}],
+                "usage": {"input_tokens": 50000, "output_tokens": 1000}})
+        r = filmreview.review(video, card, "pc_x", lengths=[1.1, 1.8])
+        assert r["verdict"] == "fail" and r["by"] == filmreview.MODEL and len(r["findings"]) == 2
+        assert r["findings"][0] == {"check": "same", "title": "The product changes between shots", "at": 1.4, "shot": 2,
+                                    "what": "The latch is near black here and bright chrome in shot 4."}
+        assert r["usd"] == round((50000 * 8 + 1000 * 40) / 1e6, 4)          # what it really cost, from what was read
+        kinds = [(m, p.rsplit("/", 1)[-1]) for m, p, _ in calls]
+        assert kinds == [("POST", "files"), ("POST", "responses"), ("DELETE", "file-abc")]
+        assert b'name="purpose"' in calls[0][2] and b"user_data" in calls[0][2]
+        body = _j.loads(calls[1][2])
+        assert body["model"] == filmreview.MODEL and body["store"] is False and body["tools"] == [{"type": "video_read", "execution": "server"}]
+        ref, ask = body["input"][0]["content"]
+        assert ref == {"type": "input_video_reference", "execution": "server", "file_id": "file-abc"}
+        for must in ("Seamless grey suede, no stitching", "Visible stitching", "phone", "shot 2: 1.1-2.9 s", "- same:", "- seams:", "- morph:"):
+            assert must in ask["text"], must
+        assert any(x["service"] == "openai" and not x["blocked"] and x["files"] for x in egress.log(20))
+        # a failed check still deletes the upload, and a clean answer passes
+        calls.clear(); answer(httpx.Response(500, text="boom"))
+        with pytest.raises(RuntimeError):
+            filmreview.review(video, card)
+        assert calls[-1][0] == "DELETE"
+        answer({"output_text": '{"findings": [], "summary": "No problems found."}'})
+        assert filmreview.review(video, card)["verdict"] == "pass"
+        assert "in Korean" in filmreview.question(card, lang="ko") and "in Korean" not in filmreview.question(card)
+    finally:
+        egress.set_policy({"openai": False})
+    import re, test_flows
+    assert re.search("[가-힣]", test_flows._korean(["The product changes between shots"])[0])
+
+
 def test_a_camera_move_never_looks_past_the_edge_of_the_still():
     """A close-up whose product ran to the bottom of the still got a pale band along the bottom of its clip
     (2026-12-13): the product's margin and the still's edge could not both be kept, and the window was put halfway

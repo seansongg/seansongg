@@ -6,7 +6,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from .. import assets, library, products, reframe, finishing, store, worker
+from .. import assets, egress, filmreview, library, products, reframe, finishing, store, worker
 from .. import review as picreview
 from ..config import OUTPUTS
 from ..providers import PROVIDERS, pick
@@ -132,6 +132,45 @@ async def job_motion_review(jid: str):
         raise HTTPException(400, str(e))
     inputs = dict(j["inputs"], vreview=r)
     store.update_job(jid, inputs=json.dumps(inputs))
+    return store.get_job(jid)
+
+
+class FilmReviewReq(BaseModel):
+    product: str | None = None        # the product card whose facts the video is checked against
+    quote: bool = False
+    lang: str = Field("en", pattern="^(en|ko|es)$")      # the language the findings are written in
+
+
+@api.post("/api/jobs/{jid}/film-review")
+async def job_film_review(jid: str, req: FilmReviewReq):
+    """A finished video (a clip or a whole film) watched from start to end by an outside model, against the product
+    card's facts and the studio's lessons. The video is sent to OpenAI and deleted there after it is read."""
+    j = store.get_job(jid)
+    if not j or j["status"] != "succeeded" or not str(j.get("output_path") or "").lower().endswith((".mp4", ".mov", ".webm")):
+        raise HTTPException(400, "Pick a finished video.")
+    ok, why = filmreview.available()
+    if req.quote:
+        return {"available": ok, "reason": why, "usd": None, "model": filmreview.MODEL,
+                "note": "The price isn't known beforehand: OpenAI bills what the model reads of the video at "
+                        f"${filmreview.USD_PER_MTOK['in']:g} per million tokens in and ${filmreview.USD_PER_MTOK['out']:g} out, "
+                        "and publishes no figure per second of video. The result shows what the check cost."}
+    if not ok:
+        raise HTTPException(400, why)
+    card = products.get(req.product) if req.product else None
+    lengths = None
+    if j["task_type"] == "sequence" and isinstance(j["params"].get("lengths"), list):
+        lengths = j["params"]["lengths"]
+    try:
+        r = await asyncio.to_thread(filmreview.review, OUTPUTS / j["output_path"], card, (card or {}).get("id"), lengths, req.lang)
+    except (RuntimeError, egress.Blocked) as e:
+        raise HTTPException(400, str(e))
+    r["at"] = store.now()
+    r["product"] = (card or {}).get("name")
+    if r.get("usd"):
+        store.add_usage({"id": jid, "provider": "openai", "model": filmreview.MODEL, "task_type": "film_review",
+                         "project_code": j.get("project_code"), "user_name": j.get("user_name"), "est_seconds": 0},
+                        0, r["usd"], "succeeded")
+    store.update_job(jid, inputs=json.dumps(dict(store.get_job(jid)["inputs"], freview=r)))
     return store.get_job(jid)
 
 

@@ -4,7 +4,7 @@ import os
 from fastapi import APIRouter
 from fastapi.responses import FileResponse, JSONResponse
 
-from .. import finishing
+from .. import filmreview, finishing
 from .. import review as picreview, translate, auth
 from ..config import DATA, ROOT, RUNWAY, TASKS
 from ..providers import PROVIDERS
@@ -27,6 +27,7 @@ def config():
                       "available": ok, "reason": why, "options": p.options()})
     return {"studio": studio(), "brand": get_brand(), "tasks": TASKS, "providers": provs, "ratios": RUNWAY["ratios"],
             "formats": list(finishing.FORMATS), "review_available": picreview.available(),
+            "film_review": dict(zip(("available", "reason"), filmreview.available()), model=filmreview.MODEL),
             "translate_usd": translate.USD_PER_TRANSLATION}
 
 
