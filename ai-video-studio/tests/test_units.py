@@ -2364,6 +2364,8 @@ def test_laying_a_logo_on_a_large_picture_does_not_stall_the_studio(tmp_path, mo
     for k in (3, 9, 21):                                             # the same answer as the filter it replaces
         old = np.asarray(Image.fromarray((m * 255).astype("uint8")).filter(ImageFilter.MinFilter(k))) > 0
         assert (logo._erode(m, k)[k:-k, k:-k] == old[k:-k, k:-k]).all(), k
+        grown = np.asarray(Image.fromarray((~m * 255).astype("uint8")).filter(ImageFilter.MaxFilter(k))) > 0
+        assert (logo._dilate(~m, k // 2)[k:-k, k:-k] == grown[k:-k, k:-k]).all(), k
     font = ImageFont.truetype(str(pathlib.Path(__file__).resolve().parents[1] / "app" / "fonts" / "CormorantGaramond-Medium.ttf"), 120)
     mask = Image.new("L", (900, 160), 0)
     ImageDraw.Draw(mask).text((10, 5), "THORNE & VALE", font=font, fill=255)

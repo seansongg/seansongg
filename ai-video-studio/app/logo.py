@@ -141,7 +141,7 @@ def _pattern(g: np.ndarray, holes: np.ndarray) -> np.ndarray:
 
 
 def _dilate(m: np.ndarray, r: int) -> np.ndarray:
-    return np.asarray(Image.fromarray((m * 255).astype("uint8")).filter(ImageFilter.MaxFilter(2 * r + 1))) > 0
+    return ~_erode(~np.asarray(m, bool), 2 * r + 1)
 
 
 def mottle(L: np.ndarray, area: np.ndarray, span: float) -> float:
@@ -268,9 +268,9 @@ def _on_face(px: np.ndarray, q: list, pattern: Path, frac: float, aspect: float,
     ImageDraw.Draw(m).polygon([tuple(p) for p in q], fill=255)
     span = float(np.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]))
     edge = max(2, int(span / 60))            # corners are marked by hand: the pattern fades out before the marked line
-    inside = np.asarray(m.filter(ImageFilter.MinFilter(2 * edge + 1))) > 0
+    inside = _erode(np.asarray(m) > 0, 2 * edge + 1)
     # judged well inside the surface: its edges and their highlights read as a pattern (2026-12-12)
-    core = np.asarray(m.filter(ImageFilter.MinFilter(max(9, int(span / 50) | 1)))) > 0
+    core = _erode(np.asarray(m) > 0, max(9, int(span / 50) | 1))
     area = core & (logo_a < 0.02)
     P = np.asarray(Image.open(pattern).convert("L")).astype(float)
     P = 1 + (P - 128) / PAT_GAIN

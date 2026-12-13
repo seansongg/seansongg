@@ -61,7 +61,7 @@ Browser UI (static/)  →  FastAPI (app/main.py)  →  Provider adapters (app/pr
 - **White label.** Name and colours come from `STUDIO_BRAND_*` env vars and the brand kit.
 - **Privacy.** Uploads and outputs live in `data/`, which git ignores (no photos or videos are committed;
   tests draw their own pictures).
-- **Tests.** `python -m pytest -q tests`: offline, no credits.
+- **Tests.** `python -m pytest -q -n 4 tests` (needs `requirements-dev.txt`): offline, no credits, about 6 minutes.
 
 ## Run
 

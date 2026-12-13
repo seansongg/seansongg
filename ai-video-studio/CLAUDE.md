@@ -10,7 +10,9 @@ change the user did not ask for):
 4. Tell the user the cause and the fix in a few lines.
 
 ## Tests
-- Run `python -m pytest -q tests` before every commit; all must pass (offline, no credits, about 90 s).
+- Run `python -m pytest -q -n 4 tests` before every commit; all must pass (offline, no credits, about 6 minutes on
+  four workers, 13 on one). When the suite grows by minutes, run it with `--durations=20` and fix what is slow in the
+  studio's code: two tests took 4 minutes between them from one slow filter (2026-12-13).
 - Every bug fixed and every entry in QUALITY.md gets a test that fails without the fix
   (check it by breaking the fix once). Tests use synthetic images only, never real photos.
 - A new picture step is run once on a 4K picture in the running studio and timed before it is called done: focus
