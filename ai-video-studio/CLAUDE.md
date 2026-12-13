@@ -13,6 +13,8 @@ change the user did not ask for):
 - Run `python -m pytest -q tests` before every commit; all must pass (offline, no credits, about 90 s).
 - Every bug fixed and every entry in QUALITY.md gets a test that fails without the fix
   (check it by breaking the fix once). Tests use synthetic images only, never real photos.
+- A new picture step is run once on a 4K picture in the running studio and timed before it is called done: focus
+  matching passed every test on small pictures and took 3.5 minutes on a real one (2026-12-13).
 
 ## Pictures
 - Before showing a generated picture, look at it closely against the real product photos: hardware shape,

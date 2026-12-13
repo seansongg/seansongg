@@ -109,6 +109,16 @@ def _box(a: np.ndarray, k: int, axis: int) -> np.ndarray:
     return (hi - lo) / (2 * k + 1)
 
 
+def _erode(m: np.ndarray, k: int) -> np.ndarray:
+    """A yes/no area shrunk by a square k wide. Two running sums, so its time does not grow with k: a rank filter this
+    size took 63 of the 76 seconds a logo needed on a 4K picture, and the studio stood still meanwhile (2026-12-13)."""
+    h = max(0, k // 2)
+    if h == 0:
+        return m.astype(bool)
+    h = min(h, (min(m.shape) - 2) // 2)
+    return _box(_box(m.astype(np.float64), h, 0), h, 1) > 1 - 1e-6
+
+
 def _blur(a: np.ndarray, r: float) -> np.ndarray:
     """A Gaussian blur of radius r (three box blurs), on any numbers."""
     a = a.astype(np.float64)
@@ -418,7 +428,8 @@ def _focus(px: np.ndarray, q: list, corners: list, alpha: np.ndarray) -> np.ndar
     # well inside the surface: a tile on its border reads the border as grain, and the plain surface beside it as
     # out of focus (letters on a flat lid came out blurred in the tests, 2026-12-13)
     edge = int(max(9, min(x1 - x0, y1 - y0) / 20)) | 1
-    ins = np.asarray(m.filter(ImageFilter.MinFilter(edge)))[y0:y1, x0:x1] > 0
+    gx0, gy0, gx1, gy1 = max(0, x0 - edge), max(0, y0 - edge), min(Ww, x1 + edge), min(Hh, y1 + edge)
+    ins = _erode(inside[gy0:gy1, gx0:gx1], edge)[y0 - gy0:y1 - gy0, x0 - gx0:x1 - gx0]
     # two grains: the finest (lost first) and a coarser one (still there when the finest is gone), so a heavy blur
     # isn't read as a light one once the finest grain is down in the picture's own rounding noise
     bands = lambda a: (np.abs(a - _blur(a, 1.5)), np.abs(_blur(a, 2) - _blur(a, 6)))
@@ -461,7 +472,14 @@ def _focus(px: np.ndarray, q: list, corners: list, alpha: np.ndarray) -> np.ndar
     sig = [sigma_at(ax + (bx - ax) * u, ay + (by - ay) * u) for u in (0.0, 0.5, 1.0)]
     if max(sig) < 0.6:
         return None
-    yy, xx = np.mgrid[0:Hh, 0:Ww]
+    # only around the letters: blurring the whole picture's worth of nothing took most of the time on a large picture
+    ly, lx = np.nonzero(alpha > 0)
+    if not len(lx):
+        return None
+    room = int(4 * max(sig)) + 8
+    cx0, cx1, cy0, cy1 = max(0, lx.min() - room), min(Ww, lx.max() + 1 + room), max(0, ly.min() - room), min(Hh, ly.max() + 1 + room)
+    whole, alpha = alpha, alpha[cy0:cy1, cx0:cx1]
+    yy, xx = np.mgrid[cy0:cy1, cx0:cx1]
     u = np.clip(((xx - ax) * (bx - ax) + (yy - ay) * (by - ay)) / max((bx - ax) ** 2 + (by - ay) ** 2, 1e-6), 0, 1)
     field = np.where(u < 0.5, sig[0] + (sig[1] - sig[0]) * u * 2, sig[1] + (sig[2] - sig[1]) * (u - 0.5) * 2)
     levels = [sg for sg in steps if sg <= max(sig) + 1e-6] or [0]
@@ -482,4 +500,6 @@ def _focus(px: np.ndarray, q: list, corners: list, alpha: np.ndarray) -> np.ndar
         if hi is None:
             w = np.where(field >= sg, 1.0, w)
         out += w * stack[i]
-    return out
+    full = np.zeros_like(whole)
+    full[cy0:cy1, cx0:cx1] = out
+    return full

@@ -2350,6 +2350,41 @@ def test_the_corners_marked_for_the_logo_say_when_the_product_is_out_of_proporti
     assert logo.out_of_proportion(flat, W, H, 19 / 12) == 0
 
 
+def test_laying_a_logo_on_a_large_picture_does_not_stall_the_studio(tmp_path, monkeypatch):
+    """A logo on a 4K picture took 3.5 minutes in the running studio and every other request waited (2026-12-13): 63 of
+    76 seconds went to one rank filter whose time grows with the square of its size, the rest to blurring the whole
+    picture for a few letters. The surface's inside is now found with running sums, and only the letters' own area is
+    blurred."""
+    from PIL import ImageDraw, ImageFilter, ImageFont
+    from app import logo
+    import pathlib
+    rng = np.random.default_rng(3)
+    m = rng.random((120, 160)) > 0.02
+    m[:, :7] = True; m[40:90, 30:120] = True
+    for k in (3, 9, 21):                                             # the same answer as the filter it replaces
+        old = np.asarray(Image.fromarray((m * 255).astype("uint8")).filter(ImageFilter.MinFilter(k))) > 0
+        assert (logo._erode(m, k)[k:-k, k:-k] == old[k:-k, k:-k]).all(), k
+    font = ImageFont.truetype(str(pathlib.Path(__file__).resolve().parents[1] / "app" / "fonts" / "CormorantGaramond-Medium.ttf"), 120)
+    mask = Image.new("L", (900, 160), 0)
+    ImageDraw.Draw(mask).text((10, 5), "THORNE & VALE", font=font, fill=255)
+    mask.save(tmp_path / "mask.png")
+    W, H = 2400, 1600
+    g = np.clip(150 + rng.normal(0, 14, (H, W)), 0, 255)
+    soft = np.asarray(Image.fromarray(g.astype("uint8")).filter(ImageFilter.GaussianBlur(4))).astype(float)
+    ramp = np.clip((np.arange(W) - 1000) / 300, 0, 1)[None, :]
+    Image.fromarray(np.stack([g * (1 - ramp) + soft * ramp] * 3, -1).astype("uint8")).save(tmp_path / "p.png")
+    real, sizes, blurred = ImageFilter.MinFilter, [], []
+    monkeypatch.setattr(ImageFilter, "MinFilter", lambda size=3: (sizes.append(size), real(size))[1])
+    blur = logo._blur
+    monkeypatch.setattr(logo, "_blur", lambda a, r: (blurred.append(a.size), blur(a, r))[1])
+    notes = []
+    logo.lay(tmp_path / "p.png", [[0.05, 0.9], [0.95, 0.9], [0.95, 0.2], [0.05, 0.2]], {"style": "dark", "ratio": 0.45, "width_mm": 75},
+             tmp_path / "mask.png", "19 x 12 x 7 cm", out=tmp_path / "o.png", notes=notes)
+    assert any("softened" in n for n in notes), notes                # the focus was read and used
+    assert not [k for k in sizes if k > 31], sizes                   # no rank filter the size of the surface
+    assert sum(1 for n in blurred if n > W * H * 0.9) == 0, sorted(blurred)[-3:]   # nothing blurs the whole picture
+
+
 def test_a_logo_on_a_surface_the_picture_cuts_off_goes_where_the_whole_surface_puts_it(tmp_path):
     """A close-up showed a strip of a lid running off both sides of the picture; the logo was laid twice in the middle of
     the strip that showed, where the real lid's middle lay far to the right and the letters, seen edge-on, would not
