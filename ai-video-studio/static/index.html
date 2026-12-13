@@ -750,6 +750,8 @@
   <p class="sub" id="lgHow">Click the four corners of the surface the logo sits on (the lid's top), in this order: front left, front right, back right, back left. The front is the side the letters are read from.</p>
   <label>Product <select id="lgProd"></select></label>
   <label>Surface <select id="lgFace"><option value="top">The surface with the logo</option><option value="front">The front or back, no logo: its material only</option><option value="side">A side, no logo: its material only</option></select></label>
+  <label class="switch"><input type="checkbox" id="lgWide"><span>The surface runs off the picture: give me room around it</span></label>
+  <p class="sub" id="lgWideHow" hidden>Put each corner where it would be, outside the picture too, then drag the corners until the outline's edges lie on the edges that show.</p>
   <div class="box-stage" id="lgStage"><img id="lgImg" alt="" draggable="false"><svg id="lgMarks" class="lg-marks"></svg></div>
   <p class="err" id="lgErr" hidden></p>
   <div class="inline gap"><button type="button" class="btn" id="lgGo" disabled>Lay the logo · free</button><button type="button" class="btn ghost" id="lgReset">Start again</button><form method="dialog"><button class="btn ghost">Close</button></form></div>

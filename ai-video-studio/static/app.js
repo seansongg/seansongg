@@ -632,14 +632,47 @@ $('imgReuse').onclick = async () => {
   drawRefs(); renderBrandSwitches(); imgEstimate(); window.scrollTo({ top: 0, behavior: 'smooth' });
 };
 // the real logo on a picture: four corners of the surface, then a new picture in the library (free, made here)
-const LG = { pts: [], asset: null };
+const LG = { pts: [], asset: null, drag: -1 };
+// "the surface runs off the picture": room to mark in on every side, in pictures' widths and heights. A tall picture
+// (a vertical close-up) is cut off at its sides, so it gets more room there and stays larger on the screen
+function lgRoom() { const i = $('lgImg'); return !$('lgWide').checked ? [0, 0] : i.naturalHeight > i.naturalWidth ? [1.5, 0.5] : [1, 1]; }
+function lgBox() {   // where the picture lies inside the marking area
+  const s = $('lgStage').getBoundingClientRect(), r = $('lgImg').getBoundingClientRect();
+  return { x: r.left - s.left, y: r.top - s.top, w: r.width || 1, h: r.height || 1, sw: s.width, sh: s.height, left: r.left, top: r.top };
+}
 function lgDraw() {
-  const r = $('lgImg').getBoundingClientRect(), w = r.width, h = r.height, P = LG.pts.map(([x, y]) => [x * w, y * h]);
-  $('lgMarks').setAttribute('viewBox', `0 0 ${w} ${h}`);
-  $('lgMarks').innerHTML = (P.length > 1 ? `<polygon points="${P.map(p => p.join(',')).join(' ')}" class="lg-poly"/>` : '')
+  const wide = $('lgWide').checked, [rx, ry] = lgRoom();
+  $('lgStage').classList.toggle('lg-wide', wide); $('lgStage').classList.toggle('lg-tall', wide && rx > 1); $('lgWideHow').hidden = !wide;
+  let b = lgBox();
+  $('lgStage').style.padding = wide ? `${Math.round(b.h * ry)}px ${Math.round(b.w * rx)}px` : '';
+  b = lgBox();
+  const P = LG.pts.map(([x, y]) => [b.x + x * b.w, b.y + y * b.h]);
+  $('lgMarks').setAttribute('viewBox', `0 0 ${b.sw} ${b.sh}`);
+  $('lgMarks').innerHTML = (wide ? `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" class="lg-frame"/>` : '')
+    + (P.length > 1 ? `<polygon points="${P.map(p => p.join(',')).join(' ')}" class="lg-poly"/>` : '')
     + P.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="9" class="lg-dot"/><text x="${x}" y="${y + 4}" class="lg-n">${i + 1}</text>`).join('');
   $('lgGo').disabled = LG.pts.length !== 4 || !$('lgProd').value;
 }
+function lgAt(e) {   // a pointer's place as shares of the picture; outside it only when room was asked for
+  const b = lgBox(), [rx, ry] = lgRoom(), c = (v, m) => Math.min(1 + m, Math.max(-m, v));
+  return [c((e.clientX - b.left) / b.w, rx), c((e.clientY - b.top) / b.h, ry)];
+}
+// a corner is placed with a press and can be dragged afterwards: a corner outside the picture is found by moving it
+// until the outline's edges lie on the edges that show (a lid cut off by a close-up, 2026-12-13)
+$('lgStage').addEventListener('pointerdown', e => {
+  const b = lgBox(), near = LG.pts.map(([x, y], i) => [Math.hypot(b.left + x * b.w - e.clientX, b.top + y * b.h - e.clientY), i]).sort((p, q) => p[0] - q[0])[0];
+  if (near && near[0] <= 16) LG.drag = near[1];
+  else if (LG.pts.length < 4) { LG.pts.push(lgAt(e)); LG.drag = LG.pts.length - 1; }
+  else return;
+  try { $('lgStage').setPointerCapture(e.pointerId); } catch {}
+  e.preventDefault(); lgDraw();
+});
+$('lgStage').addEventListener('pointermove', e => { if (LG.drag >= 0) { LG.pts[LG.drag] = lgAt(e); lgDraw(); } });
+for (const ev of ['pointerup', 'pointercancel']) $('lgStage').addEventListener(ev, () => { LG.drag = -1; });
+$('lgWide').onchange = () => {
+  if (!$('lgWide').checked) LG.pts = LG.pts.map(p => p.map(v => Math.min(1, Math.max(0, v))));
+  lgDraw();
+};
 $('imgLogo').onclick = async () => {
   const j = allJobs().find(x => x.id === S.sel); if (!j?.inputs?.result_asset) return;
   await loadProducts();
@@ -648,15 +681,10 @@ $('imgLogo').onclick = async () => {
   LG.pts = []; LG.asset = j.inputs.result_asset.id; LG.project = j.project_code || '';
   $('lgProd').innerHTML = cards.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
   $('lgImg').src = j.inputs.result_asset.url; $('lgErr').hidden = true;
+  $('lgWide').checked = false;
   $('lgFace').value = 'top'; $('lgFace').onchange();
   $('lgDlg').showModal(); $('lgImg').onload = lgDraw; lgDraw();
 };
-$('lgStage').addEventListener('click', e => {
-  if (LG.pts.length >= 4) return;
-  const r = $('lgImg').getBoundingClientRect();
-  LG.pts.push([Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))]);
-  lgDraw();
-});
 $('lgReset').onclick = () => { LG.pts = []; lgDraw(); };
 $('lgProd').onchange = lgDraw;
 // another face of the product came out plain: only the material's pattern is laid on it (2026-12-12)

@@ -1511,6 +1511,56 @@ const { chromium } = require('playwright');
     assert ">Captions<" in html and "Captions (SRT" in html                       # short name, the whole in the tooltip
 
 
+def test_logo_corners_can_be_marked_outside_the_picture_and_dragged():
+    """A close-up cut a lid off at both sides and the logo could only be marked on the strip that showed (2026-12-13).
+    With "the surface runs off the picture" on, the marking area has room around the picture, a corner can be put
+    there, and any corner can be dragged; without it corners stay inside the picture."""
+    import json, pathlib, shutil, subprocess
+    if not shutil.which("node"):
+        import pytest; pytest.skip("node not installed")
+    root = pathlib.Path(__file__).resolve().parents[1] / "static"
+    css, js, html = (root / "app.css").read_text(), (root / "app.js").read_text(), (root / "index.html").read_text()
+    code = js[js.index("const LG = {"):js.index("$('imgLogo').onclick")]
+    dlg = html[html.index('<dialog id="lgDlg"'):]
+    dlg = dlg[:dlg.index("</dialog>") + 9].replace('<dialog id="lgDlg"', '<dialog open id="lgDlg"')
+    run = """
+const { chromium } = require('playwright');
+(async () => { const [css, code, dlg] = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+  const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1200, height: 900 } });
+  await p.setContent(`<style>${css}</style>${dlg}`);
+  await p.evaluate(code => { const cv = document.createElement('canvas'); cv.width = 400; cv.height = 300; cv.getContext('2d').fillRect(0, 0, 400, 300);
+    window.$ = id => document.getElementById(id); $('lgProd').innerHTML = '<option value="pc_1">Box</option>';
+    return new Promise(done => { $('lgImg').onload = () => { (0, eval)(code + '; window.LG = LG; window.lgDraw = lgDraw;'); lgDraw(); done(); }; $('lgImg').src = cv.toDataURL(); }); }, code);
+  const img = () => p.evaluate(() => { const r = $('lgImg').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; });
+  const pts = () => p.evaluate(() => JSON.parse(JSON.stringify(LG.pts)));
+  const press = async (x, y) => { await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.up(); };
+  const out = {};
+  let [l, t, w, h] = await img();
+  await press(l + 2, t + h / 2); out.inside = await pts();                       // at the picture's own edge
+  await p.evaluate(() => { LG.pts = []; $('lgWide').click(); });
+  [l, t, w, h] = await img(); out.size = [w, h];
+  const stage = await p.evaluate(() => { const r = $('lgStage').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; });
+  out.room = [l - stage[0], stage[0] + stage[2] - (l + w)];
+  await press(l - 0.5 * w, t + 0.8 * h); await press(l + 1.5 * w, t + 0.9 * h); await press(l + 1.2 * w, t + 0.3 * h); await press(l + 0.2 * w, t + 0.2 * h);
+  out.wide = await pts(); out.ready = await p.evaluate(() => !$('lgGo').disabled);
+  await p.mouse.move(l + 0.2 * w, t + 0.2 * h); await p.mouse.down(); await p.mouse.move(l - 0.3 * w, t + 0.1 * h, { steps: 4 }); await p.mouse.up();
+  out.dragged = await pts(); out.frame = await p.evaluate(() => !!document.querySelector('.lg-frame'));
+  await p.evaluate(() => $('lgWide').click()); out.back = await pts();
+  console.log(JSON.stringify(out)); await b.close(); })();
+"""
+    res = subprocess.run(["node", "-e", run], input=json.dumps([css, code, dlg]), capture_output=True, text=True, timeout=120)
+    assert res.returncode == 0, res.stderr
+    r = json.loads(res.stdout)
+    assert len(r["inside"]) == 1 and 0 <= r["inside"][0][0] <= 0.05
+    assert min(r["room"]) >= r["size"][0] * 0.95, r                                # a picture's width of room on each side
+    near = lambda got, want: all(abs(a - b) < 0.03 for a, b in zip(got, want))
+    assert len(r["wide"]) == 4 and r["ready"] and r["frame"]
+    assert near(r["wide"][0], (-0.5, 0.8)) and near(r["wide"][1], (1.5, 0.9)) and near(r["wide"][2], (1.2, 0.3)), r["wide"]
+    assert len(r["dragged"]) == 4 and near(r["dragged"][3], (-0.3, 0.1)) and r["dragged"][:3] == r["wide"][:3], r["dragged"]
+    assert all(0 <= v <= 1 for pt in r["back"] for v in pt), r["back"]             # room switched off: back inside the picture
+    assert _korean(["The surface runs off the picture: give me room around it"])[0] != "The surface runs off the picture: give me room around it"
+
+
 LANG_CYCLE = """
 const { chromium } = require('playwright');
 (async () => { const [srcs, html] = JSON.parse(require('fs').readFileSync(0, 'utf8'));

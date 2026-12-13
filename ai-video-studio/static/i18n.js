@@ -1234,6 +1234,8 @@
     'Real material laid': '실제 소재 무늬 입힘',
     'The letters were softened to the picture\'s own focus where they sit.': '글자가 놓인 자리의 초점 흐림에 맞춰 글자도 부드럽게 했어요.',
     'The marked surface touches the picture\'s edge. If the real surface runs on outside the picture, the logo now sits in the middle of the part that shows, not of the surface: use a picture that shows the whole surface, or leave the logo off this one.': '표시한 면이 그림 가장자리에 닿아 있어요. 실제 면이 그림 밖으로 이어진다면 로고는 지금 면의 중앙이 아니라 보이는 부분의 중앙에 놓인 거예요. 면 전체가 보이는 그림을 쓰거나, 이 그림에는 로고를 빼세요.',
+    'The surface runs off the picture: give me room around it': '면이 그림 밖으로 이어져요: 그림 둘레에 여백 주기',
+    'Put each corner where it would be, outside the picture too, then drag the corners until the outline\'s edges lie on the edges that show.': '꼭짓점을 실제로 있을 자리에 찍으세요(그림 밖이어도 돼요). 그다음 윤곽선이 보이는 모서리에 겹칠 때까지 꼭짓점을 끌어 맞추세요.',
     '+7 if it fails the check': '검수에서 떨어지면 +7',
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',

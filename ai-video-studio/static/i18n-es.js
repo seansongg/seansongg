@@ -469,6 +469,8 @@
   'Real material laid': 'Material real puesto',
   'The letters were softened to the picture\'s own focus where they sit.': 'Las letras se suavizaron al enfoque de la imagen donde están.',
   'The marked surface touches the picture\'s edge. If the real surface runs on outside the picture, the logo now sits in the middle of the part that shows, not of the surface: use a picture that shows the whole surface, or leave the logo off this one.': 'La superficie marcada toca el borde de la imagen. Si la superficie real sigue fuera de la imagen, el logo queda en el centro de la parte visible, no de la superficie: usa una imagen que muestre toda la superficie o deja este sin logo.',
+  'The surface runs off the picture: give me room around it': 'La superficie sigue fuera de la imagen: dame espacio alrededor',
+  'Put each corner where it would be, outside the picture too, then drag the corners until the outline\'s edges lie on the edges that show.': 'Pon cada esquina donde estaría, también fuera de la imagen, y arrástralas hasta que los bordes del contorno coincidan con los bordes visibles.',
   '+7 if it fails the check': '+7 si no pasa la revisión',
   'When a new scene picture fails that check, make it once more (one more picture: about 7 credits)': 'Si una imagen de escena nueva no pasa la revisión, crearla una vez más (una imagen más: unos 7 créditos)',
   'Three steps from a product photo to a client sign-off. Nothing costs money until you press a button that shows a price.': 'Tres pasos de una foto de producto a la aprobación del cliente. Nada cuesta dinero hasta que pulsas un botón que muestra un precio.',
