@@ -477,6 +477,7 @@
   'Add the product\'s three sizes to its card (for example 19 x 12 x 7 cm): the fit uses them.': 'Añade las tres medidas del producto a su ficha (por ejemplo 19 x 12 x 7 cm): el ajuste las usa.',
   'Too little of the surface shows to work out the rest: line the outline up with at least two of its edges in the picture first.': 'Se ve muy poco de la superficie para calcular el resto: primero alinea el contorno con al menos dos de sus bordes en la imagen.',
   'Choose the product first.': 'Elige primero el producto.',
+  'Laying it… up to 20 seconds on a large picture': 'Colocando… hasta 20 segundos en una imagen grande',
   '+7 if it fails the check': '+7 si no pasa la revisión',
   'When a new scene picture fails that check, make it once more (one more picture: about 7 credits)': 'Si una imagen de escena nueva no pasa la revisión, crearla una vez más (una imagen más: unos 7 créditos)',
   'Three steps from a product photo to a client sign-off. Nothing costs money until you press a button that shows a price.': 'Tres pasos de una foto de producto a la aprobación del cliente. Nada cuesta dinero hasta que pulsas un botón que muestra un precio.',

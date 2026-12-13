@@ -1530,7 +1530,7 @@ const { chromium } = require('playwright');
   await p.setContent(`<style>${css}</style>${dlg}`);
   await p.evaluate(code => { const cv = document.createElement('canvas'); cv.width = 400; cv.height = 300; cv.getContext('2d').fillRect(0, 0, 400, 300);
     window.$ = id => document.getElementById(id); $('lgProd').innerHTML = '<option value="pc_1">Box</option>';
-    window.tr = s => s; window.sent = []; window.post = async (u, body) => { sent.push([u, body]); return { quad: [[-0.6, 0.8], [1.6, 0.9], [1.4, 0.3], [-0.2, 0.1]], size: '19 x 12 x 7 cm', off: 0.02 }; };
+    window.tr = s => s; window.sent = []; window.post = async (u, body) => { sent.push([u, body]); return { quad: [[-0.6, 0.8], [2.6, 0.9], [1.4, 0.3], [-0.2, 0.1]], size: '19 x 12 x 7 cm', off: 0.02 }; };
     return new Promise(done => { $('lgImg').onload = () => { (0, eval)(code + '; window.LG = LG; window.lgDraw = lgDraw;'); lgDraw(); done(); }; $('lgImg').src = cv.toDataURL(); }); }, code);
   const img = () => p.evaluate(() => { const r = $('lgImg').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; });
   const pts = () => p.evaluate(() => JSON.parse(JSON.stringify(LG.pts)));
@@ -1549,6 +1549,7 @@ const { chromium } = require('playwright');
   out.fitRow = await p.evaluate(() => !$('lgFitRow').hidden);
   await p.click('#lgFit'); await press(l + 0.3 * w, t + 0.95 * h); await press(l + 0.7 * w, t + 0.95 * h); await p.waitForTimeout(100);
   out.sent = await p.evaluate(() => sent); out.fitted = await pts(); out.msg = await p.evaluate(() => $('lgFitMsg').textContent);
+  out.held = await p.evaluate(() => { const s = $('lgStage').getBoundingClientRect(), d = $('lgDlg').getBoundingClientRect(); return s.right <= d.right + 1 && [...document.querySelectorAll('#lgMarks circle')].every(c => { const r = c.getBoundingClientRect(); return r.left >= s.left - 1 && r.right <= s.right + 1 && r.top >= s.top - 1 && r.bottom <= s.bottom + 1; }); });
   await p.evaluate(() => $('lgWide').click()); out.back = await pts();
   console.log(JSON.stringify(out)); await b.close(); })();
 """
@@ -1565,6 +1566,7 @@ const { chromium } = require('playwright');
     assert r["fitRow"] and len(r["sent"]) == 1 and r["sent"][0][0] == "/api/logo-fit", r["sent"]
     assert len(r["sent"][0][1]["quad"]) == 4 and near(r["sent"][0][1]["below"][0], (0.3, 0.95)) and near(r["sent"][0][1]["below"][1], (0.7, 0.95))
     assert near(r["fitted"][0], (-0.6, 0.8)) and len(r["fitted"]) == 4 and "19 x 12 x 7 cm" in r["msg"] and "nearest fit" in r["msg"], r
+    assert r["held"], "a corner worked out far outside must still be on the screen, inside the dialog, to be moved"
     assert all(0 <= v <= 1 for pt in r["back"] for v in pt), r["back"]             # room switched off: back inside the picture
     assert _korean(["The surface runs off the picture: give me room around it"])[0] != "The surface runs off the picture: give me room around it"
     import re

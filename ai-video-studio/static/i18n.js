@@ -1242,6 +1242,7 @@
     'Add the product\'s three sizes to its card (for example 19 x 12 x 7 cm): the fit uses them.': '제품 카드에 세 치수를 넣어 주세요(예: 19 x 12 x 7 cm). 맞춤 계산에 써요.',
     'Too little of the surface shows to work out the rest: line the outline up with at least two of its edges in the picture first.': '면이 너무 조금만 보여서 나머지를 계산할 수 없어요. 먼저 윤곽선을 그림에 보이는 모서리 두 개 이상에 맞춰 주세요.',
     'Choose the product first.': '먼저 제품을 고르세요.',
+    'Laying it… up to 20 seconds on a large picture': '얹는 중… 큰 그림은 20초까지 걸려요',
     '+7 if it fails the check': '검수에서 떨어지면 +7',
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',

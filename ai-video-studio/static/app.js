@@ -635,7 +635,15 @@ $('imgReuse').onclick = async () => {
 const LG = { pts: [], asset: null, drag: -1, low: null };
 // "the surface runs off the picture": room to mark in on every side, in pictures' widths and heights. A tall picture
 // (a vertical close-up) is cut off at its sides, so it gets more room there and stays larger on the screen
-function lgRoom() { const i = $('lgImg'); return !$('lgWide').checked ? [0, 0] : i.naturalHeight > i.naturalWidth ? [1.5, 0.5] : [1, 1]; }
+// A corner worked out further away than that widens the room to hold it (up to three pictures), so it can be seen and moved
+function lgRoom() {
+  const i = $('lgImg');
+  if (!$('lgWide').checked) return [0, 0];
+  if (LG.drag >= 0 && LG.room) return LG.room;                 // steady under a moving corner
+  const base = i.naturalHeight > i.naturalWidth ? [1.5, 0.5] : [1, 1];
+  const far = k => Math.max(0, ...LG.pts.map(p => Math.max(-p[k], p[k] - 1))) + 0.15;
+  return LG.room = [Math.min(3, Math.max(base[0], far(0))), Math.min(3, Math.max(base[1], far(1)))];
+}
 function lgBox() {   // where the picture lies inside the marking area
   const s = $('lgStage').getBoundingClientRect(), r = $('lgImg').getBoundingClientRect();
   return { x: r.left - s.left, y: r.top - s.top, w: r.width || 1, h: r.height || 1, sw: s.width, sh: s.height, left: r.left, top: r.top };
@@ -643,6 +651,13 @@ function lgBox() {   // where the picture lies inside the marking area
 function lgDraw() {
   const wide = $('lgWide').checked, [rx, ry] = lgRoom();
   $('lgStage').classList.toggle('lg-wide', wide); $('lgStage').classList.toggle('lg-tall', wide && rx > 1); $('lgWideHow').hidden = !wide;
+  // the picture is sized so that it and the room around it fit the dialog's width and most of the screen's height
+  const im = $('lgImg'), box = $('lgStage').parentElement;
+  if (wide && im.naturalWidth) {
+    const cs = getComputedStyle(box), room = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2;
+    const w = Math.max(40, Math.min(room / (1 + 2 * rx), window.innerHeight * 0.6 / (1 + 2 * ry) * im.naturalWidth / im.naturalHeight));
+    im.style.width = `${Math.floor(w)}px`; im.style.maxWidth = 'none'; im.style.maxHeight = 'none';
+  } else { im.style.width = ''; im.style.maxWidth = ''; im.style.maxHeight = ''; }
   let b = lgBox();
   $('lgStage').style.padding = wide ? `${Math.round(b.h * ry)}px ${Math.round(b.w * rx)}px` : '';
   b = lgBox();
@@ -671,7 +686,7 @@ $('lgStage').addEventListener('pointerdown', e => {
   e.preventDefault(); lgDraw();
 });
 $('lgStage').addEventListener('pointermove', e => { if (LG.drag >= 0) { LG.pts[LG.drag] = lgAt(e); lgDraw(); } });
-for (const ev of ['pointerup', 'pointercancel']) $('lgStage').addEventListener(ev, () => { LG.drag = -1; });
+for (const ev of ['pointerup', 'pointercancel']) $('lgStage').addEventListener(ev, () => { if (LG.drag >= 0) { LG.drag = -1; lgDraw(); } });
 // the corners nobody can see, from the card's size: the product's height is the ruler (two marks on the lower edge of
 // its front), the edges that show are kept (2026-12-13)
 $('lgFit').onclick = () => { LG.low = []; $('lgFitMsg').textContent = tr('Now click two points on the bottom edge of the product\'s front (the face below corners 1 and 2).'); lgDraw(); };
@@ -711,11 +726,13 @@ $('lgFace').onchange = () => {
   LG.pts = []; lgDraw();
 };
 $('lgGo').onclick = async () => {
-  $('lgGo').disabled = true; $('lgErr').hidden = true;
+  const label = $('lgGo').textContent;
+  $('lgGo').disabled = true; $('lgErr').hidden = true; $('lgGo').textContent = tr('Laying it… up to 20 seconds on a large picture');
   try {
     const n = await post('/api/logo-lay', { asset: LG.asset, product: $('lgProd').value, quad: LG.pts, face: $('lgFace').value, project_code: LG.project });
     $('lgDlg').close(); S.sel = n.id; S.shown = ''; libKey = ''; await refresh();
   } catch (x) { $('lgErr').textContent = x.message; $('lgErr').hidden = false; $('lgGo').disabled = false; }
+  $('lgGo').textContent = label;
 };
 // remove a stray thing from a picture, free (a coat hook against a mirror, 2026-12-12)
 $('imgErase').onclick = () => {
