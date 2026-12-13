@@ -471,6 +471,12 @@
   'The marked surface touches the picture\'s edge. If the real surface runs on outside the picture, the logo now sits in the middle of the part that shows, not of the surface: use a picture that shows the whole surface, or leave the logo off this one.': 'La superficie marcada toca el borde de la imagen. Si la superficie real sigue fuera de la imagen, el logo queda en el centro de la parte visible, no de la superficie: usa una imagen que muestre toda la superficie o deja este sin logo.',
   'The surface runs off the picture: give me room around it': 'La superficie sigue fuera de la imagen: dame espacio alrededor',
   'Put each corner where it would be, outside the picture too, then drag the corners until the outline\'s edges lie on the edges that show.': 'Pon cada esquina donde estaría, también fuera de la imagen, y arrástralas hasta que los bordes del contorno coincidan con los bordes visibles.',
+  'Work out the hidden corners from the product\'s size': 'Calcular las esquinas ocultas con el tamaño del producto',
+  'Now click two points on the bottom edge of the product\'s front (the face below corners 1 and 2).': 'Ahora haz clic en dos puntos del borde inferior del frente del producto (la cara bajo las esquinas 1 y 2).',
+  'The edges in this picture do not all agree with one real product: this is the nearest fit.': 'Los bordes de esta imagen no coinciden todos con un producto real: este es el ajuste más cercano.',
+  'Add the product\'s three sizes to its card (for example 19 x 12 x 7 cm): the fit uses them.': 'Añade las tres medidas del producto a su ficha (por ejemplo 19 x 12 x 7 cm): el ajuste las usa.',
+  'Too little of the surface shows to work out the rest: line the outline up with at least two of its edges in the picture first.': 'Se ve muy poco de la superficie para calcular el resto: primero alinea el contorno con al menos dos de sus bordes en la imagen.',
+  'Choose the product first.': 'Elige primero el producto.',
   '+7 if it fails the check': '+7 si no pasa la revisión',
   'When a new scene picture fails that check, make it once more (one more picture: about 7 credits)': 'Si una imagen de escena nueva no pasa la revisión, crearla una vez más (una imagen más: unos 7 créditos)',
   'Three steps from a product photo to a client sign-off. Nothing costs money until you press a button that shows a price.': 'Tres pasos de una foto de producto a la aprobación del cliente. Nada cuesta dinero hasta que pulsas un botón que muestra un precio.',
@@ -1951,6 +1957,7 @@
   const why = { 'lively voice': 'voz con energía', 'a lot said': 'mucho texto', 'a question or exclamation': 'una pregunta o exclamación', 'the strongest stretch left': 'el mejor tramo restante' };
   const kinds = { 'Shorts, TikTok, Reels 9:16': 'Shorts, TikTok, Reels 9:16', 'Instagram feed 4:5': 'feed de Instagram 4:5', 'Reels cover': 'portada de Reels' };
   const PATTERNS = [
+    [/^Fitted to the card's size \((.+)\)\.$/, (m, a) => `Ajustado al tamaño de la ficha (${a}).`],
     [/^This surface is seen almost edge-on here: the letters come out about (\d+) px tall and will not read as a name\. A picture that looks down on the surface shows the logo better\.$/, (m, n) => `Esta superficie se ve casi de canto: las letras quedan de unos ${n} px de alto y no se leen como nombre. Una imagen que mire la superficie desde arriba muestra mejor el logo.`],
     [/^The fact "(.+)" says something is not there\. A photo from the front can't show a part's sides: check the fact against a photo taken at an angle before a picture is marked wrong by it\.$/, (m, a) => `El dato "${a}" dice que algo no está. Una foto de frente no muestra los lados de una pieza: comprueba el dato con una foto tomada en ángulo antes de dar por mala una imagen.`],
     [/^This (surface|face) reads about (\d+)% too (shallow|deep|short|tall) for its width against the card's size: the product may be drawn out of proportion in this picture\.$/, (m, a, n, w) => `Esta cara se ve un ${n}% demasiado ${({shallow:'poco profunda',deep:'profunda',short:'baja',tall:'alta'})[w]} para su ancho frente al tamaño de la ficha: el producto puede estar desproporcionado en esta imagen.`],

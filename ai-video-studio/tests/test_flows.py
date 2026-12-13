@@ -1530,6 +1530,7 @@ const { chromium } = require('playwright');
   await p.setContent(`<style>${css}</style>${dlg}`);
   await p.evaluate(code => { const cv = document.createElement('canvas'); cv.width = 400; cv.height = 300; cv.getContext('2d').fillRect(0, 0, 400, 300);
     window.$ = id => document.getElementById(id); $('lgProd').innerHTML = '<option value="pc_1">Box</option>';
+    window.tr = s => s; window.sent = []; window.post = async (u, body) => { sent.push([u, body]); return { quad: [[-0.6, 0.8], [1.6, 0.9], [1.4, 0.3], [-0.2, 0.1]], size: '19 x 12 x 7 cm', off: 0.02 }; };
     return new Promise(done => { $('lgImg').onload = () => { (0, eval)(code + '; window.LG = LG; window.lgDraw = lgDraw;'); lgDraw(); done(); }; $('lgImg').src = cv.toDataURL(); }); }, code);
   const img = () => p.evaluate(() => { const r = $('lgImg').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; });
   const pts = () => p.evaluate(() => JSON.parse(JSON.stringify(LG.pts)));
@@ -1545,6 +1546,9 @@ const { chromium } = require('playwright');
   out.wide = await pts(); out.ready = await p.evaluate(() => !$('lgGo').disabled);
   await p.mouse.move(l + 0.2 * w, t + 0.2 * h); await p.mouse.down(); await p.mouse.move(l - 0.3 * w, t + 0.1 * h, { steps: 4 }); await p.mouse.up();
   out.dragged = await pts(); out.frame = await p.evaluate(() => !!document.querySelector('.lg-frame'));
+  out.fitRow = await p.evaluate(() => !$('lgFitRow').hidden);
+  await p.click('#lgFit'); await press(l + 0.3 * w, t + 0.95 * h); await press(l + 0.7 * w, t + 0.95 * h); await p.waitForTimeout(100);
+  out.sent = await p.evaluate(() => sent); out.fitted = await pts(); out.msg = await p.evaluate(() => $('lgFitMsg').textContent);
   await p.evaluate(() => $('lgWide').click()); out.back = await pts();
   console.log(JSON.stringify(out)); await b.close(); })();
 """
@@ -1557,8 +1561,15 @@ const { chromium } = require('playwright');
     assert len(r["wide"]) == 4 and r["ready"] and r["frame"]
     assert near(r["wide"][0], (-0.5, 0.8)) and near(r["wide"][1], (1.5, 0.9)) and near(r["wide"][2], (1.2, 0.3)), r["wide"]
     assert len(r["dragged"]) == 4 and near(r["dragged"][3], (-0.3, 0.1)) and r["dragged"][:3] == r["wide"][:3], r["dragged"]
+    # the hidden corners from the product's size: two marks on the front's lower edge go with the corners, the answer replaces them
+    assert r["fitRow"] and len(r["sent"]) == 1 and r["sent"][0][0] == "/api/logo-fit", r["sent"]
+    assert len(r["sent"][0][1]["quad"]) == 4 and near(r["sent"][0][1]["below"][0], (0.3, 0.95)) and near(r["sent"][0][1]["below"][1], (0.7, 0.95))
+    assert near(r["fitted"][0], (-0.6, 0.8)) and len(r["fitted"]) == 4 and "19 x 12 x 7 cm" in r["msg"] and "nearest fit" in r["msg"], r
     assert all(0 <= v <= 1 for pt in r["back"] for v in pt), r["back"]             # room switched off: back inside the picture
     assert _korean(["The surface runs off the picture: give me room around it"])[0] != "The surface runs off the picture: give me room around it"
+    import re
+    for said in ("Fitted to the card's size (19 x 12 x 7 cm).", "Work out the hidden corners from the product's size"):
+        assert re.search("[가-힣]", _korean([said])[0])
 
 
 LANG_CYCLE = """
@@ -4261,6 +4272,12 @@ def test_the_real_logo_is_taken_from_a_close_up_and_laid_at_full_size(client, tm
     wide = [[-0.4, 0.8], [1.5, 0.8], [1.3, 0.3], [-0.2, 0.3]]
     assert client.post("/api/logo-lay", json={"asset": pid, "product": card["id"], "quad": wide}).status_code == 200
     assert client.post("/api/logo-lay", json={"asset": pid, "product": card["id"], "quad": [[-9, 0.8]] + wide[1:]}).status_code == 400
+    # the hidden corners worked out from the card's size; a card without three sizes says what is missing
+    seen = wide[:3] + [[0.2, 0.3]]                                   # one corner in the picture, three edges showing
+    fit = client.post("/api/logo-fit", json={"asset": pid, "product": card["id"], "quad": seen, "below": [[0.3, 0.95], [0.7, 0.95]]})
+    assert fit.status_code == 200 and len(fit.json()["quad"]) == 4 and fit.json()["ruler"], fit.text
+    assert client.post("/api/logo-fit", json={"asset": pid, "product": card["id"], "quad": wide, "below": [[0.3, 0.95], [0.7, 0.95]]}).status_code == 400   # two level edges only: too little
+    assert client.post("/api/logo-fit", json={"asset": pid, "product": "pc_nope", "quad": wide, "below": [[0.3, 0.95], [0.7, 0.95]]}).status_code == 400
 
 
 def test_an_ad_batch_makes_each_look_as_its_own_named_version(client, photos):

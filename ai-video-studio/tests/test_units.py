@@ -2350,6 +2350,37 @@ def test_the_corners_marked_for_the_logo_say_when_the_product_is_out_of_proporti
     assert logo.out_of_proportion(flat, W, H, 19 / 12) == 0
 
 
+def test_hidden_corners_of_a_cut_off_surface_follow_from_the_products_size():
+    """A lid cut off by a close-up was worked out by hand from the box's size (2026-12-13). The studio now does it: the
+    edges that show are kept, the product's height is the ruler, and the corners nobody can see follow. Proportions
+    alone settle nothing through a long lens, so without the ruler the guess is left about where it was."""
+    from app import logo
+    W, H = 800, 1200
+    box = [(-9.5, -6, 7), (9.5, -6, 7), (9.5, 6, 7), (-9.5, 6, 7), (-9.5, -6, 0), (9.5, -6, 0)]
+    for cam, f in (((22, -40, 14), 4500), ((30, -45, 12), 5000), ((200, -400, 120), 40000)):
+        px = np.array(_project(box, f, cam, (0, -6, 5), W, H))
+        fl, fr, br, bl, lo0, lo1 = px
+        assert fr[0] > W * 1.3 and br[0] > W * 1.3 and 0 < bl[0] < W, px          # the right-hand corners are far outside
+        below = [tuple((lo0 + (lo1 - lo0) * u) / [W, H]) for u in (0.4, 0.6)]
+        # through a very long lens two different boxes fit the same edges: the one nearer the marks is taken
+        for k in ((0.75, 1.3) if f < 10000 else (0.9, 1.15)):                     # the hidden corners guessed 25-30% out
+            rough = [tuple(p / [W, H]) for p in (fl, fl + (fr - fl) * k, bl + (br - bl) * k, bl)]
+            got = logo.fit_surface(rough, W, H, 19 / 12, below, 7 / 12)
+            err = np.abs(np.array(got["quad"]) * [W, H] - px[:4]).max()
+            assert got["ruler"] and err < 0.03 * W, (cam, k, err)
+            assert got["off"] < 0.003, got["off"]                                 # and the edges that show are still met
+            bare = logo.fit_surface(rough, W, H, 19 / 12)
+            if bare:
+                assert np.abs(np.array(bare["quad"]) * [W, H] - px[:4]).max() > 0.1 * W
+    # a surface wholly in the picture stays where it was marked
+    px = np.array(_project(box, 1500, (30, -60, 60), (0, 0, 5), W, H))
+    whole = [tuple(p / [W, H]) for p in px[:4]]
+    got = logo.fit_surface(whole, W, H, 19 / 12, [tuple((px[4] + (px[5] - px[4]) * u) / [W, H]) for u in (0.3, 0.7)], 7 / 12)
+    assert np.abs(np.array(got["quad"]) - np.array(whole)).max() < 0.01
+    # nothing of it in the picture: nothing to go on
+    assert logo.fit_surface([(1.5, 0.2), (2.5, 0.2), (2.5, 0.1), (1.5, 0.1)], W, H, 19 / 12) is None
+
+
 def test_laying_a_logo_on_a_large_picture_does_not_stall_the_studio(tmp_path, monkeypatch):
     """A logo on a 4K picture took 3.5 minutes in the running studio and every other request waited (2026-12-13): 63 of
     76 seconds went to one rank filter whose time grows with the square of its size, the rest to blurring the whole

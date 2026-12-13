@@ -389,6 +389,40 @@ class LayReq(BaseModel):
     project_code: str = ""
 
 
+class FitReq(BaseModel):
+    asset: str
+    product: str
+    quad: list[list[float]] = Field(min_length=4, max_length=4)    # as marked: front-left, front-right, back-right, back-left
+    below: list[list[float]] = Field(min_length=2, max_length=2)   # two points on the lower edge of the face under the front edge
+
+
+@api.post("/api/logo-fit")
+def fit_logo_surface(req: FitReq):
+    """The corners of a surface the picture cuts off, worked out from the card's size: the edges that show are kept, the
+    product's height is the ruler, and the corners nobody can see follow. Nothing is made or spent."""
+    import re
+    from PIL import Image
+    card = products.get(req.product)
+    if not card:
+        raise HTTPException(400, "Choose the product first.")
+    a = assets.get(req.asset)
+    if a["kind"] != "image":
+        raise HTTPException(400, "The logo goes on a picture.")
+    nums = sorted((float(x) for x in re.findall(r"\d+(?:\.\d+)?", card.get("size") or "")[:3]), reverse=True)
+    if len(nums) < 3 or min(nums) <= 0:
+        raise HTTPException(400, "Add the product's three sizes to its card (for example 19 x 12 x 7 cm): the fit uses them.")
+    pts = req.quad + req.below
+    if any(len(p) != 2 or not all(-3 <= v <= 4 for v in p) for p in pts):
+        raise HTTPException(400, "Mark the four corners of the surface the logo sits on.")
+    with Image.open(a["path"]) as im:
+        W, H = im.size
+    got = logo.fit_surface(req.quad, W, H, nums[0] / nums[1], req.below, nums[2] / nums[1])
+    if not got or any(not all(-3 <= v <= 4 for v in p) for p in got["quad"]):
+        raise HTTPException(400, "Too little of the surface shows to work out the rest: line the outline up with at least two "
+                                 "of its edges in the picture first.")
+    return {**got, "size": card.get("size")}
+
+
 @api.post("/api/logo-lay")
 def lay_logo(req: LayReq):
     """The card's real logo laid onto the product in a picture, as a new picture in the library. Free."""

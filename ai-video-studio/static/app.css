@@ -1046,6 +1046,7 @@ html:lang(ko) body{word-break:keep-all;overflow-wrap:anywhere}
 #lgStage.lg-wide{background:rgba(127,127,127,.16);border-radius:8px}
 #lgStage.lg-wide img{max-width:min(28vw,240px);max-height:20vh;border-radius:0}
 #lgStage.lg-wide.lg-tall img{max-width:min(22vw,200px);max-height:30vh}
+.lg-low{fill:#ffb020;stroke:#fff;stroke-width:1.5}
 .lg-frame{fill:none;stroke:rgba(255,255,255,.7);stroke-width:1;stroke-dasharray:4 3}
 .lg-poly{fill:rgba(143,123,255,.18);stroke:#8f7bff;stroke-width:2}
 .lg-dot{fill:#8f7bff;stroke:#fff;stroke-width:2}

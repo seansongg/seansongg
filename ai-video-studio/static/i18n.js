@@ -1236,6 +1236,12 @@
     'The marked surface touches the picture\'s edge. If the real surface runs on outside the picture, the logo now sits in the middle of the part that shows, not of the surface: use a picture that shows the whole surface, or leave the logo off this one.': '표시한 면이 그림 가장자리에 닿아 있어요. 실제 면이 그림 밖으로 이어진다면 로고는 지금 면의 중앙이 아니라 보이는 부분의 중앙에 놓인 거예요. 면 전체가 보이는 그림을 쓰거나, 이 그림에는 로고를 빼세요.',
     'The surface runs off the picture: give me room around it': '면이 그림 밖으로 이어져요: 그림 둘레에 여백 주기',
     'Put each corner where it would be, outside the picture too, then drag the corners until the outline\'s edges lie on the edges that show.': '꼭짓점을 실제로 있을 자리에 찍으세요(그림 밖이어도 돼요). 그다음 윤곽선이 보이는 모서리에 겹칠 때까지 꼭짓점을 끌어 맞추세요.',
+    'Work out the hidden corners from the product\'s size': '제품 치수로 안 보이는 꼭짓점 계산하기',
+    'Now click two points on the bottom edge of the product\'s front (the face below corners 1 and 2).': '이제 제품 앞면의 아래 모서리 위 두 점을 찍으세요(꼭짓점 1과 2 아래에 있는 면).',
+    'The edges in this picture do not all agree with one real product: this is the nearest fit.': '이 그림의 모서리들이 실제 제품 하나와 전부 맞지는 않아요. 가장 가깝게 맞춘 결과예요.',
+    'Add the product\'s three sizes to its card (for example 19 x 12 x 7 cm): the fit uses them.': '제품 카드에 세 치수를 넣어 주세요(예: 19 x 12 x 7 cm). 맞춤 계산에 써요.',
+    'Too little of the surface shows to work out the rest: line the outline up with at least two of its edges in the picture first.': '면이 너무 조금만 보여서 나머지를 계산할 수 없어요. 먼저 윤곽선을 그림에 보이는 모서리 두 개 이상에 맞춰 주세요.',
+    'Choose the product first.': '먼저 제품을 고르세요.',
     '+7 if it fails the check': '검수에서 떨어지면 +7',
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',
@@ -1251,6 +1257,7 @@
     return x;
   }).join('; ');
   const PATTERNS = [
+    [/^Fitted to the card's size \((.+)\)\.$/, (m, a) => `카드 치수(${a})에 맞췄어요.`],
     [/^This surface is seen almost edge-on here: the letters come out about (\d+) px tall and will not read as a name\. A picture that looks down on the surface shows the logo better\.$/, (m, n) => `이 그림에서는 이 면이 거의 옆에서 보여요. 글자 높이가 약 ${n}px밖에 안 돼 이름으로 읽히지 않아요. 면을 위에서 내려다보는 그림에서 로고가 더 잘 보여요.`],
     [/^The fact "(.+)" says something is not there\. A photo from the front can't show a part's sides: check the fact against a photo taken at an angle before a picture is marked wrong by it\.$/, (m, a) => `사실 "${a}"은(는) 무언가가 없다고 말합니다. 정면 사진으로는 부품의 옆면을 알 수 없어요. 이 사실로 그림을 틀렸다고 판단하기 전에, 비스듬히 찍은 사진으로 확인하세요.`],
     [/^This (surface|face) reads about (\d+)% too (shallow|deep|short|tall) for its width against the card's size: the product may be drawn out of proportion in this picture\.$/, (m, a, n, w) => `이 면은 카드의 치수에 비해 너비 대비 약 ${n}% ${({shallow:'얕게',deep:'깊게',short:'낮게',tall:'높게'})[w]} 보입니다. 이 그림에서 제품 비율이 맞지 않을 수 있어요.`],

@@ -409,6 +409,137 @@ def out_of_proportion(q: list, W: int, H: int, expected: float) -> int:
     return int(round(mid))
 
 
+def _rodrigues(r: np.ndarray) -> np.ndarray:
+    t = float(np.linalg.norm(r))
+    if t < 1e-12:
+        return np.eye(3)
+    k = r / t
+    K = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
+    return np.eye(3) + np.sin(t) * K + (1 - np.cos(t)) * K @ K
+
+
+def _clip(a, b):
+    """The part of the line a-b inside the picture (shares 0..1), or None."""
+    (ax, ay), (bx, by) = a, b
+    t0, t1 = 0.0, 1.0
+    for p, d in ((ax, bx - ax), (ay, by - ay)):
+        for lo, sign in ((0.0, 1), (1.0, -1)):
+            num, den = sign * (lo - p), sign * d             # sign*(p + t*d - lo) >= 0
+            if abs(den) < 1e-12:
+                if num > 0:
+                    return None
+            elif den > 0:
+                t0 = max(t0, num / den)
+            else:
+                t1 = min(t1, num / den)
+    if t1 - t0 <= 0:
+        return None
+    return (ax + (bx - ax) * t0, ay + (by - ay) * t0), (ax + (bx - ax) * t1, ay + (by - ay) * t1)
+
+
+SHOWS = 0.08        # an edge with at least this much of its length (as a share of the picture's longer side) in the picture
+
+
+def fit_surface(quad: list, W: int, H: int, aspect: float, below: list | None = None, drop: float = 0.0) -> dict | None:
+    """The corners of a rectangular surface the picture cuts off, from its real proportions. A person lines the outline's
+    edges up with the edges that show; where a corner lies outside the picture along such an edge is a guess. Here the
+    edges that show and the corners inside the picture are kept, and a camera is fitted so the outline is a true view of
+    a rectangle `aspect` times as long as it is deep: that settles the corners nobody can see (a lid in a close-up was
+    worked out this way by hand, 2026-12-13). Seen through a long lens a rectangle's proportions settle nothing (any
+    slanted four-sided outline is a view of any rectangle), so the product's height is the ruler: `below` is two points
+    on the lower edge of the face that hangs from the front edge, `drop` that face's height against the surface's
+    depth. Through a very long lens two different boxes can fit the same edges; the one nearer the marks is taken.
+    Returns the corners (shares of the picture) and what was held on to, or None when too little shows."""
+    S = float(max(W, H))
+    q = np.array([(float(x) * W, float(y) * H) for x, y in quad])
+    inside = [bool(0 <= x <= 1 and 0 <= y <= 1) for x, y in quad]
+    edges = []
+    for i in range(4):
+        seg = _clip(quad[i], quad[(i + 1) % 4])
+        if seg:
+            a, b = (np.array(seg[0]) * [W, H], np.array(seg[1]) * [W, H])
+            if np.hypot(*(b - a)) >= SHOWS * S:
+                edges.append((i, a, b))
+    if len(edges) + sum(inside) < 3 or not edges:
+        return None
+    low = [np.array([float(x) * W, float(y) * H]) for x, y in (below or [])][:2] if drop > 0 else []
+    if len(low) < 2:
+        low = []
+    obj = np.array([(0, 0, 0), (aspect, 0, 0), (aspect, 1, 0), (0, 1, 0), (0, 0, -drop), (aspect, 0, -drop)], float)
+    c = np.array([W / 2, H / 2])
+
+    def view(v):
+        R, t, f = _rodrigues(v[:3]), v[3:6], S * float(np.exp(np.clip(v[6], np.log(0.3), np.log(60))))
+        P = obj @ R.T + t
+        return c + f * P[:, :2] / np.maximum(P[:, 2:3], 1e-6)
+
+    def res(v):
+        p = view(v)
+        out = []
+        for i, a, b in edges:                                  # the fitted edge passes through both ends of what shows
+            d = p[(i + 1) % 4] - p[i]
+            n = np.array([-d[1], d[0]]) / max(np.hypot(*d), 1e-9)
+            out += [float((a - p[i]) @ n), float((b - p[i]) @ n)]
+        if low:                                                # the lower edge of the face below passes through its marks
+            d = p[5] - p[4]
+            n = np.array([-d[1], d[0]]) / max(np.hypot(*d), 1e-9)
+            out += [float((m - p[4]) @ n) for m in low]
+        for i in range(4):                                     # a corner in the picture stays; one outside is a hint
+            w = 1.0 if inside[i] else 0.003
+            out += list(w * (p[i] - q[i]))
+        return np.array(out) / S
+
+    def down(v):                                               # the face below hangs on the far side of the front edge from the surface
+        p = view(v)
+        d = p[1] - p[0]
+        side = lambda m: d[0] * (m[1] - p[0][1]) - d[1] * (m[0] - p[0][0])
+        return side(p[4]) * side(p[3]) < 0
+
+    Hm = _homography([(0, 0), (1, 0), (1, 1), (0, 1)], [tuple(p) for p in q])
+    Hq = np.array([[Hm[0], Hm[1], Hm[2]], [Hm[3], Hm[4], Hm[5]], [Hm[6], Hm[7], 1.0]]) @ np.diag([1 / aspect, 1.0, 1.0])
+    best = None
+    for f0 in (0.8, 1.5, 3.0, 8.0, 25.0):
+        A = np.linalg.inv(np.array([[f0 * S, 0, c[0]], [0, f0 * S, c[1]], [0, 0, 1.0]])) @ Hq
+        lam = 2 / (np.linalg.norm(A[:, 0]) + np.linalg.norm(A[:, 1]))
+        if (A[:, 2] * lam)[2] < 0:
+            lam = -lam
+        r1, r2, t = A[:, 0] * lam, A[:, 1] * lam, A[:, 2] * lam
+        U, _, Vt = np.linalg.svd(np.stack([r1, r2, np.cross(r1, r2)], 1))
+        R = U @ Vt
+        if np.linalg.det(R) < 0:
+            continue
+        ang = np.arccos(np.clip((np.trace(R) - 1) / 2, -1, 1))
+        axis = np.array([R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1]])
+        rv = axis / max(np.linalg.norm(axis), 1e-12) * ang
+        v = np.concatenate([rv, t, [np.log(f0)]])
+        r, mu = res(v), 1e-3
+        for _ in range(80):                                    # Levenberg-Marquardt, the Jacobian by small steps
+            J = np.stack([(res(v + e) - r) / 1e-6 for e in np.eye(7) * 1e-6], 1)
+            step = np.linalg.solve(J.T @ J + mu * np.eye(7), -J.T @ r)
+            r2n = res(v + step)
+            if r2n @ r2n < r @ r:
+                v, r, mu = v + step, r2n, max(mu / 3, 1e-9)
+                if np.abs(step).max() < 1e-9:
+                    break
+            else:
+                mu *= 5
+                if mu > 1e6:
+                    break
+        cost = float(r @ r) + (0 if not low or down(v) else 1e3)
+        if best is None or cost < best[0]:
+            best = (cost, v)
+    if best is None:
+        return None
+    p = view(best[1])[:4]
+    worst = 0.0
+    for i, a, b in edges:
+        d = p[(i + 1) % 4] - p[i]
+        n = np.array([-d[1], d[0]]) / max(np.hypot(*d), 1e-9)
+        worst = max(worst, abs(float((a - p[i]) @ n)), abs(float((b - p[i]) @ n)))
+    return {"quad": [[float(x / W), float(y / H)] for x, y in p], "edges": [i for i, _, _ in edges],
+            "corners": [i for i in range(4) if inside[i]], "ruler": bool(low), "off": worst / S}
+
+
 def _focus(px: np.ndarray, q: list, corners: list, alpha: np.ndarray) -> np.ndarray | None:
     """The letters as soft as the picture is where they sit, or None when nothing needs to change. A close-up with the
     lid falling out of focus got letters as sharp as a sticker (2026-12-13). The picture's own sharpest patch of this

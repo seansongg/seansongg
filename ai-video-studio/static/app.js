@@ -632,7 +632,7 @@ $('imgReuse').onclick = async () => {
   drawRefs(); renderBrandSwitches(); imgEstimate(); window.scrollTo({ top: 0, behavior: 'smooth' });
 };
 // the real logo on a picture: four corners of the surface, then a new picture in the library (free, made here)
-const LG = { pts: [], asset: null, drag: -1 };
+const LG = { pts: [], asset: null, drag: -1, low: null };
 // "the surface runs off the picture": room to mark in on every side, in pictures' widths and heights. A tall picture
 // (a vertical close-up) is cut off at its sides, so it gets more room there and stays larger on the screen
 function lgRoom() { const i = $('lgImg'); return !$('lgWide').checked ? [0, 0] : i.naturalHeight > i.naturalWidth ? [1.5, 0.5] : [1, 1]; }
@@ -650,7 +650,9 @@ function lgDraw() {
   $('lgMarks').setAttribute('viewBox', `0 0 ${b.sw} ${b.sh}`);
   $('lgMarks').innerHTML = (wide ? `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" class="lg-frame"/>` : '')
     + (P.length > 1 ? `<polygon points="${P.map(p => p.join(',')).join(' ')}" class="lg-poly"/>` : '')
-    + P.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="9" class="lg-dot"/><text x="${x}" y="${y + 4}" class="lg-n">${i + 1}</text>`).join('');
+    + P.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="9" class="lg-dot"/><text x="${x}" y="${y + 4}" class="lg-n">${i + 1}</text>`).join('')
+    + (LG.low || []).map(([x, y]) => `<rect x="${b.x + x * b.w - 5}" y="${b.y + y * b.h - 5}" width="10" height="10" class="lg-low"/>`).join('');
+  $('lgFitRow').hidden = !(wide && LG.pts.length === 4 && $('lgFace').value === 'top');
   $('lgGo').disabled = LG.pts.length !== 4 || !$('lgProd').value;
 }
 function lgAt(e) {   // a pointer's place as shares of the picture; outside it only when room was asked for
@@ -661,6 +663,7 @@ function lgAt(e) {   // a pointer's place as shares of the picture; outside it o
 // until the outline's edges lie on the edges that show (a lid cut off by a close-up, 2026-12-13)
 $('lgStage').addEventListener('pointerdown', e => {
   const b = lgBox(), near = LG.pts.map(([x, y], i) => [Math.hypot(b.left + x * b.w - e.clientX, b.top + y * b.h - e.clientY), i]).sort((p, q) => p[0] - q[0])[0];
+  if (LG.low && LG.low.length < 2 && !(near && near[0] <= 16)) { LG.low.push(lgAt(e)); lgDraw(); if (LG.low.length === 2) lgFit(); return; }
   if (near && near[0] <= 16) LG.drag = near[1];
   else if (LG.pts.length < 4) { LG.pts.push(lgAt(e)); LG.drag = LG.pts.length - 1; }
   else return;
@@ -669,6 +672,17 @@ $('lgStage').addEventListener('pointerdown', e => {
 });
 $('lgStage').addEventListener('pointermove', e => { if (LG.drag >= 0) { LG.pts[LG.drag] = lgAt(e); lgDraw(); } });
 for (const ev of ['pointerup', 'pointercancel']) $('lgStage').addEventListener(ev, () => { LG.drag = -1; });
+// the corners nobody can see, from the card's size: the product's height is the ruler (two marks on the lower edge of
+// its front), the edges that show are kept (2026-12-13)
+$('lgFit').onclick = () => { LG.low = []; $('lgFitMsg').textContent = tr('Now click two points on the bottom edge of the product\'s front (the face below corners 1 and 2).'); lgDraw(); };
+async function lgFit() {
+  try {
+    const r = await post('/api/logo-fit', { asset: LG.asset, product: $('lgProd').value, quad: LG.pts, below: LG.low });
+    LG.pts = r.quad;
+    $('lgFitMsg').textContent = tr(`Fitted to the card's size (${r.size}).`) + (r.off > 0.005 ? ' ' + tr('The edges in this picture do not all agree with one real product: this is the nearest fit.') : '');
+  } catch (x) { $('lgFitMsg').textContent = x.message; }
+  LG.low = null; lgDraw();
+}
 $('lgWide').onchange = () => {
   if (!$('lgWide').checked) LG.pts = LG.pts.map(p => p.map(v => Math.min(1, Math.max(0, v))));
   lgDraw();
@@ -682,10 +696,11 @@ $('imgLogo').onclick = async () => {
   $('lgProd').innerHTML = cards.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
   $('lgImg').src = j.inputs.result_asset.url; $('lgErr').hidden = true;
   $('lgWide').checked = false;
+  LG.low = null; $('lgFitMsg').textContent = '';
   $('lgFace').value = 'top'; $('lgFace').onchange();
   $('lgDlg').showModal(); $('lgImg').onload = lgDraw; lgDraw();
 };
-$('lgReset').onclick = () => { LG.pts = []; lgDraw(); };
+$('lgReset').onclick = () => { LG.pts = []; LG.low = null; $('lgFitMsg').textContent = ''; lgDraw(); };
 $('lgProd').onchange = lgDraw;
 // another face of the product came out plain: only the material's pattern is laid on it (2026-12-12)
 const LG_HOW = 'Click the four corners of the surface the logo sits on (the lid\'s top), in this order: front left, front right, back right, back left. The front is the side the letters are read from.';
