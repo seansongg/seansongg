@@ -68,6 +68,9 @@ change the user did not ask for):
   is wrong, by a new picture; it is never repainted. Removing "the screws" became removing a plate (2026-12-13).
 - Before an earlier deliverable is passed on (another session, the client), check its frames against today's product
   facts: two films from before the latch facts and the real logo were nearly handed over as they were (2026-12-13).
+  Do it shot by shot from a contact sheet of the whole film, with a written line per shot (faces that show, lid and
+  latch share of the front against the real photo, logo surface in view), and write "every shot" only from that list:
+  four older shots of a film stayed wrong under a caption that said all were fixed (2026-12-13).
 - A still put into a film by hand gets its product marked before a camera move, and the first and last frames are
   checked for the product running off the edge: a pull-back began with the box cut at both sides (2026-12-13).
 - To measure a product's proportions in a picture, use a real part as the ruler (a latch's width and height against
