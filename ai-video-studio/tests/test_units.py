@@ -1250,6 +1250,20 @@ def test_a_film_ends_on_the_brand_logo_revealed_by_light(tmp_path):
             break
         frames.append(f)
     assert frames[0].mean() < 2 and frames[-1].max() > 180 and frames[-1].mean() < 60   # light letters on black
+    # a line under the logo saying what the product is (a viewer could not tell what a film's box was for, 2026-12-13)
+    under = lambda f: f[int(960 * 0.46) + 80:int(960 * 0.46) + 200].astype(float).max()
+    assert under(frames[-1]) < 12                                           # nothing below the logo without a line
+    finishing.reveal_card(tmp_path / "logo.png", 540, 960, 2.0, tmp_path / "d.mp4", line="Signal-blocking key box")
+    cap = cv2.VideoCapture(str(tmp_path / "d.mp4")); last = None
+    while True:
+        ok, f = cap.read()
+        if not ok:
+            break
+        last = f
+    assert under(last) > 120
+    cols = np.nonzero(last[int(960 * 0.46) + 80:int(960 * 0.46) + 200].max((0, 2)) > 60)[0]
+    assert cols.min() > 540 * 0.06 and cols.max() < 540 * 0.94 and abs((cols.min() + cols.max()) / 2 - 270) < 12   # centred, inside the frame
+    finishing.reveal_card(tmp_path / "logo.png", 540, 960, 2.0, tmp_path / "e.mp4", line="A much longer closing line than usual, said in one breath, to see that it still fits")
 
 
 def test_the_light_reveal_preset_carries_the_watch_ads_timing_and_lessons():

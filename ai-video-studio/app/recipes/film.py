@@ -949,7 +949,10 @@ def _end_card(f: dict, fmt: str) -> str | None:
                            inputs={}, project_code=f.get("project_code") or None)
     out = OUTPUTS / f"{job['id']}.mp4"
     try:
-        finishing.reveal_card(Path(logo), w, h, finishing.CARD_SECONDS, out)
+        # the kit's closing line, when it says more than the brand's name (the logo already carries that)
+        said = (brand.get("end_card_text") or "").strip()
+        line = said if said and said.casefold() != (brand.get("name") or "").strip().casefold() else ""
+        finishing.reveal_card(Path(logo), w, h, finishing.CARD_SECONDS, out, line=line)
     except Exception as e:  # noqa: BLE001 - a film without its card is still a film
         store.update_job(job["id"], status="failed", error=str(e)[:300])
         return None

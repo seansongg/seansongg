@@ -389,7 +389,7 @@ CARD_SECONDS = 2.4       # the closing logo: long enough to read, short enough n
 CARD_INK = (222, 222, 226)   # the logo in light silver on black (BGR)
 
 
-def reveal_card(logo: Path, w: int, h: int, seconds: float, out: Path, fps: int = 24) -> None:
+def reveal_card(logo: Path, w: int, h: int, seconds: float, out: Path, fps: int = 24, line: str = "") -> None:
     """The closing logo on black, revealed by a key light coming in with a glint running over the letters, as the
     shots before it were. The storyboard films ended on the last product shot, with no brand at all (2026-12-09)."""
     import cv2
@@ -416,6 +416,27 @@ def reveal_card(logo: Path, w: int, h: int, seconds: float, out: Path, fps: int 
     canvas = np.zeros((h, w), np.float32)
     x0, y0 = (w - lw) // 2, int(h * 0.46 - lh / 2)
     canvas[y0:y0 + lh, x0:x0 + lw] = np.clip(ink, 0, 1)
+    if line.strip():
+        # one quiet line under the logo saying what the product is: a film that showed only a handsome box left a
+        # first-time viewer not knowing what it was (2026-12-13)
+        from PIL import Image as _I, ImageDraw as _D, ImageFont as _F
+        txt = " ".join(line.split())[:80]
+        size = max(14, int(h * 0.021))
+        while True:
+            font = _F.truetype(str(Path(__file__).parent / "fonts" / "Jost-Light.ttf"), size)
+            gap = size * 0.16
+            widths = [font.getlength(c) for c in txt]
+            tw = sum(widths) + gap * (len(txt) - 1)
+            if tw <= w * 0.84 or size <= 12:
+                break
+            size -= 1
+        img = _I.new("L", (w, h), 0)
+        d = _D.Draw(img)
+        x, y = (w - tw) / 2, y0 + lh + int(h * 0.035)
+        for c, cw in zip(txt, widths):
+            d.text((x, y), c, font=font, fill=255)
+            x += cw + gap
+        canvas = np.maximum(canvas, np.asarray(img, np.float32) / 255 * 0.78)
     color = np.array(CARD_INK, np.float32)
     n = max(2, round(seconds * fps))
     enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}", "-r", str(fps),

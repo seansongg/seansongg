@@ -83,6 +83,10 @@ change the user did not ask for):
   showing the outline name each edge left out and how far off it is, before the owner finds it.
   Then ask what the real thing would show from there: a logo was laid twice in the middle of a visible strip of lid
   whose real middle lay off to one side, seen so edge-on that the letters could not be read at all (2026-12-13).
+- Before a film goes out, cut the same part (a latch, a logo, a lid edge) out of every shot and put the crops side by
+  side at one size: a part that is bright chrome in one shot and near black in the next reads as two products, and no
+  shot-by-shot look shows it. And judge each shot at the size it will be watched (a phone, full screen): stitches
+  passed as "barely visible" were plain there, and a logo true to its angle read as a smudge (2026-12-13).
 - Before showing a clip, watch its frames for physics: a held or dropped object (stays in the fingers until set
   down, never floats or sticks), hands (enter and leave from the edge, never appear or vanish), hardware moving
   the way the product facts say. The motion check only finds glitches; never call a clip passed from it alone.
