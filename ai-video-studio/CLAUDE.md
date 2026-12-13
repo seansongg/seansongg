@@ -57,6 +57,9 @@ change the user did not ask for):
 - Before correcting a picture to a product fact, check the fact against a real photo of that view: a fact read off a
   front-on photo says nothing about a part's sides. A latch's back plate and pin heads, which are real, were painted
   out to match "no screw shows" (2026-12-13). Ask the user for a photo of the real product, whole and at an angle.
+- Reshaping a product in a picture is done face by face in perspective, never column by column or with one stretch,
+  and every edge is then checked against a straight line drawn over it: a lid's back edge bent where the front meets
+  the side (2026-12-13).
 - Change only what was pointed at. A difference in how a part is built is settled by a real photo and, if the picture
   is wrong, by a new picture; it is never repainted. Removing "the screws" became removing a plate (2026-12-13).
 - Before an earlier deliverable is passed on (another session, the client), check its frames against today's product
