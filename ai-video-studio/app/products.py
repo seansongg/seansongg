@@ -6,6 +6,7 @@ U-shaped latch"). Generated scenes and partial fixes get the photos as reference
 prompt; the wording check flags copy that contradicts a fact (e.g. "3 layers" on a two-layer box).
 """
 import json
+from datetime import datetime, timezone
 import re
 import threading
 import uuid
@@ -75,10 +76,39 @@ def save(card: dict) -> dict:
         logo = card.get("logo") if "logo" in card else (old or {}).get("logo")   # the editor doesn't send it back
         if logo:
             c["logo"] = logo
+        # when what the card says about the product last changed: pictures made before then may show the old product
+        told = lambda x: {k: (x or {}).get(k) for k in ("size", "facts", "avoid", "photos", "colours", "logo")}
+        if old is None or told(old) != told(c):
+            c["changed_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        elif old.get("changed_at"):
+            c["changed_at"] = old["changed_at"]
         cards = [x for x in _load() if x["id"] != c["id"]]
         cards.append(c)
         PATH.write_text(json.dumps(cards, indent=1, ensure_ascii=False))
     return c
+
+
+def made_before_change(made: list[str | None]) -> list[str]:
+    """What to say about a film whose clips come from pictures made at these times (ISO, None when unknown): for each
+    product card that changed after some of them, which clips to check. Four shots of a film stayed as they were made
+    four days before the card's facts were corrected, under a caption that said every shot was up to date (2026-12-13)."""
+    def when(t):
+        try:
+            d = datetime.fromisoformat(t)
+            return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+        except (TypeError, ValueError):
+            return None
+    times = [when(t) for t in made]
+    out = []
+    for c in _load():
+        ch = when(c.get("changed_at"))
+        if not ch:
+            continue
+        old = [i + 1 for i, t in enumerate(times) if t and t < ch]
+        if old:
+            out.append(f"{len(old)} of these {len(times)} clips (clip {', '.join(map(str, old))}) come from pictures made before "
+                       f"the product card \"{c['name']}\" last changed on {ch.date().isoformat()}: check those shots against the card.")
+    return out[:3]
 
 
 def delete(pid: str) -> None:

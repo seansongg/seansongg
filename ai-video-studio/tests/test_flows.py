@@ -689,6 +689,33 @@ def _clip_job(model, prompt, verdict, morph=False):
     return j
 
 
+def test_a_film_says_which_clips_were_made_before_the_product_card_changed(client):
+    """Four shots of a film were made four days before the product card's facts were corrected and went back into the
+    film as they were, under a caption that said every shot was up to date (2026-12-13). A card now keeps when what it
+    says last changed, and joining clips names the ones made before that."""
+    import re, time
+    from app import products
+    from app.routes import jobs as jobs_route
+    old = [_clip_job("m", "The box on a shelf", "ok")["id"] for _ in range(2)]
+    time.sleep(1.1)
+    card = client.post("/api/products", json={"name": "Dated box", "size": "19 x 12 x 7 cm", "facts": ["Latch: two flat halves"]}).json()
+    assert card["changed_at"]
+    time.sleep(1.1)
+    new = _clip_job("m", "The box on a shelf", "ok")["id"]
+    said = products.made_before_change([jobs_route._picture_time(c) for c in old + [new]])
+    mine = [n for n in said if '"Dated box"' in n]
+    assert len(mine) == 1 and mine[0].startswith("2 of these 3 clips (clip 1, 2) come from pictures made before"), said
+    assert not [n for n in products.made_before_change([jobs_route._picture_time(new)]) if '"Dated box"' in n]
+    # saving the card as it is moves nothing; changing a fact does
+    again = client.post("/api/products", json={"id": card["id"], "name": "Dated box", "size": "19 x 12 x 7 cm", "facts": ["Latch: two flat halves"]}).json()
+    assert again["changed_at"] == card["changed_at"]
+    time.sleep(1.1)
+    changed = client.post("/api/products", json={"id": card["id"], "name": "Dated box", "size": "19 x 12 x 7 cm", "facts": ["Latch: two flat halves, pin heads at the top"]}).json()
+    assert changed["changed_at"] > card["changed_at"]
+    assert [n for n in products.made_before_change([jobs_route._picture_time(new)]) if '"Dated box"' in n and n.startswith("1 of these 1 clips")]
+    assert re.search("[가-힣]", _korean(mine)[0]) and "Dated box" in _korean(mine)[0]
+
+
 def test_a_camera_move_that_keeps_breaking_on_a_model_is_flagged_with_a_better_one(client, photos, monkeypatch):
     """Learning from the motion check: a move is only called risky with enough clips, and the storyboard warns
     before video credits are spent."""

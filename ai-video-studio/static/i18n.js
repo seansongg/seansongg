@@ -1258,6 +1258,7 @@
     return x;
   }).join('; ');
   const PATTERNS = [
+    [/^(\d+) of these (\d+) clips \(clip ([\d, ]+)\) come from pictures made before the product card "(.+)" last changed on ([\d-]+): check those shots against the card\.$/, (m, k, n, which, name, day) => `이 클립 ${n}개 중 ${k}개(${which}번)는 제품 카드 "${name}"가 마지막으로 바뀐 ${day} 이전에 만든 그림에서 나왔어요. 그 컷들을 카드와 대조해 보세요.`],
     [/^Fitted to the card's size \((.+)\)\.$/, (m, a) => `카드 치수(${a})에 맞췄어요.`],
     [/^This surface is seen almost edge-on here: the letters come out about (\d+) px tall and will not read as a name\. A picture that looks down on the surface shows the logo better\.$/, (m, n) => `이 그림에서는 이 면이 거의 옆에서 보여요. 글자 높이가 약 ${n}px밖에 안 돼 이름으로 읽히지 않아요. 면을 위에서 내려다보는 그림에서 로고가 더 잘 보여요.`],
     [/^The fact "(.+)" says something is not there\. A photo from the front can't show a part's sides: check the fact against a photo taken at an angle before a picture is marked wrong by it\.$/, (m, a) => `사실 "${a}"은(는) 무언가가 없다고 말합니다. 정면 사진으로는 부품의 옆면을 알 수 없어요. 이 사실로 그림을 틀렸다고 판단하기 전에, 비스듬히 찍은 사진으로 확인하세요.`],

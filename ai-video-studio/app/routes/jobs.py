@@ -6,7 +6,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from .. import assets, library, reframe, finishing, store, worker
+from .. import assets, library, products, reframe, finishing, store, worker
 from .. import review as picreview
 from ..config import OUTPUTS
 from ..providers import PROVIDERS, pick
@@ -258,9 +258,27 @@ async def make_sequence(req: SequenceReq):
         raise HTTPException(500, str(e)) from e
     thumb = OUTPUTS / f"{job['id']}_thumb.jpg"
     extra = {"music": req.music, "thumb": thumb.name} if await asyncio.to_thread(finishing.poster, out, thumb) else {"music": req.music}
+    notes = products.made_before_change([_picture_time(c) for c in req.clips])
+    if notes:
+        extra["notes"] = notes
     store.update_job(job["id"], status="succeeded", progress=1, output_path=out.name, est_seconds=secs,
                      inputs=json.dumps(extra))
     return store.get_job(job["id"])
+
+
+def _picture_time(jid: str) -> str | None:
+    """When the picture a clip shows was made: the clip's own start, or its still's if that is older."""
+    j = store.get_job(jid) or {}
+    t = j.get("created_at")
+    aid = (j.get("inputs") or {}).get("asset")
+    try:
+        from datetime import datetime, timezone
+        from ..config import INPUTS
+        made = datetime.fromtimestamp((INPUTS / f"{aid}.json").stat().st_mtime, timezone.utc).isoformat(timespec="seconds")
+        t = min(t, made) if t else made
+    except (OSError, TypeError):
+        pass
+    return t
 
 
 @api.post("/api/jobs/{jid}/upscale")
