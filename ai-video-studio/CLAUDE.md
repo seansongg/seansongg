@@ -54,6 +54,12 @@ change the user did not ask for):
   too tall in every wide picture from a "front" photo cut off at both sides (2026-12-12).
 - A product box you estimate by eye is not a person's mark: snap it to the product (`depth.refine_box`) and save
   it as automatic. Eye-estimated boxes marked "person" missed a lid corner and took in a strip of table (2026-12-09).
+- Before an earlier deliverable is passed on (another session, the client), check its frames against today's product
+  facts: two films from before the latch facts and the real logo were nearly handed over as they were (2026-12-13).
+- A still put into a film by hand gets its product marked before a camera move, and the first and last frames are
+  checked for the product running off the edge: a pull-back began with the box cut at both sides (2026-12-13).
+- To measure a product's proportions in a picture, use a real part as the ruler (a latch's width and height against
+  the box's, read off a real front-on photo): angles estimated from edges were 10% off under a close camera.
 - Before showing a clip, watch its frames for physics: a held or dropped object (stays in the fingers until set
   down, never floats or sticks), hands (enter and leave from the edge, never appear or vanish), hardware moving
   the way the product facts say. The motion check only finds glitches; never call a clip passed from it alone.
