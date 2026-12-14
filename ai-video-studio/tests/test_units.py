@@ -2640,3 +2640,39 @@ def test_what_the_studio_learned_from_a_latch_painted_out_wrongly():
     ko = test_flows._korean(texts)
     assert all(re.search("[가-힣]", k) and k != e for k, e in zip(ko, texts)), ko
     assert "높게" in ko[2] and "깊게" in ko[1]
+
+
+def test_listing_images_are_drawn_to_be_read_on_a_phone_unless_the_brand_asks_for_the_quiet_look(tmp_path):
+    """A set in the old look (thin headline, small pale labels) came back from its owner as "too quiet, hard to read
+    on a phone". The default is now a semi-bold headline a third bigger with darker, heavier labels; the quiet look
+    is a brand choice, and the phone check says so when a headline is small."""
+    from PIL import Image, ImageDraw
+    from app import listing
+    photo = tmp_path / "p.png"
+    im = Image.new("RGB", (900, 900), (238, 236, 232)); ImageDraw.Draw(im).rectangle([200, 300, 700, 650], fill=(60, 110, 120)); im.save(photo)
+    items = [{"title": "Cold for 12 hours", "body": "Double-walled steel keeps ice frozen."}, {"title": "Leak-proof lid", "body": "A silicone seal."}]
+
+    def dark_rows(img):                                   # how many rows of the headline band hold ink
+        band = img.crop((0, 90, listing.S, 300)).convert("L")
+        return sum(1 for y in range(band.height) if min(band.crop((0, y, band.width, y + 1)).getdata()) < 90)
+
+    looks = {}
+    for name, brand in (("default", {}), ("quiet", {"listing_text": "quiet"})):
+        st = listing.Style(brand)
+        img = listing.features(photo, st, "Keeps drinks cold", "Tested for twelve hours.", items)
+        looks[name] = (st.head, dark_rows(img), st.muted, listing.phone_check(st), st.faces["serif"].name, st.faces["text"].name)
+    d, q = looks["default"], looks["quiet"]
+    assert d[0] == 150 and q[0] == 112 and d[1] > q[1] * 1.2, (d[:2], q[:2])            # a taller headline on the image
+    assert d[4] == "CormorantGaramond-SemiBold.ttf" and d[5] == "Jost-Medium.ttf" and q[4] == "CormorantGaramond-Medium.ttf"
+    assert sum(d[2]) < sum(q[2])                                                        # darker secondary text
+    assert all(c["level"] == "ok" for c in d[3]), d[3]
+    warn = [c["text"] for c in q[3] if c["level"] == "warn"]
+    assert len(warn) == 1 and "the headline is about 22 px" in warn[0] and "phone-readable look" in warn[0], q[3]
+    # a headline too long for the big size shrinks, and the check then speaks up in the default look too
+    st = listing.Style({})
+    listing.features(photo, st, "A very long headline that says far too much about this insulated steel bottle to stay large", "", items)
+    assert st.head < 120 and any(c["level"] == "warn" and "Shorten it." in c["text"] for c in listing.phone_check(st))
+    # the depth label of the size picture is no longer below the phone check's line
+    st = listing.Style({}); listing.dimensions(photo, st, "19 cm", "12 cm", "7 cm", "Size")
+    assert all(c["level"] == "ok" for c in listing.phone_check(st)), listing.phone_check(st)
+

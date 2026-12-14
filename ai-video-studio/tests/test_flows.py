@@ -1685,6 +1685,21 @@ const { chromium } = require('playwright');
         assert cols == 1 and left == right, (mode, left, right, cols)
 
 
+def test_the_brand_kit_keeps_how_bold_listing_text_is(client):
+    """Phone-readable is the default; a brand can ask for the quiet look, and nothing else is accepted."""
+    from app import main
+    old = main.BRAND_FILE.read_text() if main.BRAND_FILE.exists() else None
+    try:
+        assert client.get("/api/brand").json().get("listing_text") in (None, "phone")
+        assert client.put("/api/brand", json={"listing_text": "quiet"}).status_code == 200
+        assert client.get("/api/brand").json()["listing_text"] == "quiet"
+        assert client.put("/api/brand", json={"listing_text": "loud"}).status_code == 422
+        assert client.put("/api/brand", json={"listing_text": "phone"}).status_code == 200
+        assert client.get("/api/brand").json()["listing_text"] == "phone"
+    finally:
+        main.BRAND_FILE.write_text(old) if old is not None else main.BRAND_FILE.unlink(missing_ok=True)
+
+
 LANG_CYCLE = """
 const { chromium } = require('playwright');
 (async () => { const [srcs, html] = JSON.parse(require('fs').readFileSync(0, 'utf8'));

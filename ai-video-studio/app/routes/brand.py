@@ -23,6 +23,7 @@ class BrandReq(BaseModel):
     disclosure_text: str | None = Field(None, max_length=40)
     listing_paper: str | None = Field(None, pattern="^#[0-9a-fA-F]{6}$")
     listing_ink: str | None = Field(None, pattern="^#[0-9a-fA-F]{6}$")
+    listing_text: str | None = Field(None, pattern="^(phone|quiet)$")   # how bold listing images' text is
     font_display: str | None = None    # asset id of a .ttf/.otf; "" = bundled
     font_text: str | None = None
     people_gender: str | None = Field(None, pattern="^(any|men|women|mixed)$")

@@ -34,6 +34,13 @@ FACES = {
     "fine": FONTS / "Jost-Light.ttf",      # small print (disclaimers): not held to the phone-size rule
     "num": FONTS / "Jost-Regular.ttf",     # numerals in badges: read by shape, not held to it either
 }
+# The phone-readable look (the default): a semi-bold headline and medium-weight labels. Listing images are seen first
+# as a thumbnail on a phone; a set in the quiet look read as "too quiet, hard to read on a phone" (owner, 2026-12-14).
+PHONE_FACES = {"serif": FONTS / "CormorantGaramond-SemiBold.ttf", "text": FONTS / "Jost-Medium.ttf", "light": FONTS / "Jost-Regular.ttf"}
+PHONE_MUTED = "#45484c"
+HEAD_SIZE = {"phone": 150, "quiet": 112}       # the headline's starting size out of 2000; it shrinks to fit two lines
+HEAD_MIN = {"phone": 100, "quiet": 72}
+HEAD_SMALL = 24                                # px at a phone's width: a headline's letters below this read as body text
 S = 2000
 DEFAULT_STYLE = {"paper": "#f6f6f4", "ink": "#1f2123", "muted": "#5a5e62", "line": "#d6d8d6"}
 
@@ -55,6 +62,9 @@ class Style:
     def __init__(self, brand: dict | None = None, logo: Path | None = None, fonts: dict | None = None):
         b = brand or {}
         self.faces = dict(FACES)
+        self.text = "quiet" if b.get("listing_text") == "quiet" else "phone"
+        if self.text == "phone":
+            self.faces.update(PHONE_FACES)
         f = fonts or {}
         if f.get("display"):
             self.faces["serif"] = Path(f["display"])
@@ -66,7 +76,8 @@ class Style:
         self.accent = _rgb(b["accent"]) if b.get("accent") else (_rgb(b["primary"]) if b.get("primary") else self.ink)
         self.look = "editorial"
         self.force_side = False
-        self.muted = _rgb(DEFAULT_STYLE["muted"])
+        self.muted = _rgb(PHONE_MUTED if self.text == "phone" else DEFAULT_STYLE["muted"])
+        self.head = 0                  # the headline's size on the image being drawn, for the phone check
         self.line = _rgb(DEFAULT_STYLE["line"])
         self.logo = logo if logo and Path(logo).exists() else None
         self.sizes: list[int] = []
@@ -83,7 +94,7 @@ class Style:
         """Begin a new image: forget the text sizes of the last one, and pick fonts that have every letter of its
         texts. The bundled faces are Latin only: Korean ad copy drew as "NO GLYPH" boxes while the checks passed
         (2026-12-10). A face missing letters gives way to a system font for the script (as captions do)."""
-        self.sizes = []
+        self.sizes, self.head = [], 0
         self.faces, self.script_note, self.missing = dict(self.base), "", False
         text = " ".join(str(t) for t in _flat(texts) if t)
         if not text.strip():
@@ -207,10 +218,11 @@ def _rule(d, y, st, w=120):
 
 
 def _header(c, d, st, headline, sub, top=110):
-    f, lines = _fit(d, headline, st, "serif", 112, S - 240, max_lines=2, min_size=72)
+    f, lines = _fit(d, headline, st, "serif", HEAD_SIZE[st.text], S - 240, max_lines=2, min_size=HEAD_MIN[st.text])
+    st.head = f.size
     y = _text_block(d, (S // 2, top), lines, f, st.ink, int(f.size * 1.08))
     if sub:
-        fs = st.font("light", 44)
+        fs = st.font("light", 48 if st.text == "phone" else 44)
         sl = _wrap(d, sub, fs, S - 300)[:2]
         y = _text_block(d, (S // 2, y + 30), sl, fs, st.muted, 58)
     return y
@@ -538,14 +550,17 @@ def lifestyle(image: Path, st: Style, headline: str, line: str = "") -> Image.Im
     st.start(headline, line)
     c = Image.new("RGB", (S, S), st.paper)
     d = ImageDraw.Draw(c)
-    f, lines = _fit(d, headline, st, "serif", 104, S - 240, max_lines=2, min_size=64)
-    fs = st.font("light", 44)
+    big = st.text == "phone"
+    f, lines = _fit(d, headline, st, "serif", 140 if big else 104, S - 240, max_lines=2, min_size=92 if big else 64)
+    st.head = f.size
+    lead = max(112, int(f.size * 1.08))
+    fs = st.font("light", 48 if big else 44)
     sub = _wrap(d, line, fs, S - 240)[:2] if line else []
-    band = 60 + len(lines) * 112 + (10 + len(sub) * 56 if sub else 0) + 40 + (90 if st.logo else 0) + 40
+    band = 60 + len(lines) * lead + (10 + len(sub) * 56 if sub else 0) + 40 + (90 if st.logo else 0) + 40
     pic_h = S - band
     img = ImageOps.exif_transpose(Image.open(image)).convert("RGB")
     c.paste(_cover(img, S, pic_h, (0.5, 0.45)), (0, 0))
-    y = _text_block(d, (S // 2, pic_h + 60), lines, f, st.ink, 112)
+    y = _text_block(d, (S // 2, pic_h + 60), lines, f, st.ink, lead)
     if sub:
         y = _text_block(d, (S // 2, y + 10), sub, fs, st.muted, 56)
     _logo(c, st, y + 40, 200)
@@ -589,7 +604,7 @@ def dimensions(photo: Path, st: Style, width: str, height: str, depth: str = "",
         d.line([(rx - 24, yy), (rx + 24, yy)], fill=st.ink, width=3)
     d.text((rx + 40, oy + nh // 2), height, font=fl, fill=st.ink, anchor="lm")
     if depth:
-        d.text((S // 2, by + 130), f"Depth {depth}", font=st.font("light", 42), fill=st.muted, anchor="mt")
+        d.text((S // 2, by + 130), f"Depth {depth}", font=st.font("light", 50 if st.text == "phone" else 42), fill=st.muted, anchor="mt")
     _logo(c, st, 1860, 200)
     return c
 
@@ -1029,14 +1044,19 @@ PHONE_W = 400          # roughly how wide a listing image shows on a phone searc
 
 
 def phone_check(st: Style) -> list[dict]:
-    """Warn when the smallest body text would be too small to read on a phone."""
+    """Warn when the headline or the smallest body text would be too small to read on a phone."""
+    head = []
+    if st.head and st.head * PHONE_W / S < HEAD_SMALL:
+        head = [{"level": "warn", "text": f"On a phone (about {PHONE_W} px wide) the headline is about "
+                                          f"{st.head * PHONE_W / S:.0f} px: it reads as body text, not as a headline. "
+                                          "Shorten it" + ("." if st.text == "phone" else ", or switch the brand kit's listing text to the phone-readable look.")}]
     if not st.sizes:
-        return []
+        return head
     px = min(st.sizes) * PHONE_W / S
     if px < 8.5:
-        return [{"level": "warn", "text": f"On a phone (about {PHONE_W} px wide) the smallest text is about {px:.0f} px: "
-                                          "hard to read. Shorten it or move it to the listing text."}]
-    return [{"level": "ok", "text": f"Readable on a phone: the smallest text is about {px:.0f} px at {PHONE_W} px wide."}]
+        return head + [{"level": "warn", "text": f"On a phone (about {PHONE_W} px wide) the smallest text is about {px:.0f} px: "
+                                                 "hard to read. Shorten it or move it to the listing text."}]
+    return head + [{"level": "ok", "text": f"Readable on a phone: the smallest text is about {px:.0f} px at {PHONE_W} px wide."}]
 
 
 def text_checks(texts: list[str], where: str = "listing") -> list[dict]:

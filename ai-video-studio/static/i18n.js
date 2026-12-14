@@ -1259,6 +1259,10 @@
     'OpenAI is turned off in the studio\'s rules. An admin can turn it on under Data sent out.': '스튜디오 규칙에서 OpenAI가 꺼져 있어요. 관리자가 \'외부로 보낸 데이터\'에서 켤 수 있어요.',
     'This video is too large to send (512 MB at most).': '영상이 너무 커서 보낼 수 없어요(최대 512MB).',
     'Pick a finished video.': '완성된 영상을 고르세요.',
+    'Text on listing images': '리스팅 이미지의 글자',
+    '(they are seen first as a small picture on a phone)': '(휴대폰에서 작은 그림으로 먼저 보여요)',
+    'Phone-readable: bold headline, darker labels': '휴대폰에서 잘 읽힘: 굵은 헤드라인, 진한 라벨',
+    'Quiet: thin headline, lighter labels': '조용함: 가는 헤드라인, 옅은 라벨',
     '+7 if it fails the check': '검수에서 떨어지면 +7',
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',
@@ -1274,6 +1278,7 @@
     return x;
   }).join('; ');
   const PATTERNS = [
+    [/^On a phone \(about (\d+) px wide\) the headline is about (\d+) px: it reads as body text, not as a headline\. Shorten it(\.|, or switch the brand kit's listing text to the phone-readable look\.)$/, (m, a, b, c) => `휴대폰(가로 약 ${a}px)에서 헤드라인이 약 ${b}px라 헤드라인이 아니라 본문처럼 보여요. ` + (c === '.' ? '줄이세요.' : '줄이거나 브랜드 키트의 리스팅 글자를 ‘휴대폰에서 잘 읽힘’으로 바꾸세요.')],
     [/^(\d+) to look at$/, (m, n) => `확인할 점 ${n}개`],
     [/^The price isn't known beforehand: OpenAI bills what the model reads of the video at \$([\d.]+) per million tokens in and \$([\d.]+) out, and publishes no figure per second of video\. The result shows what the check cost\.$/, (m, a, b) => `비용은 미리 알 수 없어요. OpenAI는 모델이 영상에서 읽은 만큼을 입력 100만 토큰당 $${a}, 출력 $${b}로 청구하고, 영상 1초당 얼마인지는 공개하지 않아요. 실제 비용은 검수가 끝난 뒤 표시돼요.`],
     [/^(\d+) of these (\d+) clips \(clip ([\d, ]+)\) come from pictures made before the product card "(.+)" last changed on ([\d-]+): check those shots against the card\.$/, (m, k, n, which, name, day) => `이 클립 ${n}개 중 ${k}개(${which}번)는 제품 카드 "${name}"가 마지막으로 바뀐 ${day} 이전에 만든 그림에서 나왔어요. 그 컷들을 카드와 대조해 보세요.`],

@@ -494,6 +494,10 @@
   'OpenAI is turned off in the studio\'s rules. An admin can turn it on under Data sent out.': 'OpenAI está desactivado en las reglas del estudio. Un administrador puede activarlo en Datos enviados.',
   'This video is too large to send (512 MB at most).': 'Este vídeo es demasiado grande para enviarlo (512 MB como máximo).',
   'Pick a finished video.': 'Elige un vídeo terminado.',
+  'Text on listing images': 'Texto en las imágenes del anuncio',
+  '(they are seen first as a small picture on a phone)': '(se ven primero como una imagen pequeña en un móvil)',
+  'Phone-readable: bold headline, darker labels': 'Legible en móvil: titular en negrita, etiquetas más oscuras',
+  'Quiet: thin headline, lighter labels': 'Discreto: titular fino, etiquetas más claras',
   '+7 if it fails the check': '+7 si no pasa la revisión',
   'When a new scene picture fails that check, make it once more (one more picture: about 7 credits)': 'Si una imagen de escena nueva no pasa la revisión, crearla una vez más (una imagen más: unos 7 créditos)',
   'Three steps from a product photo to a client sign-off. Nothing costs money until you press a button that shows a price.': 'Tres pasos de una foto de producto a la aprobación del cliente. Nada cuesta dinero hasta que pulsas un botón que muestra un precio.',
@@ -1974,6 +1978,7 @@
   const why = { 'lively voice': 'voz con energía', 'a lot said': 'mucho texto', 'a question or exclamation': 'una pregunta o exclamación', 'the strongest stretch left': 'el mejor tramo restante' };
   const kinds = { 'Shorts, TikTok, Reels 9:16': 'Shorts, TikTok, Reels 9:16', 'Instagram feed 4:5': 'feed de Instagram 4:5', 'Reels cover': 'portada de Reels' };
   const PATTERNS = [
+    [/^On a phone \(about (\d+) px wide\) the headline is about (\d+) px: it reads as body text, not as a headline\. Shorten it(\.|, or switch the brand kit's listing text to the phone-readable look\.)$/, (m, a, b, c) => `En un móvil (unos ${a} px de ancho) el titular mide unos ${b} px: se lee como texto normal, no como titular. ` + (c === '.' ? 'Acórtalo.' : 'Acórtalo o cambia el texto del anuncio en el kit de marca a «Legible en móvil».')],
     [/^(\d+) to look at$/, (m, n) => `${n} por revisar`],
     [/^The price isn't known beforehand: OpenAI bills what the model reads of the video at \$([\d.]+) per million tokens in and \$([\d.]+) out, and publishes no figure per second of video\. The result shows what the check cost\.$/, (m, a, b) => `El precio no se conoce de antemano: OpenAI cobra lo que el modelo lee del vídeo a $${a} por millón de tokens de entrada y $${b} de salida, y no publica una cifra por segundo de vídeo. El resultado muestra lo que costó la revisión.`],
     [/^(\d+) of these (\d+) clips \(clip ([\d, ]+)\) come from pictures made before the product card "(.+)" last changed on ([\d-]+): check those shots against the card\.$/, (m, k, n, which, name, day) => `${k} de estos ${n} clips (clip ${which}) vienen de imágenes hechas antes de que la ficha "${name}" cambiara por última vez el ${day}: revisa esos planos con la ficha.`],

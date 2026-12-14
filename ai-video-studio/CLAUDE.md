@@ -105,6 +105,11 @@ change the user did not ask for):
   drawing a stand-in for "the typical one", ask the owner what the typical one looks like or look at what is on sale;
   don't draw it from imagination. Draw the kind, never one maker's product. A comparison chart drew a flat pouch under
   "Typical Faraday box", then a blank box nobody would recognise; the owner had to show a real one (2026-12-14).
+- A picture with words on it is judged at the size it will be seen, beside what it competes with: a listing image at
+  about 400 px wide, next to the category leader's. One bold headline, few labels, dark and medium-weight. A change
+  of look goes to the owner on one image first, before and after, with both shown at thumbnail size; offer a middle
+  option when the change is large. A set made in a thin, pale look came back as "too quiet, hard to read on a phone"
+  (2026-12-14).
 
 ## Credits and money
 - Before any paid run (Runway credits, Claude review), state why it is worth doing (what it proves or

@@ -2383,7 +2383,7 @@ async function loadKit() {
   S.kitFont = { display: b.font_display || '', text: b.font_text || '' };
   $('kFontDName').textContent = b.font_display_name || 'Cormorant Garamond (built in)';
   $('kFontTName').textContent = b.font_text_name || 'Jost (built in)';
-  $('kPaper').value = b.listing_paper || '#f6f6f4'; $('kInk').value = b.listing_ink || '#1f2123';
+  $('kPaper').value = b.listing_paper || '#f6f6f4'; $('kInk').value = b.listing_ink || '#1f2123'; $('kText').value = b.listing_text === 'quiet' ? 'quiet' : 'phone';
   $('kGender').value = b.people_gender || 'any'; $('kAge').value = b.people_age || 'any'; $('kStyle').value = b.people_style || '';
   $('kPeopleNotes').value = b.people_notes || '';
   $('kLook').value = b.scene_look || ''; $('kLook').placeholder = b.default_look || '';
@@ -2415,7 +2415,7 @@ $('kSave').onclick = async () => {
     const b = await api('/api/brand', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
       name: $('kName').value.trim() || null, end_card_text: $('kCard').value.trim() || null, disclosure_text: $('kLabel').value.trim() || null,
       primary: $('kPrimary').value, accent: $('kAccent').value, logo: S.kitLogo || '',
-      font_display: S.kitFont.display, font_text: S.kitFont.text, listing_paper: $('kPaper').value, listing_ink: $('kInk').value,
+      font_display: S.kitFont.display, font_text: S.kitFont.text, listing_paper: $('kPaper').value, listing_ink: $('kInk').value, listing_text: $('kText').value,
       people_gender: $('kGender').value, people_age: $('kAge').value, people_style: $('kStyle').value,
       people_notes: $('kPeopleNotes').value.trim(), scene_look: $('kLook').value.trim(), pronunciations: $('kPron').value.trim(), auto_review: $('kReview').checked, auto_retry: $('kRetry').checked,
       guide_colors: $('kGuideColors').value.trim(), guide_banned: $('kGuideBanned').value.trim(), guide_required: $('kGuideRequired').value.trim(),
