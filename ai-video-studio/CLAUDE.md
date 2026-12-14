@@ -91,6 +91,11 @@ change the user did not ask for):
   down, never floats or sticks), hands (enter and leave from the edge, never appear or vanish), hardware moving
   the way the product facts say. The motion check only finds glitches; never call a clip passed from it alone.
 - Never switch a picture the user chose to another one unless they say so. Recommend, then wait.
+- A choice the owner has made stays made. A review by anyone else (another session, a reviewer, a client's note) that
+  asks for the opposite, or for something new that is a matter of taste (wording on a card, a logo in or out of a
+  shot), is shown to the owner with a recommendation before it is done; only plain faults (a part that differs
+  between shots, a line the product doesn't have) are fixed straight away. A logo the owner had kept was taken out,
+  and a line of text was put on a closing card, on a second reviewer's word; the owner undid both (2026-12-13/14).
 
 ## Credits and money
 - Before any paid run (Runway credits, Claude review), state why it is worth doing (what it proves or
