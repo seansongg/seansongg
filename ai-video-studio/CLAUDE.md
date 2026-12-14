@@ -96,6 +96,11 @@ change the user did not ask for):
   shot), is shown to the owner with a recommendation before it is done; only plain faults (a part that differs
   between shots, a line the product doesn't have) are fixed straight away. A logo the owner had kept was taken out,
   and a line of text was put on a closing card, on a second reviewer's word; the owner undid both (2026-12-13/14).
+- A picture that stands for something a heading names shows that thing, and the words beside it describe what is drawn.
+  When a brief allows two things ("a box or a pouch"), the heading decides ("Typical Faraday box" means a box). Before
+  drawing a stand-in for "the typical one", ask the owner what the typical one looks like or look at what is on sale;
+  don't draw it from imagination. Draw the kind, never one maker's product. A comparison chart drew a flat pouch under
+  "Typical Faraday box", then a blank box nobody would recognise; the owner had to show a real one (2026-12-14).
 
 ## Credits and money
 - Before any paid run (Runway credits, Claude review), state why it is worth doing (what it proves or
