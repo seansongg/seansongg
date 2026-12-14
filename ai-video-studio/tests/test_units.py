@@ -2378,9 +2378,15 @@ def test_a_whole_video_is_watched_by_an_outside_model_only_when_allowed_and_leav
             "avoid": ["Visible stitching"]}
     monkeypatch.setattr(egress, "has_face", lambda p: False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_KEY_FROM_PROXY", raising=False)
     assert filmreview.available()[0] is False
     with pytest.raises(RuntimeError):
         filmreview.review(video, card)
+    # a key the network proxy adds counts as a key: a placeholder goes on the request, never a missing header
+    monkeypatch.setenv("OPENAI_KEY_FROM_PROXY", "1")
+    egress.set_policy({"openai": True})
+    assert filmreview.available()[0] is True and filmreview._client().headers["Authorization"] == "Bearer from-proxy"
+    monkeypatch.delenv("OPENAI_KEY_FROM_PROXY")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     egress.set_policy({"openai": False})
     calls = []

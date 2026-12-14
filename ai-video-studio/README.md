@@ -83,7 +83,7 @@ To use Runway, set `RUNWAYML_API_SECRET=key_...`. If a network proxy adds the ke
 set `RUNWAY_KEY_FROM_PROXY=1` instead.
 
 To have a finished video watched from start to end by an outside model (the whole-video check, OpenAI GPT-6.3
-Astra), set `OPENAI_API_KEY=...` and turn OpenAI on under Data sent out; it is off by default. The video is uploaded,
+Astra), set `OPENAI_API_KEY=...` (or `OPENAI_KEY_FROM_PROXY=1` where a network proxy adds the key) and turn OpenAI on under Data sent out; it is off by default. The video is uploaded,
 read once and deleted. Its price is not known beforehand (OpenAI bills what the model reads and publishes no rate
 per second of video); the result shows what the check cost.
 

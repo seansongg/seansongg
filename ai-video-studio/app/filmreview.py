@@ -41,8 +41,14 @@ FILM_CHECKS = [
 ]
 
 
+def _key() -> str:
+    """The key from OPENAI_API_KEY, or a placeholder when OPENAI_KEY_FROM_PROXY=1: a network proxy then puts the real
+    key on the request (as in a Claude Code cloud environment), so the key never sits on this computer."""
+    return os.getenv("OPENAI_API_KEY") or ("from-proxy" if os.getenv("OPENAI_KEY_FROM_PROXY") == "1" else "")
+
+
 def available() -> tuple[bool, str]:
-    if not os.getenv("OPENAI_API_KEY"):
+    if not _key():
         return False, "Needs an OpenAI key on this computer (OPENAI_API_KEY)."
     if not egress.policy().get("openai"):
         return False, "OpenAI is turned off in the studio's rules. An admin can turn it on under Data sent out."
@@ -82,7 +88,7 @@ def question(card: dict | None, product_id: str | None = None, lengths: list | N
 
 
 def _client() -> httpx.Client:
-    return httpx.Client(base_url=BASE, timeout=TIMEOUT, headers={"Authorization": f"Bearer {os.environ['OPENAI_API_KEY']}"})
+    return httpx.Client(base_url=BASE, timeout=TIMEOUT, headers={"Authorization": f"Bearer {_key()}"})
 
 
 def _text(data: dict) -> str:
@@ -127,7 +133,7 @@ def review(video: Path, card: dict | None = None, product_id: str | None = None,
     ok, why = available()
     video = Path(video)
     if not ok:
-        if os.getenv("OPENAI_API_KEY"):
+        if _key():
             egress.record("openai", "video check", blocked=True, note=why)
             raise egress.Blocked(why)
         raise RuntimeError(why)
