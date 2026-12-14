@@ -17,6 +17,10 @@ change the user did not ask for):
   (check it by breaking the fix once). Tests use synthetic images only, never real photos.
 - A new picture step is run once on a 4K picture in the running studio and timed before it is called done: focus
   matching passed every test on small pictures and took 3.5 minutes on a real one (2026-12-13).
+- After a change to a screen, or to the words on one, run `node scripts/phone_sweep.js <the studio's address>`: it
+  opens every tab, template form and dialog at phone width in all three languages and lists what is cut off or pushes
+  the page sideways. Spanish runs longest. A check written for this must first catch a fault planted on purpose: the
+  first sweep reported nothing because it measured against a page the fault itself had widened (2026-12-14).
 
 ## Pictures
 - Before showing a generated picture, look at it closely against the real product photos: hardware shape,

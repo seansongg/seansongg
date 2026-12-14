@@ -307,6 +307,8 @@ legend{font-size:14px;font-weight:600}
 .go{background:var(--accent);color:#fff;border-radius:12px;font:600 15px/1 var(--display);padding:15px;letter-spacing:-.005em;box-shadow:0 10px 30px -12px var(--accent);transition:transform .12s,filter .15s}
 .go:hover{filter:brightness(1.1)}.go:active{transform:translateY(1px)}
 .btn{background:var(--brand);color:#0b0b0d;border-color:var(--brand);border-radius:10px;font:600 14px/1 var(--font)}
+/* On a phone a long label (Spanish runs longest) wraps inside its button; it used to push the whole page sideways. Rows that must stay on one line say so below. */
+@media (max-width:560px){.btn{white-space:normal;max-width:100%;line-height:1.2}}
 .btn.ghost{background:transparent;color:var(--ink);border-color:var(--line-2)}
 .btn.ghost:hover{background:var(--panel-2)}
 .chip{background:var(--panel-2);border-color:var(--line);color:#c9c9d0}
@@ -545,6 +547,8 @@ dialog.phone .lk-stage img{width:400px;height:400px;max-width:100%;object-fit:co
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-bottom:8px}
 .seg button{background:none;border:0;color:inherit;padding:6px 14px;cursor:pointer}
 .seg button.on{background:var(--accent);color:#fff}
+/* On a phone a row of choices too long for the screen (Spanish) goes onto a second line; its last choice used to be cut off. */
+@media (max-width:560px){.seg{flex-wrap:wrap;max-width:100%}.seg.wide-seg button{flex:1 0 auto}}
 .sa-bg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:8px}
 .sa-bg button{padding:0;border:2px solid transparent;border-radius:6px;background:var(--panel-2);cursor:pointer;aspect-ratio:1;overflow:hidden;color:var(--muted);font-size:11px}
 .sa-bg button.on{border-color:var(--accent)}
@@ -734,7 +738,8 @@ ol.vers li .fit,ol.vers li .sb-rmv{grid-column:2}
   /* on a phone the storyboard's action bar sat on top of half the screen: it follows the shots instead */
   .sb-bar{position:static}
   /* the form first: an empty monitor filled the whole first screen of every create page */
-  .wrap{grid-template-areas:"compose" "monitor" "runs" "history" "spend"}
+  /* one column for real: a later rule had put the desk's two columns back, and the empty second one took 22px off every panel's right side */
+  .wrap{grid-template-columns:minmax(0,1fr);grid-template-areas:"compose" "monitor" "runs" "history" "spend"}
 }
 @media(max-width:860px){
   /* the logo, the language and the two kit buttons on one line, the tabs below it scrolling sideways with a fade

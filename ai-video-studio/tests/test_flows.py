@@ -1636,6 +1636,55 @@ const { chromium } = require('playwright');
         assert re.search("[가-힣]", _korean([said])[0])
 
 
+def test_on_a_phone_a_long_button_label_wraps_and_never_pushes_the_page_sideways():
+    """The Spanish storyboard form scrolled sideways on a phone: one button's label was longer than the screen and
+    buttons never wrapped. Any button, whatever its label, stays inside its row on a phone; on a desk it stays one line."""
+    import json, pathlib, shutil, subprocess
+    if not shutil.which("node"):
+        import pytest; pytest.skip("node not installed")
+    css = (pathlib.Path(__file__).resolve().parents[1] / "static" / "app.css").read_text()
+    run = """
+const { chromium } = require('playwright');
+(async () => { const css = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+  const b = await chromium.launch(); const out = {};
+  for (const w of [390, 1200]) { const p = await b.newPage({ viewport: { width: w, height: 800 } });
+    await p.setContent(`<style>${css}</style><main class="wrap"><section class="panel"><span class="inline gap"><label class="btn ghost" id="x">Copiar la estructura de un anuncio que te guste, plano por plano · gratis</label></span><button class="btn" id="s">Crear</button><div class="seg" id="g"><button>Locución con voz</button><button>Música de fondo</button><button>Efecto de sonido</button></div><div class="seg wide-seg" id="g2"><button>Locución</button><button>Música</button><button>Efecto de sonido</button></div></section></main>`);
+    out[w] = await p.evaluate(() => { const x = document.getElementById('x'), r = x.getBoundingClientRect(), s = document.getElementById('s').getBoundingClientRect();
+      return { page: document.documentElement.scrollWidth <= innerWidth + 1, inside: x.scrollWidth <= x.clientWidth + 1 && r.right <= innerWidth, high: r.height, seg: [...document.querySelectorAll('#g button,#g2 button')].every(q => { const g = q.parentElement.getBoundingClientRect(), c = q.getBoundingClientRect(); return c.right <= g.right + 1 && g.right <= innerWidth && q.scrollWidth <= q.clientWidth + 1; }) }; });
+    await p.close(); }
+  console.log(JSON.stringify(out)); await b.close(); })();
+"""
+    res = subprocess.run(["node", "-e", run], input=json.dumps(css), capture_output=True, text=True, timeout=120)
+    assert res.returncode == 0, res.stderr
+    r = json.loads(res.stdout)
+    assert r["390"]["page"] and r["390"]["inside"], r                             # nothing sideways
+    assert r["390"]["seg"], "a row of choices too long for a phone wraps; its last choice is not cut off"
+    assert r["390"]["high"] > r["1200"]["high"] * 1.3, r                           # wrapped on the phone, one line on a desk
+
+
+def test_on_a_phone_every_create_page_uses_the_full_width():
+    """On a phone six create pages kept the desk's second column, empty, beside the form: every panel lost 22px on the
+    right. The page is one column there, with the same margin on both sides, whichever task is open."""
+    import json, pathlib, shutil, subprocess
+    if not shutil.which("node"):
+        import pytest; pytest.skip("node not installed")
+    css = (pathlib.Path(__file__).resolve().parents[1] / "static" / "app.css").read_text()
+    run = """
+const { chromium } = require('playwright');
+(async () => { const css = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+  const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 390, height: 800 } });
+  await p.setContent(`<style>${css}</style><main class="wrap"><section class="compose panel">a</section><section class="monitor panel">b</section><section class="runs panel">c</section></main>`);
+  const out = {};
+  for (const m of ['templates', 'image_gen', 'audio', 'text_to_video', 'performance']) out[m] = await p.evaluate(m => { document.body.dataset.mode = m;
+    const r = document.querySelector('.compose').getBoundingClientRect(); return [Math.round(r.left), Math.round(innerWidth - r.right), getComputedStyle(document.querySelector('.wrap')).gridTemplateColumns.split(' ').length]; }, m);
+  console.log(JSON.stringify(out)); await b.close(); })();
+"""
+    res = subprocess.run(["node", "-e", run], input=json.dumps(css), capture_output=True, text=True, timeout=120)
+    assert res.returncode == 0, res.stderr
+    for mode, (left, right, cols) in json.loads(res.stdout).items():
+        assert cols == 1 and left == right, (mode, left, right, cols)
+
+
 LANG_CYCLE = """
 const { chromium } = require('playwright');
 (async () => { const [srcs, html] = JSON.parse(require('fs').readFileSync(0, 'utf8'));
