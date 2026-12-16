@@ -110,6 +110,12 @@ change the user did not ask for):
   of look goes to the owner on one image first, before and after, with both shown at thumbnail size; offer a middle
   option when the change is large. A set made in a thin, pale look came back as "too quiet, hard to read on a phone"
   (2026-12-14).
+- A picture that something will be laid over (a store's text card, a caption band) is placed from where that overlay
+  really sits: the platform's own preview or its published spec, never a guess, and not called final before it has
+  been seen under the overlay. A generator does not reliably follow placement written in words: give it a rough
+  layout picture (the product cut out and set where it must stand) as a reference. A Brand Story background asked for
+  the box in the right third came back with it from 47% of the width; it was passed on, and Amazon's preview put the
+  text card over the box, which sat between about 32% and 57% (2026-12-16).
 
 ## Credits and money
 - Before any paid run (Runway credits, Claude review), state why it is worth doing (what it proves or
