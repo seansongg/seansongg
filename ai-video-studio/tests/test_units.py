@@ -2676,3 +2676,73 @@ def test_listing_images_are_drawn_to_be_read_on_a_phone_unless_the_brand_asks_fo
     st = listing.Style({}); listing.dimensions(photo, st, "19 cm", "12 cm", "7 cm", "Size")
     assert all(c["level"] == "ok" for c in listing.phone_check(st)), listing.phone_check(st)
 
+
+
+def _office(area=72, teams=(("Design", 6), ("Engineering", 12), ("Sales", 4), ("Admin", 2)), rooms=None, lang="en", entrance="center"):
+    from app import officeplan as o
+    rooms = rooms if rooms is not None else [{"kind": "meeting", "seats": 8}, {"kind": "meeting", "seats": 4, "count": 2},
+                                             {"kind": "phone", "count": 2}, {"kind": "kitchen"}, {"kind": "reception"}]
+    w, d = o.size_from_area(area, "py")
+    return o.layout(w, d, o.teams_from([{"name": n, "headcount": h} for n, h in teams]), o.rooms_from(rooms, lang), "1400", entrance)
+
+
+def test_an_office_plan_seats_every_team_together_inside_the_walls_and_keeps_the_way_in_clear():
+    """A floor plan anyone can draw: from a size in pyeong, teams and rooms, desks in pods fill the floor the rooms
+    leave, nothing overlaps or crosses a wall, a corridor runs from the entrance, and each team sits on pods of its own."""
+    from app import officeplan as o
+    p = _office()
+    s = p["summary"]
+    assert s["area_py"] == 72 and s["people"] == 24 and s["desks"] >= 24 and not o.overlaps(p), (s, o.overlaps(p))
+    boxes = [(r["x"], r["y"], r["w"], r["d"]) for r in p["rooms"]] + [(q["x"], q["y"], q["w"], q["d"]) for q in p["pods"]]
+    assert all(x >= 0 and y >= 0 and x + w <= p["width"] + 1e-6 and y + d <= p["depth"] + 1e-6 for x, y, w, d in boxes)
+    c0, c1 = p["entrance"] - o.AISLE / 2, p["entrance"] + o.AISLE / 2
+    assert all(q["x"] + q["w"] <= c0 + 1e-6 or q["x"] >= c1 - 1e-6 for q in p["pods"]), "the way in from the entrance stays clear"
+    roomy = _office(100)                                              # with room to spare, every team has pods of its own
+    assert roomy["summary"]["free"] >= 8, roomy["summary"]
+    seated = {}
+    for q in roomy["pods"]:
+        for d in q["desks"]:
+            if d["team"] is not None:
+                seated.setdefault(d["team"], set()).add(q["id"])
+    assert sum(len(v) for v in seated.values()) == len({pid for v in seated.values() for pid in v}), "no two teams share a pod when there is room"
+    assert all(t["seated"] == t["headcount"] for t in p["teams"])
+    # the space the rooms leave is used: a small office with one meeting room seats more than its team
+    small = _office(30, (("Team", 6),), [{"kind": "meeting", "seats": 6}])
+    assert small["summary"]["desks"] >= 10 and small["summary"]["free"] >= 4, small["summary"]
+
+
+def test_an_office_plan_says_plainly_when_people_do_not_fit_and_reads_its_sizes_as_given():
+    import pytest
+    from app import officeplan as o
+    assert o.size_from_area(30, "py")[0] * o.size_from_area(30, "py")[1] / o.PYEONG == pytest.approx(30, abs=0.05)
+    tight = _office(20, (("Everyone", 40),), [{"kind": "meeting", "seats": 6}])
+    warn = [n["text"] for n in tight["notes"]]
+    assert any(t.endswith("or fewer or smaller rooms.") and "desk(s) short" in t for t in warn), warn
+    assert tight["teams"][0]["seated"] == tight["summary"]["desks"] < 40
+    # rooms take their names in the screen's language, several of one kind are lettered
+    names = [r["name"] for r in o.rooms_from([{"kind": "meeting", "seats": 4, "count": 2}, {"kind": "kitchen"}], "ko")]
+    assert names == ["회의실 4인 A", "회의실 4인 B", "탕비실"], names
+    assert [t["name"] for t in o.teams_from([{"name": "", "headcount": 3}, {"name": "Empty", "headcount": 0}])] == ["Team 1"]
+    with pytest.raises(o.PlanError):
+        o.layout(2, 2, [], [])
+    with pytest.raises(o.PlanError):
+        o.layout(4, 4, [], o.rooms_from([{"kind": "meeting", "seats": 20}]))
+
+
+def test_what_is_changed_on_the_drawing_is_kept_and_an_overlap_is_pointed_out():
+    import xml.etree.ElementTree as ET
+    from app import officeplan as o
+    p = _office()
+    desk = p["pods"][0]["desks"][0]["id"]
+    room = p["rooms"][0]
+    pod = p["pods"][0]
+    p = o.adjust(p, moves={room["id"]: [pod["x"], pod["y"]], "nothing": [1, 1]}, names={desk: "Kim"}, labels={room["id"]: "Board room"})
+    r0 = next(r for r in p["rooms"] if r["id"] == room["id"])
+    assert (r0["x"], r0["y"], r0["name"]) == (round(pod["x"], 1), round(pod["y"], 1), "Board room")
+    assert any(n["text"] == '"Board room" and "desks" overlap.' for n in p["notes"]), p["notes"]
+    o.move(p, room["id"], -50, 999)                                     # kept inside the walls
+    assert r0["x"] == 0 and r0["y"] + r0["d"] <= p["depth"] + 1e-6
+    drawn = o.svg(p, "ko", "본사 3층")
+    root = ET.fromstring(drawn)                                         # a well-formed drawing
+    assert root.get("data-px") and "Kim" in drawn and "Board room" in drawn and f'data-desk="{desk}"' in drawn
+    assert "입구" in drawn and "본사 3층" in drawn and "평" in drawn

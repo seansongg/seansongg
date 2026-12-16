@@ -28,6 +28,7 @@ the company's own repository, cloud and vendor contracts.
 | Ads in languages | Language versions laid out in three sizes, fonts for Korean / Japanese / Chinese, brand guide checks | free (translation ~5¢) |
 | YouTube edit | Silence and filler cuts, zoom cuts, captions, chapters, thumbnail, highlights, face hiding | free (this computer) |
 | Face hiding | Every face / all but the main person / faces picked from thumbnails; number plates and logos marked once and followed | free |
+| Office plan | Size in pyeong or m², teams and rooms with − / + buttons; drawn to scale with who sits where; drag, tap a desk to name it; picture, print, plan file | free |
 | Review and sign-off | Maker → art director → client; client link without an account; timed comments on video, pins on pictures; versions side by side | free |
 | Checks | Product shape and state, motion glitches, ad layout, brand guide, speech against the script (and risky words before paying) | free |
 | Control | Spend limits per month, project and person; a log of every file sent to an outside AI service; a rule to keep faces in | free |
@@ -49,6 +50,7 @@ Browser UI (static/)  →  FastAPI (app/main.py)  →  Provider adapters (app/pr
                               ├─ budget.py / egress.py     spend limits, log of data sent out
                               ├─ lessons.py / checks.py / vcheck.py / speechcheck.py   guards and checks
                               ├─ mosaic.py / keepset.py / youtube.py / voice.py        local video work
+                              ├─ officeplan.py  office floor plans: layout and drawing
                               ├─ worker.py      submits jobs, polls, saves and finishes results
                               └─ store.py       SQLite: jobs + usage_events (cost log, CSV export)
 ```

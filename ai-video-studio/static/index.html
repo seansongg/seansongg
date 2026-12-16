@@ -194,6 +194,67 @@
         <p class="sub" id="m3PlaceMsg" aria-live="polite"></p>
       </section>
     </div>
+    <div id="opForm" class="op" hidden>
+      <fieldset class="step">
+        <legend><span class="n">1</span> How big is the office?</legend>
+        <div class="op-line">
+          <div class="op-step" role="group" aria-label="Area"><button type="button" class="op-btn" data-op-area="-1" aria-label="Smaller">−</button><input type="number" id="opArea" value="30" min="3" max="12000" step="1" inputmode="decimal" aria-label="Area"><button type="button" class="op-btn" data-op-area="1" aria-label="Bigger">+</button></div>
+          <div class="seg" id="opUnit" role="radiogroup" aria-label="Unit"><button type="button" role="radio" data-v="py" aria-checked="true">pyeong (평)</button><button type="button" role="radio" data-v="m2" aria-checked="false">m²</button></div>
+        </div>
+        <p class="sub" id="opSize" aria-live="polite"></p>
+        <details class="op-more"><summary>I know the width and depth</summary>
+          <div class="row two">
+            <label>Width (m) <input type="number" id="opW" min="3" max="200" step="0.1" inputmode="decimal"></label>
+            <label>Depth (m) <input type="number" id="opD" min="3" max="200" step="0.1" inputmode="decimal"></label>
+          </div>
+          <p class="sub">With both filled in, they are used instead of the area.</p>
+        </details>
+      </fieldset>
+      <fieldset class="step">
+        <legend><span class="n">2</span> Who sits there?</legend>
+        <div id="opTeams" class="op-list"></div>
+        <button type="button" class="btn ghost op-add" id="opAddTeam">+ Add a team</button>
+      </fieldset>
+      <fieldset class="step">
+        <legend><span class="n">3</span> What rooms are there?</legend>
+        <div id="opRooms" class="op-list"></div>
+        <div class="op-adds" id="opAddRoom" role="group" aria-label="Add a room">
+          <button type="button" class="btn ghost" data-kind="meeting">+ Meeting room</button>
+          <button type="button" class="btn ghost" data-kind="phone">+ Phone booth</button>
+          <button type="button" class="btn ghost" data-kind="kitchen">+ Kitchen</button>
+          <button type="button" class="btn ghost" data-kind="reception">+ Reception</button>
+          <button type="button" class="btn ghost" data-kind="storage">+ Storage</button>
+          <button type="button" class="btn ghost" data-kind="lounge">+ Lounge</button>
+        </div>
+      </fieldset>
+      <fieldset class="step">
+        <legend><span class="n">4</span> Where is the entrance?</legend>
+        <div class="seg wide-seg" id="opDoor" role="radiogroup" aria-label="Entrance"><button type="button" role="radio" data-v="left" aria-checked="false">Left</button><button type="button" role="radio" data-v="center" aria-checked="true">Middle</button><button type="button" role="radio" data-v="right" aria-checked="false">Right</button></div>
+        <details class="op-more"><summary>More</summary>
+          <div class="row two">
+            <label>Title on the plan <input id="opTitle" maxlength="80" placeholder="3rd floor"></label>
+            <label>Desk size <select id="opDesk"><option value="1200">1200 mm</option><option value="1400" selected>1400 mm</option><option value="1600">1600 mm</option></select></label>
+          </div>
+          <div class="op-bar">
+            <button type="button" class="btn ghost" id="opSave">Save plan file</button>
+            <label class="btn ghost op-up">Open a plan file <input type="file" id="opOpen" accept=".json,application/json" hidden></label>
+            <button type="button" class="btn ghost" id="opSvg">Download SVG</button>
+            <button type="button" class="btn ghost" id="opReset">Start again</button>
+          </div>
+        </details>
+      </fieldset>
+      <section class="op-out" id="opOut" aria-label="Office plan">
+        <ul class="notes" id="opNotes"></ul>
+        <p class="hint op-tip">The plan changes as you go. Drag a room or a group of desks to move it. Tap a desk to write who sits there, or a room to rename it.</p>
+        <div class="op-plan" id="opPlan"></div>
+        <p class="err" id="opErr" hidden></p>
+        <div class="op-bar">
+          <button type="button" class="btn" id="opPng">Save picture</button>
+          <button type="button" class="btn ghost" id="opPrint">Print</button>
+        </div>
+        <p class="sub">Made on this computer: free. Names stay in your browser and in a plan file you save; nothing is kept on the server.</p>
+      </section>
+    </div>
     <div id="tlForm" class="tl" hidden>
       <div class="cv-bar">
         <select id="tlPick" aria-label="Edit"></select>
@@ -1057,5 +1118,6 @@
 <script src="/static/canvas.js"></script>
 <script src="/static/timeline.js"></script>
 <script src="/static/model3d.js"></script>
+<script src="/static/office.js"></script>
 </body>
 </html>

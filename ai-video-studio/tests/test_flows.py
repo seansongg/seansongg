@@ -1700,6 +1700,78 @@ def test_the_brand_kit_keeps_how_bold_listing_text_is(client):
         main.BRAND_FILE.write_text(old) if old is not None else main.BRAND_FILE.unlink(missing_ok=True)
 
 
+def test_the_office_plan_route_draws_from_a_size_and_keeps_hand_changes(client):
+    r = client.post("/api/office-plan", json={"area": 40, "unit": "py", "teams": [{"name": "", "headcount": 5, "people": ["Kim"]}],
+                                              "rooms": [{"kind": "meeting", "seats": 6, "count": 1}, {"kind": "kitchen"}], "lang": "ko"})
+    assert r.status_code == 200, r.text
+    j = r.json()
+    plan, svg = j["plan"], j["svg"]
+    assert plan["summary"]["area_py"] == 40 and plan["summary"]["people"] == 5 and "<svg" in svg and "Kim" in svg and "탕비실" in svg
+    desk = plan["pods"][0]["desks"][1]["id"]
+    again = client.post("/api/office-plan", json={"area": 40, "unit": "py", "teams": [{"name": "Ops", "headcount": 5}],
+                                                  "rooms": [{"kind": "meeting", "seats": 6, "count": 1}, {"kind": "kitchen"}], "names": {desk: "Lee"},
+                                                  "labels": {"r0": "Big room"}, "moves": {"r0": [5, 5]}}).json()
+    assert "Lee" in again["svg"] and "Big room" in again["svg"] and next(x for x in again["plan"]["rooms"] if x["id"] == "r0")["x"] == 5
+    assert client.post("/api/office-plan", json={"teams": []}).status_code == 400                      # no size
+    assert client.post("/api/office-plan", json={"area": 30, "entrance": "roof"}).status_code == 422
+    assert client.post("/api/office-plan", json={"width": 2, "depth": 2}).status_code == 400
+
+
+def test_anyone_can_draw_an_office_plan_with_big_buttons_and_by_touching_the_drawing():
+    """The office plan is made for anyone: − / + and "add" buttons, the plan redrawn as things change, a tap on a desk
+    to write a name and a drag to move a room, all remembered for the next redraw. Checked on a phone-sized page."""
+    import json, pathlib, shutil, subprocess
+    if not shutil.which("node"):
+        import pytest; pytest.skip("node not installed")
+    from app import officeplan as o
+    root = pathlib.Path(__file__).resolve().parents[1] / "static"
+    css, js, html = (root / "app.css").read_text(), (root / "office.js").read_text(), (root / "index.html").read_text()
+    panel = html[html.index('<div id="opForm"'):html.index('<div id="tlForm"')].replace('<div id="opForm" class="op" hidden>', '<div id="opForm" class="op">')
+    w, d = o.size_from_area(30, "py")
+    plan = o.layout(w, d, o.teams_from([{"name": "Team 1", "headcount": 6}]), o.rooms_from([{"kind": "meeting", "seats": 6}]))
+    drawn = o.svg(plan)
+    run = """
+const { chromium, devices } = require('playwright');
+(async () => { const [css, js, panel, plan, svg] = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+  const b = await chromium.launch(); const p = await (await b.newContext({ ...devices['iPhone 13'] })).newPage();
+  await p.route('http://studio.test/', r => r.fulfill({ contentType: 'text/html', body: `<!doctype html><meta charset=utf-8><style>${css}</style><main class="wrap"><section class="compose panel">${panel}</section></main>` }));
+  await p.goto('http://studio.test/');                    // a real address, so the page keeps what was typed (localStorage)
+  await p.evaluate(([plan, svg]) => { window.sent = []; window.studio = { $: id => document.getElementById(id), esc: s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),
+    post: async (u, body) => { sent.push(JSON.parse(JSON.stringify(body))); return { plan, svg }; } }; }, [plan, svg]);
+  await p.addScriptTag({ content: js });
+  await p.evaluate(() => window.opOpen()); await p.waitForTimeout(500);
+  const last = () => p.evaluate(() => window.sent.at(-1)); const count = () => p.evaluate(() => window.sent.length);
+  const out = { first: await last() };
+  await p.click('[data-op-area="1"]'); await p.click('[data-op-area="1"]');
+  await p.click('#opAddTeam'); await p.click('#opAddRoom [data-kind=kitchen]'); await p.click('#opAddRoom [data-kind=kitchen]');
+  await p.click('#opDoor [data-v=right]'); await p.waitForTimeout(500);
+  out.changed = await last(); out.calls = await count();
+  p.once('dialog', d => d.accept('Kim'));
+  const desk = await p.$('#opPlan [data-desk]'); const db = await desk.boundingBox();
+  await p.mouse.click(db.x + db.width / 2, db.y + db.height / 2); await p.waitForTimeout(150);
+  out.named = (await last()).names;
+  const room = await p.$('#opPlan .op-item[data-id="r0"] rect'); const rb = await room.boundingBox();
+  await p.mouse.move(rb.x + 8, rb.y + 8); await p.mouse.down(); await p.mouse.move(rb.x + 70, rb.y + 50, { steps: 5 }); await p.mouse.up(); await p.waitForTimeout(150);
+  out.moved = (await last()).moves;
+  out.tap = await p.evaluate(() => [...document.querySelectorAll('.op-btn')].every(x => { const r = x.getBoundingClientRect(); return r.width >= 44 && r.height >= 44; }));
+  out.page = await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
+  out.kept = await p.evaluate(() => JSON.parse(localStorage.getItem('aurum-office-plan')).area);
+  console.log(JSON.stringify(out)); await b.close(); })();
+"""
+    res = subprocess.run(["node", "-e", run], input=json.dumps([css, js, panel, plan, drawn]), capture_output=True, text=True, timeout=120)
+    assert res.returncode == 0, res.stderr
+    r = json.loads(res.stdout)
+    assert r["first"]["area"] == 30 and r["first"]["unit"] == "py" and r["first"]["teams"][0]["headcount"] == 6, r["first"]
+    c = r["changed"]
+    assert c["area"] == 32 and len(c["teams"]) == 2 and c["entrance"] == "right", c
+    assert [x for x in c["rooms"] if x["kind"] == "kitchen"] == [{"kind": "kitchen", "seats": 6, "count": 2}], c["rooms"]
+    assert c["teams"][1]["name"] == "Team 2", "an unnamed team is called by its number, never left blank"
+    assert r["calls"] < 8, "changes made in quick succession are drawn once, not once per press"
+    assert list(r["named"].values()) == ["Kim"], r["named"]
+    assert "r0" in r["moved"] and r["moved"]["r0"][0] > plan["rooms"][0]["x"], r["moved"]
+    assert r["tap"] and r["page"] and r["kept"] == 32, r
+
+
 LANG_CYCLE = """
 const { chromium } = require('playwright');
 (async () => { const [srcs, html] = JSON.parse(require('fs').readFileSync(0, 'utf8'));

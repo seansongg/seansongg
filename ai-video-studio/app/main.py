@@ -118,6 +118,7 @@ app.include_router(routes.finish.api)
 app.include_router(routes.storyboard.api)
 app.include_router(routes.quality.api)
 app.include_router(routes.model3d.api)
+app.include_router(routes.office.api)
 
 
 recipes.bind({

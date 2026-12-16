@@ -19,7 +19,8 @@
   storyboard.py  storyboard film: shots, keyframes, animating, assembling
   quality.py     quality numbers, experiments, lessons
   model3d.py     3D product files: rendered angles as product photos, turntable clips
+  office.py      office layout: a floor plan from a size, teams and rooms
   models.py      request models used by several files
 """
 from . import (ads, approvals, assets, audio, boards, brand, canvas, direction, finish, generate, jobs, media,  # noqa: F401
-               model3d, quality, runs, spend, storyboard, system, timeline)
+               model3d, office, quality, runs, spend, storyboard, system, timeline)

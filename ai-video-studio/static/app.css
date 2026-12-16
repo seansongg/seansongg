@@ -1066,3 +1066,34 @@ html:lang(ko) body{word-break:keep-all;overflow-wrap:anywhere}
 .tl-it.clip.cut{box-shadow:inset 3px 0 0 #e9e9ef}.tl-it.clip.fx{box-shadow:inset 3px 0 0 var(--accent)}
 #boxWholeL{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:10px;text-align:left;margin:8px 0}#boxWholeL input{width:auto;margin:0}
 .fr-seek,.mm-seek{white-space:nowrap}
+
+/* office plan: one column, big buttons anyone can press, the drawing as wide as the page */
+body[data-mode=office] .wrap{grid-template-columns:minmax(0,1fr);grid-template-areas:"compose"}
+body[data-mode=office] .monitor,body[data-mode=office] .runs,body[data-mode=office] .history,body[data-mode=office] .spend{display:none}
+.op .step{margin-bottom:14px}
+.op-line{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.op-step{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.op-step input{width:5.5em;text-align:center;font-size:20px;font-weight:600;border:0;background:transparent;color:inherit;padding:8px 0;-moz-appearance:textfield}
+.op-step input::-webkit-inner-spin-button{display:none}
+.op-btn{min-width:48px;min-height:48px;font-size:24px;line-height:1;border:0;background:var(--panel-2);color:inherit;cursor:pointer}
+.op-btn:active{filter:brightness(1.2)}
+.op-list{display:grid;gap:10px;margin-bottom:10px}
+.op-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px;border:1px solid var(--line);border-radius:12px}
+.op-row .op-name{flex:1 1 10em;min-width:8em;font-size:16px;padding:10px}
+.op-row .op-unit{font-size:15px}
+.op-row .op-x{min-width:44px;min-height:44px;font-size:20px;border:0;background:none;color:var(--muted,#888);cursor:pointer;margin-left:auto}
+.op-row textarea{flex:1 1 100%;width:100%;font:inherit;padding:8px;resize:vertical}
+.op-row .op-kind{font-weight:600;flex:1 1 8em}
+.op-adds{display:flex;flex-wrap:wrap;gap:8px}
+.op-add{width:100%}
+.op-more{margin-top:10px}
+.op-more summary{cursor:pointer;padding:6px 0}
+.op-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0}
+.op-plan{overflow:auto;border:1px solid var(--line);border-radius:10px;background:#fff;min-height:120px}
+.op-plan svg{display:block;width:100%;height:auto;max-width:1600px;margin:0 auto;user-select:none;-webkit-user-select:none}
+.op-plan .op-item{cursor:grab;touch-action:none}
+.op-plan .op-item.dragging{cursor:grabbing;opacity:.85}
+.op-plan [data-desk]{cursor:pointer}
+/* on a phone the plan keeps a size where desks can be tapped and names read; the box scrolls sideways */
+@media (max-width:760px){.op-plan svg{min-width:760px}}
+@media print{body *{visibility:hidden}#opPlan,#opPlan *{visibility:visible}#opPlan{position:absolute;inset:0;border:0}}
