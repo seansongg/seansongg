@@ -23,6 +23,48 @@ SIZES = {"header": (970, 600), "tile": (300, 300), "highlight": (300, 300)}
 SCALE = 2
 MAX_BYTES = 2_000_000
 
+# Brand Story background (desktop): its size, and where Amazon lays its white text card over it, as fractions of the
+# picture (x0, y0, x1, y1). The card's place is not published: it was measured from Seller Central's own preview on
+# 2026-12-16, where the card sat about 32-57% across and 23-89% down, over the middle-left, not the left edge.
+BRAND_STORY = {"size": (1464, 625), "card": (0.32, 0.23, 0.57, 0.89)}
+CARD_MARGIN = 0.04            # the product keeps at least this much of the width clear of the card
+
+
+def overlay_checks(size: tuple[int, int], product: list | tuple | None, spec: dict = BRAND_STORY) -> list[dict]:
+    """A picture something will be laid over: is it the size asked for, and does the product stand clear of the card?
+    product: its box as fractions (x0, y0, x1, y1), from locate.find or a person's mark; None says it must be marked.
+    A background whose box began at 47% went out and Amazon's card covered its left end (2026-12-16)."""
+    out = []
+    if tuple(size) != tuple(spec["size"]):
+        out.append({"level": "warn", "text": f"It is {size[0]} x {size[1]} px; this slot takes exactly {spec['size'][0]} x {spec['size'][1]}."})
+    if product is None:
+        out.append({"level": "warn", "text": "The product could not be found in the picture: mark it, so its place under the text card can be checked."})
+        return out
+    x0, y0, x1, y1 = product
+    c0, cy0, c1, cy1 = spec["card"]
+    under = x0 < c1 + CARD_MARGIN and x1 > c0 - CARD_MARGIN and y0 < cy1 and y1 > cy0
+    if under:
+        side = "right" if (x0 + x1) / 2 > (c0 + c1) / 2 else "left"
+        need = round((c1 + CARD_MARGIN) * 100) if side == "right" else round((c0 - CARD_MARGIN) * 100)
+        out.append({"level": "warn", "text": f"The text card (about {round(c0 * 100)}-{round(c1 * 100)}% across) covers part of the product, "
+                                             f"which spans {round(x0 * 100)}-{round(x1 * 100)}%. Keep the product "
+                                             + (f"from {need}% across onwards." if side == "right" else f"within the first {need}% across.")})
+    else:
+        out.append({"level": "ok", "text": f"The product ({round(x0 * 100)}-{round(x1 * 100)}% across) stands clear of the text card "
+                                           f"({round(c0 * 100)}-{round(c1 * 100)}%)."})
+    return out
+
+
+def with_card(img: Image.Image, spec: dict = BRAND_STORY) -> Image.Image:
+    """The picture with a white card where Amazon puts its text, to look at before it goes out."""
+    from PIL import ImageDraw
+    out = img.convert("RGB").copy()
+    w, h = out.size
+    c0, cy0, c1, cy1 = spec["card"]
+    ImageDraw.Draw(out).rectangle([c0 * w, cy0 * h, c1 * w, cy1 * h], fill=(250, 250, 250), outline=(200, 200, 200), width=2)
+    return out
+
+
 LIMITS = {
     "aplus_header_headline": 150, "aplus_header_sub": 150, "aplus_header_body": 6000,
     "aplus_tile1_title": 160, "aplus_tile1_body": 1000, "aplus_tile2_title": 160, "aplus_tile2_body": 1000,

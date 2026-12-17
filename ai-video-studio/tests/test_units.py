@@ -2746,3 +2746,20 @@ def test_what_is_changed_on_the_drawing_is_kept_and_an_overlap_is_pointed_out():
     root = ET.fromstring(drawn)                                         # a well-formed drawing
     assert root.get("data-px") and "Kim" in drawn and "Board room" in drawn and f'data-desk="{desk}"' in drawn
     assert "입구" in drawn and "본사 3층" in drawn and "평" in drawn
+
+
+def test_a_brand_story_background_keeps_the_product_clear_of_amazons_text_card():
+    """Amazon lays its white text card over the middle-left of a Brand Story background (about 32-57% across in its
+    own preview). A box that began at 47% went out and the card covered its left end: the check says so, with where
+    the product has to start, and passes a box that stands clear."""
+    from PIL import Image
+    from app import aplus
+    under = aplus.overlay_checks((1464, 625), (0.47, 0.37, 0.82, 0.77))
+    assert under[0]["level"] == "warn" and "covers part of the product" in under[0]["text"] and "from 61% across" in under[0]["text"], under
+    clear = aplus.overlay_checks((1464, 625), (0.63, 0.40, 0.92, 0.75))
+    assert [c["level"] for c in clear] == ["ok"], clear
+    assert any("exactly 1464 x 625" in c["text"] for c in aplus.overlay_checks((1584, 672), (0.63, 0.4, 0.92, 0.75)))
+    assert "mark it" in aplus.overlay_checks((1464, 625), None)[-1]["text"]
+    card = aplus.with_card(Image.new("RGB", (1464, 625), (120, 110, 100)))
+    assert card.getpixel((640, 300)) == (250, 250, 250) and card.getpixel((100, 300)) == (120, 110, 100)
+
