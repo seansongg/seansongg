@@ -561,6 +561,7 @@
   'The office should be between 3 and 200 metres on each side.': 'La oficina debe medir entre 3 y 200 metros por lado.',
   'At most 20 rooms of one kind.': 'Como mucho 20 salas de un tipo.',
   'At most 300 people in one team.': 'Como mucho 300 personas por equipo.',
+  'The product could not be found in the picture: mark it, so its place under the text card can be checked.': 'No se encontró el producto en la imagen: márcalo para comprobar su sitio bajo la tarjeta de texto.',
   '+7 if it fails the check': '+7 si no pasa la revisión',
   'When a new scene picture fails that check, make it once more (one more picture: about 7 credits)': 'Si una imagen de escena nueva no pasa la revisión, crearla una vez más (una imagen más: unos 7 créditos)',
   'Three steps from a product photo to a client sign-off. Nothing costs money until you press a button that shows a price.': 'Tres pasos de una foto de producto a la aprobación del cliente. Nada cuesta dinero hasta que pulsas un botón que muestra un precio.',
@@ -2041,6 +2042,10 @@
   const why = { 'lively voice': 'voz con energía', 'a lot said': 'mucho texto', 'a question or exclamation': 'una pregunta o exclamación', 'the strongest stretch left': 'el mejor tramo restante' };
   const kinds = { 'Shorts, TikTok, Reels 9:16': 'Shorts, TikTok, Reels 9:16', 'Instagram feed 4:5': 'feed de Instagram 4:5', 'Reels cover': 'portada de Reels' };
   const PATTERNS = [
+    [/^It is (\d+) x (\d+) px; this slot takes exactly (\d+) x (\d+)\.$/, (m, a, b, c, d) => `Mide ${a} x ${b} px; este espacio pide exactamente ${c} x ${d}.`],
+    [/^The text card \(about (\d+)-(\d+)% across\) covers part of the product, which spans (\d+)-(\d+)%\. Keep the product from (\d+)% across onwards\.$/, (m, a, b, c, d, e) => `La tarjeta de texto (aprox. ${a}-${b}% del ancho) tapa parte del producto, que va del ${c} al ${d}%. Coloca el producto a partir del ${e}%.`],
+    [/^The text card \(about (\d+)-(\d+)% across\) covers part of the product, which spans (\d+)-(\d+)%\. Keep the product within the first (\d+)% across\.$/, (m, a, b, c, d, e) => `La tarjeta de texto (aprox. ${a}-${b}% del ancho) tapa parte del producto, que va del ${c} al ${d}%. Mantén el producto dentro del primer ${e}%.`],
+    [/^The product \((\d+)-(\d+)% across\) stands clear of the text card \((\d+)-(\d+)%\)\.$/, (m, a, b, c, d) => `El producto (${a}-${b}% del ancho) queda libre de la tarjeta de texto (${c}-${d}%).`],
     [/^(\d+) desk\(s\) short: (\d+) fit for (\d+) people\. About (\d+) m² more, or fewer or smaller rooms\.$/, (m, a, b, c, d) => `Faltan ${a} mesas: caben ${b} para ${c} personas. Unos ${d} m² más, o menos salas o más pequeñas.`],
     [/^The rooms take ([\d.]+) m of the office's ([\d.]+) m depth: few desks fit\. Fewer or smaller rooms, or a deeper office\.$/, (m, a, b) => `Las salas ocupan ${a} m de los ${b} m de fondo: caben pocas mesas. Menos salas o más pequeñas, o una oficina más profunda.`],
     [/^The rooms don't fit along the back and left walls of a ([\d.]+) × ([\d.]+) m office\. Fewer or smaller rooms, or a bigger office\.$/, (m, a, b) => `Las salas no caben en las paredes del fondo y de la izquierda de una oficina de ${a} × ${b} m. Menos salas o más pequeñas, o una oficina más grande.`],

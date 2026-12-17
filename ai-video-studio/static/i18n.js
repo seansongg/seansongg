@@ -1326,6 +1326,7 @@
     'The office should be between 3 and 200 metres on each side.': '사무실은 한 변이 3~200 m 사이여야 해요.',
     'At most 20 rooms of one kind.': '같은 종류의 방은 20개까지예요.',
     'At most 300 people in one team.': '한 팀은 300명까지예요.',
+    'The product could not be found in the picture: mark it, so its place under the text card can be checked.': '그림에서 제품을 찾지 못했어요: 글 카드 아래 위치를 확인할 수 있게 제품을 표시해 주세요.',
     '+7 if it fails the check': '검수에서 떨어지면 +7',
     // statuses that come from the server
     'queued': '대기 중', 'running': '진행 중', 'succeeded': '완료', 'failed': '실패', 'cancelled': '취소됨',
@@ -1341,6 +1342,10 @@
     return x;
   }).join('; ');
   const PATTERNS = [
+    [/^It is (\d+) x (\d+) px; this slot takes exactly (\d+) x (\d+)\.$/, (m, a, b, c, d) => `${a} x ${b} px예요. 이 자리는 정확히 ${c} x ${d}여야 해요.`],
+    [/^The text card \(about (\d+)-(\d+)% across\) covers part of the product, which spans (\d+)-(\d+)%\. Keep the product from (\d+)% across onwards\.$/, (m, a, b, c, d, e) => `글 카드(가로 약 ${a}~${b}%)가 제품(${c}~${d}%)의 일부를 가려요. 제품을 가로 ${e}% 지점부터 두세요.`],
+    [/^The text card \(about (\d+)-(\d+)% across\) covers part of the product, which spans (\d+)-(\d+)%\. Keep the product within the first (\d+)% across\.$/, (m, a, b, c, d, e) => `글 카드(가로 약 ${a}~${b}%)가 제품(${c}~${d}%)의 일부를 가려요. 제품을 가로 ${e}% 안쪽에 두세요.`],
+    [/^The product \((\d+)-(\d+)% across\) stands clear of the text card \((\d+)-(\d+)%\)\.$/, (m, a, b, c, d) => `제품(가로 ${a}~${b}%)이 글 카드(${c}~${d}%)에 가리지 않아요.`],
     [/^(\d+) desk\(s\) short: (\d+) fit for (\d+) people\. About (\d+) m² more, or fewer or smaller rooms\.$/, (m, a, b, c, d) => `책상이 ${a}개 모자라요: ${c}명에 ${b}개만 들어가요. 약 ${d} m²가 더 필요하거나, 방을 줄이거나 작게 하세요.`],
     [/^The rooms take ([\d.]+) m of the office's ([\d.]+) m depth: few desks fit\. Fewer or smaller rooms, or a deeper office\.$/, (m, a, b) => `방이 사무실 세로 ${b} m 중 ${a} m를 차지해 책상이 조금밖에 안 들어가요. 방을 줄이거나 작게, 또는 더 깊은 사무실로 해보세요.`],
     [/^The rooms don't fit along the back and left walls of a ([\d.]+) × ([\d.]+) m office\. Fewer or smaller rooms, or a bigger office\.$/, (m, a, b) => `${a} × ${b} m 사무실의 뒷벽과 왼쪽 벽에 방이 다 안 들어가요. 방을 줄이거나 작게, 또는 더 큰 사무실로 해보세요.`],
