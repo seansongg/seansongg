@@ -2755,10 +2755,14 @@ def test_a_brand_story_background_keeps_the_product_clear_of_amazons_text_card()
     from PIL import Image
     from app import aplus
     under = aplus.overlay_checks((1464, 625), (0.47, 0.37, 0.82, 0.77))
-    assert under[0]["level"] == "warn" and "covers part of the product" in under[0]["text"] and "from 61% across" in under[0]["text"], under
-    clear = aplus.overlay_checks((1464, 625), (0.63, 0.40, 0.92, 0.75))
+    assert under[0]["level"] == "warn" and "covers part of the product" in under[0]["text"], under
+    # the story's cards run in a row: with two, the right side (63-92%) is under the second card too
+    second = aplus.overlay_checks((1464, 625), (0.63, 0.40, 0.92, 0.75))
+    assert second[0]["level"] == "warn", second
+    clear = aplus.overlay_checks((1464, 625), (0.06, 0.45, 0.27, 0.77))
     assert [c["level"] for c in clear] == ["ok"], clear
-    assert any("exactly 1464 x 625" in c["text"] for c in aplus.overlay_checks((1584, 672), (0.63, 0.4, 0.92, 0.75)))
+    assert "within the first 28% across" in aplus.overlay_checks((1464, 625), (0.10, 0.4, 0.33, 0.7))[0]["text"]
+    assert any("exactly 1464 x 625" in c["text"] for c in aplus.overlay_checks((1584, 672), (0.06, 0.45, 0.27, 0.77)))
     assert "mark it" in aplus.overlay_checks((1464, 625), None)[-1]["text"]
     card = aplus.with_card(Image.new("RGB", (1464, 625), (120, 110, 100)))
     assert card.getpixel((640, 300)) == (250, 250, 250) and card.getpixel((100, 300)) == (120, 110, 100)

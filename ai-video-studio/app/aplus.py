@@ -23,17 +23,19 @@ SIZES = {"header": (970, 600), "tile": (300, 300), "highlight": (300, 300)}
 SCALE = 2
 MAX_BYTES = 2_000_000
 
-# Brand Story background (desktop): its size, and where Amazon lays its white text card over it, as fractions of the
-# picture (x0, y0, x1, y1). The card's place is not published: it was measured from Seller Central's own preview on
-# 2026-12-16, where the card sat about 32-57% across and 23-89% down, over the middle-left, not the left edge.
-BRAND_STORY = {"size": (1464, 625), "card": (0.32, 0.23, 0.57, 0.89)}
+# Brand Story background (desktop): its size, and where Amazon lays its cards over it, as fractions of the picture
+# (x0, y0, x1, y1). Their place is not published: measured from Seller Central's own preview. The story is a row of
+# cards: one card sat about 32-57% across (2026-12-16); with a second card the row ran to about 86% (2026-12-17), so
+# only the left ~30% and a sliver at the right edge stay in view. The zone is the whole row.
+BRAND_STORY = {"size": (1464, 625), "card": (0.32, 0.23, 0.86, 0.89)}
 CARD_MARGIN = 0.04            # the product keeps at least this much of the width clear of the card
 
 
 def overlay_checks(size: tuple[int, int], product: list | tuple | None, spec: dict = BRAND_STORY) -> list[dict]:
     """A picture something will be laid over: is it the size asked for, and does the product stand clear of the card?
     product: its box as fractions (x0, y0, x1, y1), from locate.find or a person's mark; None says it must be marked.
-    A background whose box began at 47% went out and Amazon's card covered its left end (2026-12-16)."""
+    A background whose box began at 47% went out and Amazon's card covered its left end (2026-12-16); a remake at 63-92%
+    then sat under the story's second card (2026-12-17)."""
     out = []
     if tuple(size) != tuple(spec["size"]):
         out.append({"level": "warn", "text": f"It is {size[0]} x {size[1]} px; this slot takes exactly {spec['size'][0]} x {spec['size'][1]}."})
